@@ -97,6 +97,33 @@
             <script src="../js/norm-narrative.js" defer></script>
             <% } %>
         </section>
+        <% } else if (EvidenceMode) { %>
+        <section class="norm-reporting-panel">
+            <header><div><h1>Disclosure checks and evidence</h1><p><%= Server.HtmlEncode(RunLabel) %></p></div></header>
+            <% if (!String.IsNullOrEmpty(EvidenceNotice)) { %><p role="status"><%= Server.HtmlEncode(EvidenceNotice) %></p><% } %>
+            <%= EvidenceHtml %>
+            <% if (EvidenceCanRecord) { %>
+            <input type="hidden" name="evidenceToken" value="<%= Server.HtmlEncode(EvidenceToken) %>" />
+            <input type="hidden" name="evidenceBinding" value="<%= Server.HtmlEncode(EvidenceBinding) %>" />
+            <p><label for="evidenceResult">Preparer result</label>
+                <select id="evidenceResult" name="evidenceResult">
+                    <option value="Not Run">Evidence only · check outstanding</option>
+                    <option value="Pass" <%= Request.Form["evidenceResult"] == "Pass" ? "selected" : "" %>>Pass · preparer finding</option>
+                    <option value="Fail" <%= Request.Form["evidenceResult"] == "Fail" ? "selected" : "" %>>Fail · preparer finding</option>
+                </select>
+            </p>
+            <p><label for="evidenceReference">Evidence reference</label><br />
+                <input type="text" id="evidenceReference" name="evidenceReference" maxlength="200" size="55"
+                    value="<%= Server.HtmlEncode(Request.Form["evidenceReference"]) %>" />
+            </p>
+            <p><label for="evidenceReason">Finding or reason (what was checked or remains outstanding)</label><br />
+                <textarea id="evidenceReason" name="evidenceReason" maxlength="300" rows="3" cols="60"><%= Server.HtmlEncode(Request.Form["evidenceReason"]) %></textarea>
+            </p>
+            <p>Recorded findings support independent review. Accounting approval and publication follow their existing controls.</p>
+            <asp:Button ID="RecordEvidence" runat="server" Text="Record supporting evidence" CssClass="norm-button norm-button-dark"
+                OnClick="RecordEvidence_Click" />
+            <% } %>
+        </section>
         <% } else { %>
         <section class="norm-reporting-hero">
             <div>
@@ -155,6 +182,7 @@
                         <article><strong><%= NotApplicableCount %></strong><span>Not applicable</span></article>
                     </div>
                     <div class="norm-disclosure-register"><%= DisclosureHtml %></div>
+                    <% if (SelectedRunId > 0) { %><p><a href="NORM_Reporting.aspx?run=<%= SelectedRunId %>&amp;evidence=1">Disclosure checks and evidence</a></p><% } %>
                     <%= DisclosureChecksHtml %>
                 </div>
             </details>

@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Data;
 using System.IO;
+using System.Linq;
 using System.Security.Principal;
 using System.Web;
 
@@ -48,6 +50,7 @@ internal static class ComparativeLocalDbTests
             !NORMStatementEngine.HasCurrentAnnualDisclosureEvidence(cash, priorCash, 11, 32, 33, () => 0) &&
             !NORMStatementEngine.HasCurrentAnnualDisclosureEvidence(cash, comparative, 11, 32, 33, () => 34),
             "A superseded source or mismatched run pair was accepted as current disclosure evidence.");
+        CheckDisclosureEvidence(cash, priorCash);
         HttpContext.Current.User = new GenericPrincipal(new GenericIdentity("Unassigned fixture", "Fixture"), new string[0]);
         Check(!NORMHelper.CanAccessStatementRun(current) && !NORMHelper.CanAccessStatementRun(comparative),
             "Unassigned user could access comparative review.");
@@ -55,6 +58,69 @@ internal static class ComparativeLocalDbTests
         Console.WriteLine("PASS LocalDB: both periods retain mapping failures, comparative review is isolated, and approved run 28 remains available.");
         Console.WriteLine("PASS LocalDB: production cash-flow amounts, both source identities, exact and reported differences, and draft-only access.");
         Console.WriteLine("PASS LocalDB: current persisted disclosure evidence accepted; superseded sources and mismatched runs rejected.");
+    }
+
+    private static void CheckDisclosureEvidence(int run, int prior)
+    {
+        const int release = 11;
+        const string preparer = "Disclosure LocalDB preparer";
+        HttpContext.Current.User = new GenericPrincipal(new GenericIdentity(preparer, "Fixture"), new string[0]);
+        NORMNarrativeBlocks.Save(release, 0, null, "Overview|OVERVIEW", "EntityOverview", "Before", 1, "<p>Fixture v1</p>", "Prepared");
+        Func<NORMDisclosureCompleteness.Finding> load = () =>
+        {
+            List<NORMDisclosureCompleteness.Finding> findings;
+            NORMReportingFramework.LoadDisclosures(run, release, NORMReportingFramework.LoadProfile(release), out findings);
+            return findings.Single(finding => finding.Check.Id == "GOING-CONCERN");
+        };
+        var first = load();
+        Check(first.PilotEvidence != null && first.PilotEvidence.CanRecord && first.PilotEvidence.ComparativeRun == prior &&
+            first.PilotEvidence.History.Count == 0 && !first.Passed, "The eligible current draft could not record an outstanding finding.");
+        string binding = first.PilotEvidence.Binding;
+        NORMDisclosureEvidence.RecordFinding(run, release, "GOING-CONCERN", binding, "Fail", "Forecast fixture v1", "Missing confirmation.");
+        string original = Convert.ToString(NORMHelper.Scalar("SELECT DetailText FROM dbo.tblNORM_AuditEvent WHERE EventCode='DISCLOSURE_EVIDENCE'"));
+        var failed = load();
+        Check(failed.Result == "Fail" && failed.PilotEvidence.History.Single().Evidence.Reason == "Missing confirmation.",
+            "The recorded failure was not retrievable.");
+        NORMDisclosureEvidence.RecordFinding(run, release, "GOING-CONCERN", binding, "Pass", "Forecast fixture v2", "Preparer cited the signed source.");
+        var current = load();
+        Check(!current.Passed && current.PilotEvidence.History.Count == 2 && current.PilotEvidence.History[0].Current &&
+            current.PilotEvidence.History[0].Evidence.Reference == "Forecast fixture v2" &&
+            current.PilotEvidence.History[1].Evidence.Result == "Fail" && current.PilotEvidence.History[1].Author == preparer &&
+            original == Convert.ToString(NORMHelper.Scalar("SELECT DetailText FROM dbo.tblNORM_AuditEvent WHERE EventCode='DISCLOSURE_EVIDENCE' ORDER BY AuditEventId")),
+            "The new record changed earlier evidence or granted disclosure completion.");
+        var block = NORMNarrativeBlocks.Load(release).Single();
+        NORMNarrativeBlocks.Save(release, Int64.Parse(block.Id), block.EditToken, "Overview|OVERVIEW", "EntityOverview", "Before", 1,
+            "<p>Fixture v2</p>", "Prepared");
+        var superseded = load();
+        Check(superseded.Result == "Not Run" && superseded.PilotEvidence.History.Count == 2 &&
+            superseded.PilotEvidence.History.All(row => !row.Current),
+            "Revising the narrative did not preserve both records without current credit.");
+        try
+        {
+            NORMDisclosureEvidence.RecordFinding(run, release, "GOING-CONCERN", binding, "Pass", "Other version", "Fixture.");
+            throw new InvalidOperationException("A stale form was allowed to write evidence.");
+        }
+        catch (NORMDisclosureEvidence.InputException) { }
+        HttpContext.Current.User = new GenericPrincipal(new GenericIdentity("Unassigned fixture", "Fixture"), new string[0]);
+        try
+        {
+            Check(!NORMHelper.CanAccessStatementRun(run), "An unassigned user was allowed to open the evidence run.");
+            try
+            {
+                load();
+                throw new InvalidOperationException("An unassigned user was allowed to load restricted disclosures.");
+            }
+            catch (NORMHelper.EntityAccessDeniedException) { }
+            try
+            {
+                NORMDisclosureEvidence.RecordFinding(run, release, "GOING-CONCERN", binding, "Pass", "Other user", "Fixture.");
+                throw new InvalidOperationException("An unassigned user was allowed to write evidence.");
+            }
+            catch (UnauthorizedAccessException) { }
+        }
+        finally { HttpContext.Current.User = new GenericPrincipal(new GenericIdentity(User, "Fixture"), new string[0]); }
+        Check(load().PilotEvidence.History.Count == 2 && !NORMHelper.CanAccessCompletedRun(run), "A rejected attempt wrote evidence or unlocked a draft.");
+        Console.WriteLine("PASS LocalDB: scoped preparer evidence capture, retrieval, immutable failure, stale narrative and form rejection, access and draft gate.");
     }
 
     private static void CheckCash(int run, int import, int preceding, decimal exactReceipts, decimal receipts,

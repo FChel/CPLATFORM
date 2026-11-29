@@ -46,7 +46,8 @@ function Test-ComparativeEngine {
     $root = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
     foreach ($file in @('NORM_08_StartOfFinancialYearSetup.sql','NORM_CompanyLedger_Increment1B.sql',
         'NORM_Stage1_Package1A_Step1.sql','NORM_Stage1_Package1A_Step2.sql','NORM_Stage1_Package1A_Step3.sql',
-        'NORM_Stage2_Increment2A_Nihracs_SourceRows.sql','NORM_Stage2A_Annual_Source_Configuration.sql')) {
+        'NORM_Stage2_Increment2A_Nihracs_SourceRows.sql','NORM_Stage2A_Annual_Source_Configuration.sql',
+        'NORM_06_PreparationControlCentre.sql','NORM_Stage3_I3_NarrativeBlocks.sql')) {
         $schema = Get-Content -LiteralPath (Join-Path $sqlRoot $file) -Raw
         Invoke-SeedTestSql $fixture ($schema.Replace('DECLARE @ConfirmedDatabase SYSNAME = NULL;', "DECLARE @ConfirmedDatabase SYSNAME = N'$database';").
             Replace('DECLARE @ReviewedPopulationReset BIT = 0;', 'DECLARE @ReviewedPopulationReset BIT = 1;'))
@@ -58,6 +59,10 @@ VALUES (2026,'NIHRACS','NIHRACS FY2026',1,@snapshot,LOWER(CONVERT(varchar(64),HA
        (2026,'UAT_EMP_PILOT','Approved pilot',NULL,NULL,NULL);
 INSERT dbo.tblNORM_AdminUser (UserId,DisplayName,RoleCode,CreatedBy)
 VALUES (N'Comparative LocalDB fixture',N'Comparative test operator','Administrator',N'LocalDB');
+INSERT dbo.tblNORM_AdminUser (UserId,DisplayName,RoleCode,CreatedBy)
+VALUES (N'Disclosure LocalDB preparer',N'Disclosure test operator','Preparer',N'LocalDB');
+INSERT dbo.tblNORM_UserEntity (AdminUserId,EntityCode)
+SELECT AdminUserId,'NIHRACS' FROM dbo.tblNORM_AdminUser WHERE UserId=N'Disclosure LocalDB preparer';
 UPDATE dbo.tblNORM_Import SET ConfigurationReleaseId=NULL,AnnualSourceApprovalSnapshot=@snapshot,[RowCount]=3 WHERE ImportId IN (24,25);
 UPDATE dbo.tblNORM_ImportFile SET [RowCount]=3, PeriodStart=1, PeriodEnd=12, IsFullYear=1,
     CoverageStart=DATEFROMPARTS(2024+ImportId-24,7,1), CoverageEnd=DATEFROMPARTS(2025+ImportId-24,6,30) WHERE ImportId IN (24,25);
@@ -118,11 +123,20 @@ FROM dbo.tblNORM_LineResult r CROSS JOIN dbo.tblNORM_TrialBalanceRow t WHERE r.C
     New-Item -Path $directory -ItemType Directory | Out-Null
     $exe = Join-Path $directory 'ComparativeTest.exe'
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-    $sources = @('NORMHelper.cs','NORMCrypto.cs','StatementEngine.cs') | ForEach-Object { Join-Path $root "App_Code/$_" }
-    & $compiler /nologo /target:exe /platform:x64 "/out:$exe" /r:System.Configuration.dll /r:System.Data.dll /r:System.Web.dll @sources (Join-Path $PSScriptRoot 'ComparativeLocalDbTests.cs')
+    $sources = @('NORMHelper','NORMCrypto','StatementEngine','NORMDisclosureEvidence','NORMDisclosureCompleteness',
+        'NORMNihracsDisclosureCatalogue','NORMReportingFramework','NORMManualEntry','NORMNarrativeBlocks',
+        'NORMStartOfYearSetup','NORMImportService','NORMImportModels','NORMAnnualSourceConfiguration','NORMErrorHandling',
+        'NORMAdministeredStatements','NORMStatementEnhancements',
+        'ErpTrialBalanceImporter','RomanTrialBalanceImporter','NORMTextTrialBalanceImporter','NihracsTrialBalanceImporter') |
+        ForEach-Object { Join-Path $root "App_Code/$_.cs" }
+    $assemblies = Get-ChildItem (Join-Path $root 'bin') -Filter '*.dll' -File
+    Copy-Item -LiteralPath $assemblies.FullName -Destination $directory
+    $references = $assemblies | ForEach-Object { "/r:$($_.FullName)" }
+    & $compiler /nologo /target:exe /platform:x64 "/out:$exe" /r:System.Configuration.dll /r:System.Data.dll /r:System.Data.DataSetExtensions.dll /r:System.Web.dll /r:System.Web.Extensions.dll /r:System.Xml.Linq.dll @references @sources (Join-Path $PSScriptRoot 'ComparativeLocalDbTests.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Production engine LocalDB harness did not compile.' }
-    $connection = 'Provider=SQLOLEDB;Data Source=' + $pipeMatch.Groups[1].Value.Trim() +
-        ";Network Library=dbnmpntw;Initial Catalog=$database;Integrated Security=SSPI;OLE DB Services=-2;"
+    # Use the desktop SQL Server provider that returns datetime2 as DateTime, as required by the annual source reader.
+    $connection = 'Provider=MSOLEDBSQL19;Data Source=np:' + $pipeMatch.Groups[1].Value.Trim() +
+        ";Initial Catalog=$database;Integrated Security=SSPI;Use Encryption for Data=Optional;OLE DB Services=-2;"
     $escaped = [Security.SecurityElement]::Escape($connection)
     [IO.File]::WriteAllText("$exe.config", "<configuration><appSettings><add key='NORM.ConnectionString' value='$escaped'/></appSettings></configuration>")
     & $exe

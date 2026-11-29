@@ -26,6 +26,9 @@
                 <% } else { %>
                     <a href="NORM_Reporting.aspx?run=<%= selectedRunId %>">Reporting framework</a>
                 <% } %>
+                <% if (selectedRunId > 0) { %>
+                    <a href="NORM_Reporting.aspx?run=<%= selectedRunId %>&amp;evidence=1">Disclosure checks and evidence</a>
+                <% } %>
                 <a class="norm-button norm-button-small norm-button-statement-action" href="NORM_Import.aspx">Import trial balance</a>
             <% } %>
             <button type="button" id="printStatements" class="norm-button norm-button-small norm-button-quiet norm-button-statement-action">Print</button>

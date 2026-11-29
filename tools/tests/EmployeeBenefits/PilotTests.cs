@@ -155,6 +155,8 @@ internal static partial class PilotTests
     private static DataTable Query(NORMHelper.Call call)
     {
         string sql = call.Sql;
+        if (sql.StartsWith("SELECT c.StatusCode FROM dbo.tblNORM_CalculationRun r JOIN"))
+            return new DataTable();
         if (sql.StartsWith("SELECT i.ImportId,i.ConfigurationReleaseId"))
             return Table("ImportId ConfigurationReleaseId FinancialYear EntityCode SourceType DataFingerprint VersionCode EntityName",
                 new object[] { 1, 2, 2026, "PILOT", "ERP", "test", "pilot", "Synthetic pilot" });
