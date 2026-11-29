@@ -105,9 +105,12 @@ internal static class ComparativeLocalDbTests
         try
         {
             Check(!NORMHelper.CanAccessStatementRun(run), "An unassigned user was allowed to open the evidence run.");
-            var restricted = load().PilotEvidence;
-            Check(restricted == null || (!restricted.CanRecord && restricted.History.Count == 0),
-                "An unassigned user received restricted evidence history.");
+            try
+            {
+                load();
+                throw new InvalidOperationException("An unassigned user was allowed to load restricted disclosures.");
+            }
+            catch (NORMHelper.EntityAccessDeniedException) { }
             try
             {
                 NORMDisclosureEvidence.RecordFinding(run, release, "GOING-CONCERN", binding, "Pass", "Other user", "Fixture.");
