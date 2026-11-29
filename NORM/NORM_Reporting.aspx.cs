@@ -43,15 +43,20 @@ namespace CPlatform.NORM
         protected string NarrativeEditorData = "{}";
         protected string NarrativeNotice = "";
         protected string NarrativeToken = "";
+        protected bool EvidenceMode { get { return !NarrativeMode && Request.QueryString["evidence"] == "1"; } }
+        protected bool EvidenceCanRecord;
+        protected string EvidenceHtml = "", EvidenceToken = "", EvidenceBinding = "", EvidenceNotice = "";
+        private string evidenceCheck;
         private NORMNarrativeBlocks.Block postedNarrative;
 
         protected override void OnInit(EventArgs e)
         {
             base.OnInit(e);
-            if (!NarrativeMode) return;
-            const string key = "NORM.NarrativeFormToken";
+            if (!NarrativeMode && !EvidenceMode) return;
+            string key = NarrativeMode ? "NORM.NarrativeFormToken" : "NORM.DisclosureEvidenceFormToken";
             if (Session[key] == null) Session[key] = Guid.NewGuid().ToString("N");
-            NarrativeToken = (string)Session[key];
+            if (NarrativeMode) NarrativeToken = (string)Session[key];
+            else EvidenceToken = (string)Session[key];
             ViewStateUserKey = Session.SessionID + "|" + NORMHelper.CurrentUserId();
         }
 
@@ -62,6 +67,7 @@ namespace CPlatform.NORM
             PlatformInstalled = NORMReportingFramework.IsInstalled();
             if (SelectedRunId <= 0 || !PlatformInstalled) { return; }
             LoadContext();
+            if (EvidenceMode) { BuildEvidencePage(); return; }
             EnhancementsInstalled = NORMStatementEnhancements.IsInstalled();
             NORMStatementEnhancements.EnsureRunTemplates(SelectedRunId, NORMHelper.CurrentUserId());
             NORMStatementEnhancements.EnsureBudgetTemplates(SelectedRunId, SelectedReleaseId, NORMHelper.CurrentUserId());
@@ -71,7 +77,7 @@ namespace CPlatform.NORM
 
         protected void Save_Click(object sender, EventArgs e)
         {
-            if (NarrativeMode) throw new HttpException(403, "This page is available for narrative preparation only.");
+            if (NarrativeMode || EvidenceMode) throw new HttpException(403, "Use the save action for the selected workspace.");
             SelectedRunId = ResolveRunId();
             if (SelectedRunId <= 0) { throw new InvalidOperationException("Choose a completed calculation run first."); }
             LoadContext();
@@ -155,6 +161,82 @@ namespace CPlatform.NORM
             }
             NORMReportingFramework.AuditWorkspaceSave(SelectedRunId, Request.Form["changeReason"], user);
             Response.Redirect("NORM_Reporting.aspx?run=" + SelectedRunId.ToString() + "&saved=1", true);
+        }
+
+        protected void RecordEvidence_Click(object sender, EventArgs e)
+        {
+            if (!EvidenceMode || SelectedRunId <= 0 || evidenceCheck == null ||
+                !String.Equals(EvidenceToken, Request.Form["evidenceToken"], StringComparison.Ordinal))
+                throw new HttpException(403, "This disclosure evidence request is not authorised.");
+            try
+            {
+                NORMDisclosureEvidence.RecordFinding(SelectedRunId, SelectedReleaseId, evidenceCheck,
+                    Request.Form["evidenceBinding"], Request.Form["evidenceResult"], Request.Form["evidenceReference"], Request.Form["evidenceReason"]);
+                Response.Redirect(EvidenceUrl(evidenceCheck) + "&recorded=1", false);
+                Context.ApplicationInstance.CompleteRequest();
+            }
+            catch (NORMDisclosureEvidence.InputException error)
+            {
+                EvidenceNotice = "Not recorded. " + error.Message;
+                BuildEvidencePage();
+                EvidenceBinding = Request.Form["evidenceBinding"];
+            }
+        }
+
+        private string EvidenceUrl(string check)
+        {
+            return "NORM_Reporting.aspx?run=" + SelectedRunId + "&evidence=1&check=" + HttpUtility.UrlEncode(check);
+        }
+
+        private void BuildEvidencePage()
+        {
+            List<NORMDisclosureCompleteness.Finding> findings;
+            var profile = NORMReportingFramework.LoadProfile(SelectedReleaseId);
+            NORMReportingFramework.LoadDisclosures(SelectedRunId, SelectedReleaseId, profile, out findings);
+            var pilots = findings.Where(finding => finding.PilotEvidence != null).ToList();
+            var selected = pilots.FirstOrDefault(finding => finding.Check.Id == Request.QueryString["check"]) ?? pilots.FirstOrDefault();
+            if (selected == null)
+            {
+                EvidenceHtml = "<p>Choose a completed NIHRACS FY2026 Departmental calculation with pilot disclosure checks.</p>";
+                return;
+            }
+            evidenceCheck = selected.Check.Id;
+            var evidence = selected.PilotEvidence;
+            EvidenceCanRecord = evidence.CanRecord;
+            EvidenceBinding = evidence.Binding;
+            if (EvidenceNotice.Length == 0 && Request.HttpMethod == "GET" && Request.QueryString["recorded"] == "1")
+                EvidenceNotice = "Supporting evidence recorded. Independent review remains outstanding.";
+            var html = new StringBuilder("<ul>");
+            foreach (var pilot in pilots)
+                html.Append("<li><a href=\"").Append(Enc(EvidenceUrl(pilot.Check.Id))).Append("\">").Append(Enc(pilot.Check.Destination + " \u00b7 " + pilot.Check.Title))
+                    .Append("</a></li>");
+            html.Append("</ul><h2>").Append(Enc(selected.Check.Destination + " \u00b7 " + selected.Check.Title))
+                .Append("</h2><p><strong>Disclosure check ").Append(Enc(selected.Result)).Append(".</strong> ")
+                .Append(Enc(selected.Detail)).Append("</p>");
+            if (selected.Check.Id == "CASH-SUPPORT")
+            {
+                html.Append("<h3>Cash-flow reconciliation</h3><ul>");
+                foreach (var cashFlow in findings.Where(value => value.Check.Id == "SCF26" || value.Check.Id == "SCF25"))
+                    html.Append("<li>").Append(Enc(NORMDisclosureCompleteness.OutstandingDetail(cashFlow))).Append("</li>");
+                html.Append("</ul>");
+            }
+            if (evidence.History.Count != 0)
+            {
+                html.Append("<details open><summary>Supporting evidence history</summary><ul>");
+                for (int i = 0; i < evidence.History.Count; i++)
+                {
+                    var row = evidence.History[i];
+                    var captured = row.Evidence;
+                    string state = !row.Current ? "Superseded context" : i == 0 ? "Latest record for this context" : "Earlier record for this context";
+                    html.Append("<li><strong>").Append(Enc("Evidence #" + row.Id + " \u00b7 " + state)).Append("</strong><p>")
+                        .Append(Enc("Run #" + captured.Run + " / comparative #" + captured.ComparativeRun + " \u00b7 " + row.Author + " \u00b7 " + row.RecordedUtc))
+                        .Append("</p><p>").Append(Enc("Preparer result: " + captured.Result + ". " + captured.Reason))
+                        .Append("</p><p>").Append(Enc("Evidence reference: " + captured.Reference))
+                        .Append("</p><p>").Append(Enc(captured.Automated)).Append("</p></li>");
+                }
+                html.Append("</ul></details>");
+            }
+            EvidenceHtml = html.ToString();
         }
 
         private void LoadNarrativeContext()
@@ -263,7 +345,8 @@ namespace CPlatform.NORM
             string value = Request.QueryString["run"];
             if (value == null) { return NORMHelper.LatestAccessibleCompletedRun(); }
             int requested;
-            if (!Int32.TryParse(value, out requested) || requested <= 0 || !NORMHelper.CanAccessCompletedRun(requested))
+            if (!Int32.TryParse(value, out requested) || requested <= 0 ||
+                !(EvidenceMode ? NORMHelper.CanAccessStatementRun(requested) : NORMHelper.CanAccessCompletedRun(requested)))
             { throw new System.Web.HttpException(403, "You do not have access to this calculation run."); }
             return requested;
         }

@@ -87,6 +87,88 @@ internal static partial class PilotTests
         Console.WriteLine("PASS disclosure policy, zero balance, missing evidence, stale and cross-period results, manual overlay and draft pack restriction");
 
         CheckAcceptedDisclosureFixture(run, prior);
+        CheckPilotEvidence();
+    }
+
+    private static void CheckPilotEvidence()
+    {
+        const int run = 39, prior = 40, release = 19;
+        var notes = new List<NORMReportingFramework.Disclosure> {
+            new NORMReportingFramework.Disclosure { Code = "N1_1A", NoteRef = "1.1A", Required = true, ReportedAmount = 8291m, PriorAmount = 7524m, UsesHierarchyAmounts = true },
+            new NORMReportingFramework.Disclosure { Code = "NI_BS_ASS_FIA_CSH", NoteRef = "2.1A", Required = true, ReportedAmount = 1504m, PriorAmount = 2070m, UsesHierarchyAmounts = true }
+        };
+        var history = new List<NORMDisclosureEvidence.Record>();
+        var maturity = new NORMManualEntry.Schedule { Code = "MATURITY", PriorRun = prior, ContextToken = "classification-1",
+            Current = new Dictionary<string, NORMManualEntry.Cell> { { "RESIDUAL", new NORMManualEntry.Cell { Issue = "Invalid classification. Current exceeds total." } } },
+            Prior = new Dictionary<string, NORMManualEntry.Cell> { { "RESIDUAL", new NORMManualEntry.Cell() } }
+        };
+        var kmp = new NORMManualEntry.Schedule { Code = "KMP", PriorRun = prior, ContextToken = "kmp-1",
+            Current = new Dictionary<string, NORMManualEntry.Cell> { { "TOTAL", new NORMManualEntry.Cell() } },
+            Prior = new Dictionary<string, NORMManualEntry.Cell> { { "TOTAL", new NORMManualEntry.Cell() } }
+        };
+        var overview = new List<NORMNarrativeBlocks.Block> {
+            new NORMNarrativeBlocks.Block { Id = "1", EditToken = "overview-1", Kind = "Overview", Html = "<p>Prepared wording</p>" }
+        };
+        var snapshots = new Dictionary<string, long> { { "KMP", 7 } };
+        decimal face = 8291m;
+        Func<int, bool, bool, Dictionary<string, NORMDisclosureCompleteness.Finding>> assess = (linked, current, access) =>
+        {
+            var catalogue = NORMNihracsDisclosureCatalogue.Checks;
+            DataTable evidence = Table(EvidenceColumns,
+                new object[] { run, NORMStatementEngine.CashFlowReconciliationCheckCode, "Fail", -98m, -566m, 468m, "Exact AUD difference: 467295.60." },
+                new object[] { linked, NORMStatementEngine.CashFlowReconciliationCheckCode, "Fail", 1494m, 1063m, 431m, "Exact AUD difference: 431911.95." });
+            DataTable lines = Table("CalculationRunId StatementCode LineCode ReportedAmount",
+                new object[] { run, "SOCI", "Employee benefits", face }, new object[] { linked, "SOCI", "Employee benefits", 7524m },
+                new object[] { run, "SCF", "CF_CSH_CLOSE", 1504m }, new object[] { linked, "SCF", "CF_CSH_CLOSE", 2070m });
+            NORMDisclosureCompleteness.AddNoteTieEvidence(catalogue, notes, evidence, lines, run, linked);
+            return NORMDisclosureCompleteness.Assess(catalogue, notes, evidence, run, linked, current, findings =>
+                NORMDisclosureEvidence.AttachPilot(run, linked, release, current, access, notes, findings,
+                    new List<NORMManualEntry.Schedule> { maturity, kmp }, overview, history, snapshots))
+                .ToDictionary(item => item.Check.Id);
+        };
+        var first = assess(prior, true, true);
+        Check(first["EMP-TIE-26"].Passed && first["CASH-TIE-26"].Passed &&
+            !first["EMP-CONTENT"].Passed && !first["CASH-SUPPORT"].Passed &&
+            notes.All(note => note.CompletionStatus == NORMDisclosureCompleteness.Incomplete),
+            "The automated passes granted disclosure completion without supporting evidence.");
+        Check(first["SCF26"].Detail.Contains("467295.60") && first["SCF25"].Detail.Contains("431911.95"),
+            "Existing cash-flow differences disappeared.");
+        Check(first["MATURITY"].Result == "Fail" && first["MATURITY"].Detail.Contains("Current exceeds total") &&
+            first["KMP"].Result == "Not Run" && first["KMP"].Detail.Contains("evidence #7") &&
+            first["GOING-CONCERN"].Result == "Not Run", "Manual Entry or narrative was given accounting credit.");
+        Check(first.Values.Any(item => item.Check.Unsupported && !item.Passed) &&
+            first.Values.Any(item => item.Check.AwaitingDecision && !item.Passed), "Open catalogue decisions were hidden.");
+
+        foreach (string key in new[] { "EMP-CONTENT", "CASH-SUPPORT", "KMP", "MATURITY", "GOING-CONCERN" })
+            history.Add(new NORMDisclosureEvidence.Record { Id = history.Count + 1, Author = "fixture",
+                Evidence = new NORMDisclosureEvidence.Capture { Check = key, Binding = first[key].PilotEvidence.Binding,
+                    Reference = "Fixture ledger v1", Reason = "Fixture finding", Result = key == "KMP" ? "Fail" : "Pass" } });
+        var recorded = assess(prior, true, true);
+        Check(recorded["EMP-CONTENT"].PilotEvidence.History.Single().Current &&
+            recorded["EMP-CONTENT"].PilotEvidence.History.Single().Evidence.Reference == "Fixture ledger v1" &&
+            !recorded["EMP-CONTENT"].Passed && recorded["KMP"].Result == "Fail" &&
+            recorded["GOING-CONCERN"].Result == "Not Run", "A preparer's finding was lost or granted independent credit.");
+        Check(recorded["MATURITY"].PilotEvidence.History.Single().Current && recorded["MATURITY"].Result == "Fail" &&
+            recorded["MATURITY"].Detail.Contains("Current exceeds total") &&
+            recorded["CASH-SUPPORT"].PilotEvidence.History.Single().Current && !recorded["CASH-SUPPORT"].Passed &&
+            recorded["SCF26"].Result == "Fail" && recorded["SCF26"].Detail.Contains("467295.60") &&
+            recorded["SCF25"].Result == "Fail" && recorded["SCF25"].Detail.Contains("431911.95"),
+            "A current preparer Pass masked an automated reconciliation failure.");
+        Check(!assess(prior, true, false)["EMP-CONTENT"].PilotEvidence.CanRecord, "A read-only user can record findings.");
+        Check(!assess(prior + 1, true, true)["EMP-CONTENT"].PilotEvidence.History.Single().Current &&
+            !assess(prior, false, true)["EMP-CONTENT"].PilotEvidence.CanRecord, "A different pair or stale source allowed current evidence.");
+
+        face = 8290m;
+        kmp.ContextToken = "kmp-2";
+        overview[0].EditToken = "overview-2";
+        var updated = assess(prior, true, true);
+        Check(!updated["EMP-TIE-26"].Passed && updated["EMP-TIE-26"].Detail.Contains("8290") &&
+            updated["EMP-CONTENT"].PilotEvidence.History.All(row => !row.Current) &&
+            updated["KMP"].Result == "Not Run" && !updated["KMP"].PilotEvidence.History.Single().Current &&
+            !updated["GOING-CONCERN"].PilotEvidence.History.Single().Current &&
+            history.All(row => row.Evidence.Reference == "Fixture ledger v1"),
+            "Changed amounts, schedules or narrative retained current evidence or overwrote history.");
+        Console.WriteLine("PASS Increment 5 pilot: ties, failure reasons, five supporting checks, saved schedule evidence, historical findings, stale inputs and approval separation");
     }
 
     private static void CheckAcceptedDisclosureFixture(int run, int prior)

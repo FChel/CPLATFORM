@@ -37,6 +37,7 @@ public static class NORMDisclosureCompleteness
         public Check Check { get; internal set; }
         public string Result { get; internal set; }
         public string Detail { get; internal set; }
+        public NORMDisclosureEvidence.Pilot PilotEvidence { get; internal set; }
         public bool Passed { get { return Result == "Pass"; } }
     }
 
@@ -59,7 +60,8 @@ public static class NORMDisclosureCompleteness
                 NORMHelper.P("@run", runId), NORMHelper.P("@prior", priorRun));
             AddNoteTieEvidence(checks, disclosures, evidence, lines, runId, priorRun);
         }
-        return Assess(checks, disclosures, evidence, runId, priorRun, current);
+        return Assess(checks, disclosures, evidence, runId, priorRun, current,
+            findings => { if (findings.Count != 0) NORMDisclosureEvidence.Attach(runId, priorRun, releaseId, current, disclosures, findings); });
     }
 
     private static bool HasCurrentEvidence(int runId, int priorRun, int releaseId, string entity, int year)
@@ -102,10 +104,11 @@ public static class NORMDisclosureCompleteness
     }
 
     internal static List<Finding> Assess(IEnumerable<Check> checks, List<NORMReportingFramework.Disclosure> disclosures,
-        DataTable evidence, int runId, int priorRun, bool current)
+        DataTable evidence, int runId, int priorRun, bool current, Action<List<Finding>> attachEvidence = null)
     {
         var rules = new HashSet<string>(disclosures.Select(item => item.Code), StringComparer.OrdinalIgnoreCase);
         var results = checks.Select(check => Evaluate(check, rules, evidence, runId, priorRun, current)).ToList();
+        if (attachEvidence != null) attachEvidence(results);
         var byDestination = results.ToLookup(result => result.Check.Destination);
         var destinationByRule = results.Where(result => !String.IsNullOrWhiteSpace(result.Check.Rule))
             .ToLookup(result => result.Check.Rule, result => result.Check.Destination, StringComparer.OrdinalIgnoreCase);
