@@ -47,11 +47,14 @@ function Test-ComparativeEngine {
     foreach ($file in @('NORM_08_StartOfFinancialYearSetup.sql','NORM_CompanyLedger_Increment1B.sql',
         'NORM_Stage1_Package1A_Step1.sql','NORM_Stage1_Package1A_Step2.sql','NORM_Stage1_Package1A_Step3.sql',
         'NORM_Stage2_Increment2A_Nihracs_SourceRows.sql','NORM_Stage2A_Annual_Source_Configuration.sql',
-        'NORM_06_PreparationControlCentre.sql','NORM_Stage3_I3_NarrativeBlocks.sql')) {
+        'NORM_06_PreparationControlCentre.sql','NORM_Stage3_I3_NarrativeBlocks.sql',
+        'NORM_Stage3_I4_ManualEntry.sql','NORM_Stage3_I6_ReportingReview.sql')) {
         $schema = Get-Content -LiteralPath (Join-Path $sqlRoot $file) -Raw
         Invoke-SeedTestSql $fixture ($schema.Replace('DECLARE @ConfirmedDatabase SYSNAME = NULL;', "DECLARE @ConfirmedDatabase SYSNAME = N'$database';").
             Replace('DECLARE @ReviewedPopulationReset BIT = 0;', 'DECLARE @ReviewedPopulationReset BIT = 1;'))
     }
+    # Repeat the additive review migration before provisioning fixture grants.
+    Invoke-SeedTestSql $fixture (Get-Content -Raw -LiteralPath (Join-Path $sqlRoot 'NORM_Stage3_I6_ReportingReview.sql'))
     Invoke-SeedTestSql $fixture @'
 DECLARE @snapshot nvarchar(max) = N'<annual agency="NIHRACS" year="2026" prior="1"><population company="NIHRA" stream="Departmental" required="1" /></annual>';
 INSERT dbo.tblNORM_ReportingEntity (FinancialYear,EntityCode,EntityName,PriorYearsRequired,SourceApprovalSnapshot,SourceApprovalHash)
@@ -124,7 +127,7 @@ FROM dbo.tblNORM_LineResult r CROSS JOIN dbo.tblNORM_TrialBalanceRow t WHERE r.C
     $exe = Join-Path $directory 'ComparativeTest.exe'
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     $sources = @('NORMHelper','NORMCrypto','StatementEngine','NORMDisclosureEvidence','NORMDisclosureCompleteness',
-        'NORMNihracsDisclosureCatalogue','NORMReportingFramework','NORMManualEntry','NORMNarrativeBlocks',
+        'NORMNihracsDisclosureCatalogue','NORMReportingFramework','NORMManualEntry','NORMNarrativeBlocks','NORMReportingReview',
         'NORMStartOfYearSetup','NORMImportService','NORMImportModels','NORMAnnualSourceConfiguration','NORMErrorHandling',
         'NORMAdministeredStatements','NORMStatementEnhancements',
         'ErpTrialBalanceImporter','RomanTrialBalanceImporter','NORMTextTrialBalanceImporter','NihracsTrialBalanceImporter') |
@@ -132,7 +135,7 @@ FROM dbo.tblNORM_LineResult r CROSS JOIN dbo.tblNORM_TrialBalanceRow t WHERE r.C
     $assemblies = Get-ChildItem (Join-Path $root 'bin') -Filter '*.dll' -File
     Copy-Item -LiteralPath $assemblies.FullName -Destination $directory
     $references = $assemblies | ForEach-Object { "/r:$($_.FullName)" }
-    & $compiler /nologo /target:exe /platform:x64 "/out:$exe" /r:System.Configuration.dll /r:System.Data.dll /r:System.Data.DataSetExtensions.dll /r:System.Web.dll /r:System.Web.Extensions.dll /r:System.Xml.Linq.dll @references @sources (Join-Path $PSScriptRoot 'ComparativeLocalDbTests.cs')
+    & $compiler /nologo /target:exe /platform:x64 "/out:$exe" /r:System.Configuration.dll /r:System.Data.dll /r:System.Data.DataSetExtensions.dll /r:System.Web.dll /r:System.Web.Extensions.dll /r:System.Xml.Linq.dll @references @sources (Join-Path $PSScriptRoot 'ComparativeLocalDbTests.cs') (Join-Path $PSScriptRoot 'ReportingReviewLocalDbTests.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Production engine LocalDB harness did not compile.' }
     # Use the desktop SQL Server provider that returns datetime2 as DateTime, as required by the annual source reader.
     $connection = 'Provider=MSOLEDBSQL19;Data Source=np:' + $pipeMatch.Groups[1].Value.Trim() +
@@ -141,10 +144,42 @@ FROM dbo.tblNORM_LineResult r CROSS JOIN dbo.tblNORM_TrialBalanceRow t WHERE r.C
     [IO.File]::WriteAllText("$exe.config", "<configuration><appSettings><add key='NORM.ConnectionString' value='$escaped'/></appSettings></configuration>")
     & $exe
     if ($LASTEXITCODE -ne 0) { throw 'Production engine LocalDB verification failed.' }
+    Test-ReportingReviewPage $root $directory $escaped
     if ($beforeEngine -cne (Invoke-SeedTestSql $fixture $compareProtected -Scalar)) {
         throw 'Production calculation changed a protected source, mapping, approval or approved run.'
     }
     Write-Output 'PASS LocalDB: production comparative and draft cash-flow calculations preserved protected sources, mappings, annual approvals and approved lineage.'
+}
+
+function Test-ReportingReviewPage($root, $directory, $connectionXml) {
+    $site = Join-Path $directory 'ReviewSite'
+    $bin = Join-Path $site 'bin'
+    New-Item -Path $bin -ItemType Directory -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $root 'App_Code') -Destination $site -Recurse
+    Copy-Item "$root/bin/*.dll" -Destination $bin
+    Copy-Item "$root/NORM/NORM_ReportingReview.aspx*","$root/NORM/NORM_Reporting.aspx*" -Destination $site
+    $exe = Join-Path $directory 'ReviewHost.exe'
+    $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+    & $compiler /nologo /target:exe /platform:x64 "/out:$exe" /r:System.Web.dll /r:System.Web.Extensions.dll (Join-Path $PSScriptRoot '../ManualEntry/Hosted.cs')
+    if ($LASTEXITCODE -ne 0) { throw 'Review Web Forms host did not compile.' }
+    Copy-Item -LiteralPath $exe -Destination $bin
+    [IO.File]::WriteAllText((Join-Path $site 'web.config'), @"
+<configuration><appSettings><add key="NORM.ConnectionString" value="$connectionXml" /></appSettings>
+<system.web><compilation targetFramework="4.8"/><httpRuntime targetFramework="4.8" requestValidationMode="4.5"/>
+<sessionState cookieless="UseCookies"/><customErrors mode="Off"/></system.web></configuration>
+"@)
+    [IO.File]::WriteAllText((Join-Path $site 'Global.asax'), @'
+<%@ Application Language="C#" %>
+<script runat="server">
+void Application_PostAuthenticateRequest(object sender, EventArgs e) {
+    Context.User = new System.Security.Principal.GenericPrincipal(
+        new System.Security.Principal.GenericIdentity(Context.Request.Headers["X-NORM-Fixture-Identity"], "LocalDB fixture"), new string[0]);
+}
+</script>
+'@)
+    $run = Invoke-SeedTestSql $fixture "SELECT TOP 1 CalculationRunId FROM dbo.tblNORM_ReportingReviewEvent ORDER BY ReviewEventId DESC" -Scalar
+    & node (Join-Path $PSScriptRoot 'ReportingReviewHosted.cjs') $exe $site $run
+    if ($LASTEXITCODE -ne 0) { throw "Hosted reporting review failed in $site." }
 }
 
 try {

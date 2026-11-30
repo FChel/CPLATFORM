@@ -25,6 +25,7 @@ public static class NORMNarrativeBlocks
         "ContentHtml,StatusCode,SourceBlockId,CONVERT(binary(8),Revision) AS EditTokenBytes";
     private const string Insert = "INSERT dbo.tblNORM_NarrativeBlock " +
         "(ConfigurationReleaseId,DestinationKind,DestinationKey,ContentType,Placement,SequenceNo,ContentHtml,StatusCode,SourceBlockId,UpdatedBy) " +
+        "OUTPUT inserted.NarrativeBlockId " +
         "VALUES (@release,@kind,@key,@type,@placement,@sequence,@html,@status,@source,@user)";
 
     public sealed class Block
@@ -193,41 +194,49 @@ public static class NORMNarrativeBlocks
     public static void Save(int releaseId, long id, string editToken, string destination, string type,
         string placement, int sequence, string html, string status)
     {
+        using (OleDbConnection connection = NORMHelper.OpenConnection())
+        using (OleDbTransaction transaction = connection.BeginTransaction(IsolationLevel.Serializable))
+        {
+            Save(connection, transaction, releaseId, id, editToken, destination, type, placement, sequence, html, status);
+            NORMErrorHandling.CommitNarrativeSave(System.Web.HttpContext.Current, transaction.Commit);
+        }
+    }
+
+    internal static void Save(OleDbConnection connection, OleDbTransaction transaction, int releaseId, long id,
+        string editToken, string destination, string type, string placement, int sequence, string html, string status)
+    {
         if (!Types.Contains(type) || (placement != "Before" && placement != "After") || sequence < 1 || sequence > 999 ||
             (status != "Draft" && status != "Prepared"))
             throw new InputException("Choose a valid content type, placement, sequence from 1 to 999, and preparation status.");
         html = Sanitize(html);
         string user = NORMHelper.CurrentUserId();
-        using (OleDbConnection connection = NORMHelper.OpenConnection())
-        using (OleDbTransaction transaction = connection.BeginTransaction(IsolationLevel.Serializable))
+        LockRelease(connection, transaction, releaseId, true);
+        Destination selected = Destinations(releaseId, connection, transaction).Find(item => item.Value == destination);
+        if (selected == null) throw new InputException("The selected destination is not configured for this release. Choose a configured destination.");
+        var block = new Block { Kind = selected.Kind, Key = selected.Key, Type = type, Placement = placement,
+            Sequence = sequence, Html = html, Status = status };
+        if (PositionOccupied(connection, transaction, releaseId, block, id))
+            throw new InputException("That position and sequence are already used at this destination. Choose a different position or sequence.");
+        bool created = id <= 0;
+        if (!created)
         {
-            LockRelease(connection, transaction, releaseId, true);
-            Destination selected = Destinations(releaseId, connection, transaction).Find(item => item.Value == destination);
-            if (selected == null) throw new InputException("The selected destination is not configured for this release. Choose a configured destination.");
-            var block = new Block { Kind = selected.Kind, Key = selected.Key, Type = type, Placement = placement,
-                Sequence = sequence, Html = html, Status = status };
-            if (PositionOccupied(connection, transaction, releaseId, block, id))
-                throw new InputException("That position and sequence are already used at this destination. Choose a different position or sequence.");
-            if (id > 0)
-            {
-                if (!Regex.IsMatch(editToken ?? "", @"\A[0-9a-fA-F]{16}\z"))
-                    throw new InputException("Reload the narrative before editing.");
-                int changed = NORMHelper.Exec(connection, transaction,
-                    "UPDATE dbo.tblNORM_NarrativeBlock SET DestinationKind=@kind,DestinationKey=@key,ContentType=@type," +
-                    "Placement=@placement,SequenceNo=@sequence,ContentHtml=@html,StatusCode=@status,UpdatedBy=@user," +
-                    "UpdatedUtc=SYSUTCDATETIME() WHERE ConfigurationReleaseId=@release AND NarrativeBlockId=@id " +
-                    "AND Revision=CONVERT(binary(8),CONVERT(varchar(16),@revision),2)",
-                    NORMHelper.P("@kind", block.Kind), NORMHelper.P("@key", block.Key), NORMHelper.P("@type", block.Type),
-                    NORMHelper.P("@placement", block.Placement), NORMHelper.P("@sequence", block.Sequence), NORMHelper.P("@html", html),
-                    NORMHelper.P("@status", status), NORMHelper.P("@user", user), NORMHelper.P("@release", releaseId),
-                    NORMHelper.P("@id", id), NORMHelper.P("@revision", editToken));
-                if (changed != 1) throw new InputException("This narrative changed since you opened it. Reload it before saving.");
-            }
-            else InsertBlock(connection, transaction, releaseId, block, null, user);
-            Audit(connection, transaction, releaseId, "NARRATIVE_BLOCK_SAVED",
-                selected.Value + ", " + placement + ", sequence " + sequence.ToString(CultureInfo.InvariantCulture), user);
-            NORMErrorHandling.CommitNarrativeSave(System.Web.HttpContext.Current, transaction.Commit);
+            if (!Regex.IsMatch(editToken ?? "", @"\A[0-9a-fA-F]{16}\z"))
+                throw new InputException("Reload the narrative before editing.");
+            int changed = NORMHelper.Exec(connection, transaction,
+                "UPDATE dbo.tblNORM_NarrativeBlock SET DestinationKind=@kind,DestinationKey=@key,ContentType=@type," +
+                "Placement=@placement,SequenceNo=@sequence,ContentHtml=@html,StatusCode=@status,UpdatedBy=@user," +
+                "UpdatedUtc=SYSUTCDATETIME() WHERE ConfigurationReleaseId=@release AND NarrativeBlockId=@id " +
+                "AND Revision=CONVERT(binary(8),CONVERT(varchar(16),@revision),2)",
+                NORMHelper.P("@kind", block.Kind), NORMHelper.P("@key", block.Key), NORMHelper.P("@type", block.Type),
+                NORMHelper.P("@placement", block.Placement), NORMHelper.P("@sequence", block.Sequence), NORMHelper.P("@html", html),
+                NORMHelper.P("@status", status), NORMHelper.P("@user", user), NORMHelper.P("@release", releaseId),
+                NORMHelper.P("@id", id), NORMHelper.P("@revision", editToken));
+            if (changed != 1) throw new InputException("This narrative changed since you opened it. Reload it before saving.");
         }
+        else id = InsertBlock(connection, transaction, releaseId, block, null, user);
+        Audit(connection, transaction, releaseId, "NARRATIVE_BLOCK_SAVED",
+            "Block #" + id.ToString(CultureInfo.InvariantCulture) + (created ? " created: " : " edited: ") +
+            selected.Value + ", " + placement + ", sequence " + sequence.ToString(CultureInfo.InvariantCulture), user);
     }
 
     public static string RollForward(int targetId, int sourceId)
@@ -295,13 +304,38 @@ public static class NORMNarrativeBlocks
             NORMHelper.P("@placement", block.Placement), NORMHelper.P("@sequence", block.Sequence), NORMHelper.P("@id", except))) > 0;
     }
 
-    private static void InsertBlock(OleDbConnection connection, OleDbTransaction transaction, int releaseId,
+    private static long InsertBlock(OleDbConnection connection, OleDbTransaction transaction, int releaseId,
         Block block, long? source, string user)
     {
-        NORMHelper.Exec(connection, transaction, Insert,
+        return Convert.ToInt64(NORMHelper.Scalar(connection, transaction, Insert,
             NORMHelper.P("@release", releaseId), NORMHelper.P("@kind", block.Kind), NORMHelper.P("@key", block.Key),
             NORMHelper.P("@type", block.Type), NORMHelper.P("@placement", block.Placement), NORMHelper.P("@sequence", block.Sequence),
-            NORMHelper.P("@html", block.Html), NORMHelper.P("@status", block.Status), NORMHelper.P("@source", source), NORMHelper.P("@user", user));
+            NORMHelper.P("@html", block.Html), NORMHelper.P("@status", block.Status), NORMHelper.P("@source", source), NORMHelper.P("@user", user)));
+    }
+
+    internal static Dictionary<string, string[]> ReviewPreparers(int release)
+    {
+        var rows = NORMHelper.Query(
+            "WITH lineage AS (SELECT NarrativeBlockId AS BlockId,NarrativeBlockId,ConfigurationReleaseId,SourceBlockId,UpdatedBy" +
+            " FROM dbo.tblNORM_NarrativeBlock WHERE ConfigurationReleaseId=@release" +
+            " UNION ALL SELECT l.BlockId,b.NarrativeBlockId,b.ConfigurationReleaseId,b.SourceBlockId,b.UpdatedBy FROM lineage l" +
+            " JOIN dbo.tblNORM_NarrativeBlock b ON b.NarrativeBlockId=l.SourceBlockId AND b.NarrativeBlockId<l.NarrativeBlockId)" +
+            " SELECT l.BlockId,l.NarrativeBlockId,l.UpdatedBy,a.DetailText,a.PerformedBy FROM lineage l" +
+            " LEFT JOIN dbo.tblNORM_AuditEvent a ON a.EventCode='NARRATIVE_BLOCK_SAVED' AND a.EntityType='NarrativeRelease'" +
+            " AND a.EntityId=CONVERT(varchar(20),l.ConfigurationReleaseId)" +
+            " AND (a.DetailText LIKE 'Block #'+CONVERT(varchar(20),l.NarrativeBlockId)+' %' OR a.DetailText NOT LIKE 'Block #%')",
+            NORMHelper.P("@release", release));
+        return rows.AsEnumerable().GroupBy(row => NORMHelper.Long(row, "BlockId")).ToDictionary(
+            block => block.Key.ToString(CultureInfo.InvariantCulture),
+            block => block.GroupBy(row => NORMHelper.Long(row, "NarrativeBlockId")).SelectMany(history =>
+            {
+                string prefix = "Block #" + history.Key.ToString(CultureInfo.InvariantCulture) + " ";
+                // Older entries identified a release and destination, which can change.
+                // Use the retained release authors when a block's creation can't be attributed.
+                bool exact = history.Any(row => (NORMHelper.Str(row, "DetailText") ?? "").StartsWith(prefix + "created: ", StringComparison.Ordinal));
+                return history.Where(row => !exact || (NORMHelper.Str(row, "DetailText") ?? "").StartsWith(prefix, StringComparison.Ordinal))
+                    .Select(row => NORMHelper.Str(row, "PerformedBy")).Concat(new[] { NORMHelper.Str(history.First(), "UpdatedBy") });
+            }).Where(user => !String.IsNullOrWhiteSpace(user)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
     }
 
     private static void Audit(OleDbConnection connection, OleDbTransaction transaction, int releaseId,

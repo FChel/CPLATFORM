@@ -51,6 +51,7 @@ internal static class ComparativeLocalDbTests
             !NORMStatementEngine.HasCurrentAnnualDisclosureEvidence(cash, comparative, 11, 32, 33, () => 34),
             "A superseded source or mismatched run pair was accepted as current disclosure evidence.");
         CheckDisclosureEvidence(cash, priorCash);
+        ReportingReviewLocalDbTests.Run(cash);
         HttpContext.Current.User = new GenericPrincipal(new GenericIdentity("Unassigned fixture", "Fixture"), new string[0]);
         Check(!NORMHelper.CanAccessStatementRun(current) && !NORMHelper.CanAccessStatementRun(comparative),
             "Unassigned user could access comparative review.");

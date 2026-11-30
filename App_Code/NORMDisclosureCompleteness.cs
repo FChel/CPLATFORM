@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Data.OleDb;
 using System.Linq;
 
 public static class NORMDisclosureCompleteness
@@ -42,12 +43,12 @@ public static class NORMDisclosureCompleteness
     }
 
     internal static List<Finding> Load(int runId, int releaseId, string entity, int year, int priorRun,
-        List<NORMReportingFramework.Disclosure> disclosures)
+        List<NORMReportingFramework.Disclosure> disclosures, OleDbConnection connection, OleDbTransaction transaction)
     {
         IEnumerable<Check> checks = String.Equals(entity, NORMNihracsDisclosureCatalogue.Entity, StringComparison.OrdinalIgnoreCase) &&
             year == NORMNihracsDisclosureCatalogue.FinancialYear
             ? NORMNihracsDisclosureCatalogue.Checks : new Check[0];
-        bool current = checks.Any() && priorRun > 0 && HasCurrentEvidence(runId, priorRun, releaseId, entity, year);
+        bool current = checks.Any() && priorRun > 0 && HasCurrentEvidence(runId, priorRun, releaseId, entity, year, connection, transaction);
         DataTable evidence = current ? NORMHelper.Query(
             "SELECT CalculationRunId,CheckCode,ResultCode,ActualValue,ExpectedValue,DifferenceValue,DetailText " +
             "FROM dbo.tblNORM_ValidationResult WHERE CalculationRunId IN (@run,@prior)",
@@ -61,17 +62,18 @@ public static class NORMDisclosureCompleteness
             AddNoteTieEvidence(checks, disclosures, evidence, lines, runId, priorRun);
         }
         return Assess(checks, disclosures, evidence, runId, priorRun, current,
-            findings => { if (findings.Count != 0) NORMDisclosureEvidence.Attach(runId, priorRun, releaseId, current, disclosures, findings); });
+            findings => { if (findings.Count != 0) NORMDisclosureEvidence.Attach(runId, priorRun, releaseId, current, disclosures, findings, connection, transaction); });
     }
 
-    private static bool HasCurrentEvidence(int runId, int priorRun, int releaseId, string entity, int year)
+    private static bool HasCurrentEvidence(int runId, int priorRun, int releaseId, string entity, int year,
+        OleDbConnection connection, OleDbTransaction transaction)
     {
         try
         {
             return NORMStatementEngine.HasCurrentAnnualDisclosureEvidence(runId, priorRun, releaseId,
-                NORMImportService.FindCurrentAnnualDepartmentalImport(entity, year),
-                NORMImportService.FindAnnualDepartmentalImport(entity, year, year - 1),
-                () => NORMImportService.FindAnnualDepartmentalImport(entity, year, year - 2, cashFlowOpening: true));
+                NORMImportService.FindAnnualDepartmentalImport(entity, year, year, false, connection, transaction),
+                NORMImportService.FindAnnualDepartmentalImport(entity, year, year - 1, false, connection, transaction),
+                () => NORMImportService.FindAnnualDepartmentalImport(entity, year, year - 2, true, connection, transaction));
         }
         catch (InvalidOperationException)
         {

@@ -274,6 +274,12 @@ public static class NORMReportingFramework
     public static List<Disclosure> LoadDisclosures(int runId, int releaseId, ReportingProfile profile,
         out List<NORMDisclosureCompleteness.Finding> checks)
     {
+        return LoadDisclosures(runId, releaseId, profile, out checks, null, null);
+    }
+
+    internal static List<Disclosure> LoadDisclosures(int runId, int releaseId, ReportingProfile profile,
+        out List<NORMDisclosureCompleteness.Finding> checks, OleDbConnection connection, OleDbTransaction transaction)
+    {
         List<Disclosure> values = new List<Disclosure>();
         checks = new List<NORMDisclosureCompleteness.Finding>();
         if (!IsInstalled()) { return values; }
@@ -281,7 +287,8 @@ public static class NORMReportingFramework
         string entityCode = ResolveRunEntity(runId);
         Dictionary<string, List<DemoNoteBucket>> demoNoteFigures = LoadDemoCurrentNoteFigures(runId, entityCode);
         int year = NORMStartOfYearSetup.RunFinancialYear(runId);
-        Dictionary<string, decimal> priorNoteFigures = NORMStartOfYearSetup.LoadPriorNoteFigures(entityCode, year);
+        Dictionary<string, decimal> priorNoteFigures = transaction == null
+            ? NORMStartOfYearSetup.LoadPriorNoteFigures(entityCode, year) : NORMStartOfYearSetup.ReadPriorNoteFigures(entityCode, year);
         Dictionary<string, string[]> narratives = LoadNarratives(runId, releaseId);
         bool hierarchyNotes = String.Equals(entityCode, "NIHRACS", StringComparison.OrdinalIgnoreCase) &&
             HasHierarchyNoteSource(null, null);
@@ -353,7 +360,7 @@ public static class NORMReportingFramework
             item.CompletionStatus = item.Required ? NORMDisclosureCompleteness.Incomplete : "Not applicable";
             values.Add(item);
         }
-        checks = NORMDisclosureCompleteness.Load(runId, releaseId, entityCode, year, comparativeRun, values);
+        checks = NORMDisclosureCompleteness.Load(runId, releaseId, entityCode, year, comparativeRun, values, connection, transaction);
         return values;
     }
 

@@ -10,15 +10,16 @@ public static class NORMDisclosureEvidence
 {
     private const string EventCode = "DISCLOSURE_EVIDENCE";
     private const string EntityType = "DisclosureValidation";
-    private const string EligibleRun =
+    internal const string EligibleScope =
         " FROM dbo.tblNORM_CalculationRun r JOIN dbo.tblNORM_Import i ON i.ImportId=r.ImportId" +
         " JOIN dbo.tblNORM_ConfigurationRelease c ON c.ConfigurationReleaseId=r.ConfigurationReleaseId" +
-        " WHERE r.CalculationRunId=@run AND r.ConfigurationReleaseId=@release AND r.StatusCode='Complete' AND r.IsDeactivated=0" +
+        " WHERE r.StatusCode='Complete' AND r.IsDeactivated=0" +
         " AND i.IsDeactivated=0 AND i.IsTestBreak=0 AND c.IsDeactivated=0 AND i.EntityCode='NIHRACS' AND i.FinancialYear=2026" +
         " AND c.EntityCode=i.EntityCode AND c.FinancialYear=i.FinancialYear" +
         " AND EXISTS (SELECT 1 FROM dbo.tblNORM_TrialBalanceRow t WHERE t.ImportId=i.ImportId AND t.IsDeactivated=0 AND t.ReportingStream='Departmental')" +
         " AND NOT EXISTS (SELECT 1 FROM dbo.tblNORM_TrialBalanceRow t WHERE t.ImportId=i.ImportId AND t.IsDeactivated=0" +
         " AND (t.ReportingStream IS NULL OR t.ReportingStream<>'Departmental'))";
+    internal const string EligibleRun = EligibleScope + " AND r.CalculationRunId=@run AND r.ConfigurationReleaseId=@release";
 
     public sealed class InputException : InvalidOperationException
     {
@@ -31,6 +32,9 @@ public static class NORMDisclosureEvidence
         public int ComparativeRun;
         public bool CanRecord;
         public readonly List<Record> History = new List<Record>();
+        internal NORMNarrativeBlocks.Block[] Blocks;
+        internal NORMManualEntry.Schedule Schedule;
+        internal NORMReportingFramework.Disclosure Disclosure;
     }
 
     public sealed class Record
@@ -50,17 +54,20 @@ public static class NORMDisclosureEvidence
     private static readonly string[] PilotChecks = { "EMP-CONTENT", "CASH-SUPPORT", "KMP", "MATURITY", "GOING-CONCERN" };
 
     internal static void Attach(int run, int prior, int release, bool sourcesCurrent,
-        List<NORMReportingFramework.Disclosure> disclosures, List<NORMDisclosureCompleteness.Finding> findings)
+        List<NORMReportingFramework.Disclosure> disclosures, List<NORMDisclosureCompleteness.Finding> findings,
+        OleDbConnection connection, OleDbTransaction transaction)
     {
         DataTable scope = NORMHelper.Query("SELECT c.StatusCode" + EligibleRun,
             NORMHelper.P("@run", run), NORMHelper.P("@release", release));
         if (scope.Rows.Count != 1) return;
 
         bool current = sourcesCurrent;
-        bool mayPrepare = NORMHelper.CanPrepareEntity(NORMNihracsDisclosureCatalogue.Entity);
+        bool mayPrepare = NORMHelper.CanPrepareEntity(NORMNihracsDisclosureCatalogue.Entity, connection, transaction);
         bool draft = NORMHelper.Str(scope.Rows[0], "StatusCode") == "Draft";
-        var history = mayPrepare ? ReadHistory(release) : new List<Record>();
-        var schedules = current ? NORMManualEntry.Read(run) : new List<NORMManualEntry.Schedule>();
+        bool mayRead = mayPrepare || transaction != null; // The reporting service already enforced the scoped grant.
+        var history = mayRead ? ReadHistory(release) : new List<Record>();
+        var schedules = !current ? new List<NORMManualEntry.Schedule>() :
+            transaction == null ? NORMManualEntry.Read(run) : NORMManualEntry.ReadForReportingReview(run, connection, transaction);
         var snapshots = schedules.ToDictionary(schedule => schedule.Code, schedule =>
             NORMManualEntry.Evidence(schedule).AsEnumerable().Where(row =>
                 NORMHelper.Int(row, "CalculationRunId") == run && NORMHelper.Str(row, "EvidenceHash") == schedule.ContextToken)
@@ -130,7 +137,8 @@ public static class NORMDisclosureEvidence
             string binding = current ? NORMCrypto.Sha256(Serialize(inputs)) : null;
             var pilot = new Pilot {
                 Binding = binding, Automated = automated, ComparativeRun = prior,
-                CanRecord = current && canPrepare && (String.IsNullOrEmpty(check.Rule) || note != null)
+                CanRecord = current && canPrepare && (String.IsNullOrEmpty(check.Rule) || note != null),
+                Blocks = narrative.ToArray(), Schedule = schedule, Disclosure = note
             };
             foreach (var row in history.Where(item => item.Evidence.Check == check.Id))
             {
@@ -179,21 +187,6 @@ public static class NORMDisclosureEvidence
         if (reference.Length == 0 || reference.Length > 200 || reason.Length == 0 || reason.Length > 300)
             throw new InputException("Enter an evidence reference (up to 200 characters) and a finding or reason (up to 300 characters).");
 
-        List<NORMDisclosureCompleteness.Finding> findings;
-        var profile = NORMReportingFramework.LoadProfile(release);
-        NORMReportingFramework.LoadDisclosures(run, release, profile, out findings);
-        var finding = findings.SingleOrDefault(item => item.Check.Id == checkId);
-        if (finding == null || finding.PilotEvidence == null || !finding.PilotEvidence.CanRecord ||
-            !String.Equals(token, finding.PilotEvidence.Binding, StringComparison.Ordinal))
-            throw new InputException("This draft or its evidence changed. Reopen the current calculation and check before recording.");
-
-        var snapshot = new Capture {
-            Check = checkId, Binding = token, Result = result, Reference = reference, Reason = reason,
-            Automated = finding.PilotEvidence.Automated.Trim(), Run = run, ComparativeRun = finding.PilotEvidence.ComparativeRun
-        };
-        string detail = Serialize(snapshot);
-        if (detail.Length > 2000) throw new InputException("Shorten the evidence reference or reason.");
-
         using (var connection = NORMHelper.OpenConnection())
         using (var transaction = connection.BeginTransaction(IsolationLevel.Serializable))
         {
@@ -202,6 +195,22 @@ public static class NORMDisclosureEvidence
                 NORMHelper.AccessibleStatementRunPredicate,
                 NORMHelper.P("@run", run), NORMHelper.P("@release", release)));
             if (draft != 1) throw new InputException("The calculation is no longer an eligible draft.");
+            var pilot = NORMHelper.ReadForReportingDecision(connection, transaction, () =>
+            {
+                List<NORMDisclosureCompleteness.Finding> findings;
+                var profile = NORMReportingFramework.LoadProfile(release);
+                NORMReportingFramework.LoadDisclosures(run, release, profile, out findings, connection, transaction);
+                var finding = findings.SingleOrDefault(item => item.Check.Id == checkId);
+                return finding == null ? null : finding.PilotEvidence;
+            });
+            if (pilot == null || !pilot.CanRecord || !String.Equals(token, pilot.Binding, StringComparison.Ordinal))
+                throw new InputException("This draft or its evidence changed. Reopen the current calculation and check before recording.");
+            var snapshot = new Capture {
+                Check = checkId, Binding = token, Result = result, Reference = reference, Reason = reason,
+                Automated = pilot.Automated.Trim(), Run = run, ComparativeRun = pilot.ComparativeRun
+            };
+            string detail = Serialize(snapshot);
+            if (detail.Length > 2000) throw new InputException("Shorten the evidence reference or reason.");
             NORMHelper.Exec(connection, transaction,
                 "INSERT dbo.tblNORM_AuditEvent(EventCode,EntityType,EntityId,DetailText,PerformedBy) VALUES (@event,@type,@release,@detail,@user)",
                 NORMHelper.P("@event", EventCode), NORMHelper.P("@type", EntityType), NORMHelper.P("@release", ReleaseKey(release)),

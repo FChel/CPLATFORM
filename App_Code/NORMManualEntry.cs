@@ -124,6 +124,13 @@ public static class NORMManualEntry
             NORMHelper.P("@run", run));
     }
 
+    internal static List<Schedule> ReadForReportingReview(int run, OleDbConnection connection, OleDbTransaction transaction)
+    {
+        if (!Installed()) return new List<Schedule>();
+        return Definitions(run, connection, transaction).AsEnumerable()
+            .Select(row => Read(row, connection, transaction)).ToList();
+    }
+
     private static Schedule Read(DataRow row, OleDbConnection connection, OleDbTransaction transaction)
     {
         var schedule = new Schedule {
@@ -296,33 +303,40 @@ public static class NORMManualEntry
         using (var connection = NORMHelper.OpenConnection())
         using (var transaction = connection.BeginTransaction(IsolationLevel.Serializable))
         {
-            DataRow definition = Definitions(run, connection, transaction, true).AsEnumerable().SingleOrDefault(row => NORMHelper.Str(row, "ScheduleCode") == code);
-            if (definition == null) throw new InputException("Select a schedule on an eligible calculation.");
-            NORMHelper.RequireEntityAccess(NORMHelper.Str(definition, "EntityCode"), connection, transaction);
-            Schedule before = Read(definition, connection, transaction);
-            if (before.ContextToken != expected)
-                throw new InputException("The schedule or its source changed. Copy your unsaved entries, then reopen the schedule and review the current values before saving again.");
-            reason = Limit(reason, 500, "Change reason");
-            string user = NORMHelper.CurrentUserId();
-            foreach (Row row in before.Layout.Rows.Where(item => item.Kind == "Manual"))
-            {
-                SaveEntry(connection, transaction, before, row, false, readEntry(row.Key, false), reason, user);
-                SaveEntry(connection, transaction, before, row, true, readEntry(row.Key, true), reason, user);
-            }
-            Schedule after = Read(definition, connection, transaction);
-            string snapshot = Serialize(after);
-            NORMHelper.Exec(connection, transaction,
-                "IF NOT EXISTS(SELECT 1 FROM dbo.tblNORM_ManualScheduleEvidence WITH (UPDLOCK,HOLDLOCK)" +
-                " WHERE CalculationRunId=@run AND ManualScheduleId=@definition AND EvidenceHash=@hash)" +
-                " INSERT dbo.tblNORM_ManualScheduleEvidence(CalculationRunId,ManualScheduleId,EvidenceHash,EvidenceJson,RecordedBy)" +
-                " VALUES(@run,@definition,@hash,@json,@user)",
-                NORMHelper.P("@run", run), NORMHelper.P("@definition", after.DefinitionId), NORMHelper.P("@hash", after.ContextToken), LargeText("@json", snapshot), NORMHelper.P("@user", user));
-            long evidenceId = Convert.ToInt64(NORMHelper.Scalar(connection, transaction,
-                "SELECT EvidenceId FROM dbo.tblNORM_ManualScheduleEvidence WHERE CalculationRunId=@run AND ManualScheduleId=@definition AND EvidenceHash=@hash",
-                NORMHelper.P("@run", run), NORMHelper.P("@definition", after.DefinitionId), NORMHelper.P("@hash", after.ContextToken)));
+            long evidenceId = Save(connection, transaction, run, code, expected, reason, (schedule, key, prior) => readEntry(key, prior));
             transaction.Commit();
             return evidenceId;
         }
+    }
+
+    internal static long Save(OleDbConnection connection, OleDbTransaction transaction, int run, string code,
+        string expected, string reason, Func<Schedule, string, bool, Entry> readEntry)
+    {
+        DataRow definition = Definitions(run, connection, transaction, true).AsEnumerable().SingleOrDefault(row => NORMHelper.Str(row, "ScheduleCode") == code);
+        if (definition == null) throw new InputException("Select a schedule on an eligible calculation.");
+        NORMHelper.RequireEntityAccess(NORMHelper.Str(definition, "EntityCode"), connection, transaction);
+        Schedule before = Read(definition, connection, transaction);
+        if (before.ContextToken != expected)
+            throw new InputException("The schedule or its source changed. Copy your unsaved entries, then reopen the schedule and review the current values before saving again.");
+        reason = Limit(reason, 500, "Change reason");
+        string user = NORMHelper.CurrentUserId();
+        foreach (Row row in before.Layout.Rows.Where(item => item.Kind == "Manual"))
+        {
+            SaveEntry(connection, transaction, before, row, false, readEntry(before, row.Key, false), reason, user);
+            SaveEntry(connection, transaction, before, row, true, readEntry(before, row.Key, true), reason, user);
+        }
+        Schedule after = Read(definition, connection, transaction);
+        string snapshot = Serialize(after);
+        NORMHelper.Exec(connection, transaction,
+            "IF NOT EXISTS(SELECT 1 FROM dbo.tblNORM_ManualScheduleEvidence WITH (UPDLOCK,HOLDLOCK)" +
+            " WHERE CalculationRunId=@run AND ManualScheduleId=@definition AND EvidenceHash=@hash)" +
+            " INSERT dbo.tblNORM_ManualScheduleEvidence(CalculationRunId,ManualScheduleId,EvidenceHash,EvidenceJson,RecordedBy)" +
+            " VALUES(@run,@definition,@hash,@json,@user)",
+            NORMHelper.P("@run", run), NORMHelper.P("@definition", after.DefinitionId), NORMHelper.P("@hash", after.ContextToken), LargeText("@json", snapshot), NORMHelper.P("@user", user));
+        long evidenceId = Convert.ToInt64(NORMHelper.Scalar(connection, transaction,
+            "SELECT EvidenceId FROM dbo.tblNORM_ManualScheduleEvidence WHERE CalculationRunId=@run AND ManualScheduleId=@definition AND EvidenceHash=@hash",
+            NORMHelper.P("@run", run), NORMHelper.P("@definition", after.DefinitionId), NORMHelper.P("@hash", after.ContextToken)));
+        return evidenceId;
     }
 
     private static decimal? ParseEntry(Definition layout, Row row, Entry entry, out string source)
@@ -374,6 +388,27 @@ public static class NORMManualEntry
     public static DataTable Evidence(Schedule schedule)
     {
         return History(schedule, 0);
+    }
+
+    internal static IEnumerable<string> ReviewPreparers(Schedule schedule)
+    {
+        var revisions = NORMHelper.Query(
+            "SELECT RevisionId,PreviousRevisionId,OriginalPriorRevisionId,EnteredBy FROM dbo.tblNORM_ManualValueRevision" +
+            " WHERE EntityCode=@entity AND ReportingStream=@stream AND ScheduleCode=@code AND ReportingYear IN (@year,@prior)",
+            NORMHelper.P("@entity", schedule.Entity), NORMHelper.P("@stream", schedule.Stream), NORMHelper.P("@code", schedule.Code),
+            NORMHelper.P("@year", schedule.Year), NORMHelper.P("@prior", schedule.Year - 1))
+            .AsEnumerable().ToDictionary(row => NORMHelper.Long(row, "RevisionId"));
+        var pending = new Stack<long>(schedule.Current.Values.Concat(schedule.Prior.Values).Select(cell => cell.Revision));
+        var seen = new HashSet<long>();
+        while (pending.Count > 0)
+        {
+            long id = pending.Pop();
+            DataRow revision;
+            if (!seen.Add(id) || !revisions.TryGetValue(id, out revision)) continue;
+            yield return NORMHelper.Str(revision, "EnteredBy");
+            pending.Push(NORMHelper.Long(revision, "PreviousRevisionId"));
+            pending.Push(NORMHelper.Long(revision, "OriginalPriorRevisionId"));
+        }
     }
 
     public static Schedule Evidence(Schedule schedule, long id)
