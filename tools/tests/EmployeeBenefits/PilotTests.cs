@@ -19,6 +19,8 @@ public static partial class NORMHelper
     public static bool HasAdminAccess() { return MappingAdministrator; }
     public static bool CanAccessCompletedRun(int runId) { return runId == 42 && !DraftReviewRun; }
     public static bool CanAccessStatementRun(int runId) { return runId == 42; }
+    internal static T ReadForReportingDecision<T>(TestDb.OleDbConnection connection, TestDb.OleDbTransaction transaction, Func<T> read)
+    { return read(); }
     public static int LatestAccessibleCompletedRun() { return 42; }
     public static string SourceCompany(DataRow row) { return null; }
     public static string SourceLedgerLabel(DataRow row) { return null; }
@@ -31,6 +33,7 @@ public static class NORMStartOfYearSetup
     public static int RunFinancialYear(int runId) { return 2026; }
     public static Dictionary<string, decimal> LoadPriorActualFigures(string entity, int? year = null) { return Empty(); }
     public static Dictionary<string, decimal> LoadPriorNoteFigures(string entity, int? year = null) { return Empty(); }
+    internal static Dictionary<string, decimal> ReadPriorNoteFigures(string entity, int? year) { return Empty(); }
     public static Dictionary<string, decimal> LoadPriorAssetMovementFigures(string entity, int? year = null) { return Empty(); }
     public static Dictionary<string, decimal> LoadOriginalBudgetFigures(string entity, int? year = null) { return Empty(); }
     public static decimal? FigureValue(Dictionary<string, decimal> values, string statement, string line, decimal? fallback)
@@ -61,8 +64,9 @@ public static class NORMImportService
     }
 
     internal static int FindAnnualDepartmentalImport(string entity, int reportingYear, int sourceYear,
-        bool cashFlowOpening = false)
+        bool cashFlowOpening = false, TestDb.OleDbConnection reviewConnection = null, TestDb.OleDbTransaction reviewTransaction = null)
     {
+        if (reportingYear == sourceYear) return FindCurrentAnnualDepartmentalImport(entity, reportingYear);
         if (entity == "NIHRACS" && reportingYear == 2026 && sourceYear == 2025) return 24;
         if (entity == "NIHRACS" && reportingYear == 2026 && sourceYear == 2024 && cashFlowOpening) return OpeningAnnualImport;
         throw new InvalidOperationException("Unexpected comparative fixture scope.");

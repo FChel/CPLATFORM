@@ -277,8 +277,24 @@ public static class NORMHelper
         return connection;
     }
 
+    // Existing reporting readers use Query/Scalar. Keep their reads on the decision
+    // transaction so the inputs they verified remain locked until commit.
+    [ThreadStatic] private static OleDbConnection reportingReadConnection;
+    [ThreadStatic] private static OleDbTransaction reportingReadTransaction;
+
+    internal static T ReadForReportingDecision<T>(OleDbConnection connection, OleDbTransaction transaction, Func<T> read)
+    {
+        if (reportingReadTransaction != null) throw new InvalidOperationException("A reporting read is already active.");
+        reportingReadConnection = connection;
+        reportingReadTransaction = transaction;
+        try { return read(); }
+        finally { reportingReadTransaction = null; reportingReadConnection = null; }
+    }
+
     public static DataTable Query(string sql, params OleDbParameter[] parameters)
     {
+        if (reportingReadTransaction != null)
+            return Query(reportingReadConnection, reportingReadTransaction, sql, parameters);
         using (OleDbConnection connection = OpenConnection())
         using (OleDbCommand command = BuildCommand(connection, null, sql, parameters))
         using (OleDbDataAdapter adapter = new OleDbDataAdapter(command))
@@ -291,6 +307,8 @@ public static class NORMHelper
 
     public static object Scalar(string sql, params OleDbParameter[] parameters)
     {
+        if (reportingReadTransaction != null)
+            return Scalar(reportingReadConnection, reportingReadTransaction, sql, parameters);
         using (OleDbConnection connection = OpenConnection())
         using (OleDbCommand command = BuildCommand(connection, null, sql, parameters))
         {

@@ -401,9 +401,15 @@ public static class NORMStartOfYearSetup
 
     public static Dictionary<string, decimal> LoadPriorNoteFigures(string entityCode, int? financialYear = null)
     {
+        if (IsInstalled() && !String.IsNullOrWhiteSpace(entityCode)) NORMHelper.RequireEntityAccess(entityCode);
+        return ReadPriorNoteFigures(entityCode, financialYear);
+    }
+
+    // The reporting review service has already authorised the exact run and scope.
+    internal static Dictionary<string, decimal> ReadPriorNoteFigures(string entityCode, int? financialYear)
+    {
         Dictionary<string, decimal> values = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
         if (!IsInstalled() || String.IsNullOrWhiteSpace(entityCode)) { return values; }
-        NORMHelper.RequireEntityAccess(entityCode);
         object installed = NORMHelper.Scalar("SELECT CASE WHEN OBJECT_ID('dbo.tblNORM_SourceNoteFigure','U') IS NULL THEN 0 ELSE 1 END");
         if (installed == null || Convert.ToInt32(installed) != 1) { return values; }
         DataTable table = NORMHelper.Query(

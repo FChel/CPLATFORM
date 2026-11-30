@@ -100,6 +100,9 @@
         <% } else if (EvidenceMode) { %>
         <section class="norm-reporting-panel">
             <header><div><h1>Disclosure checks and evidence</h1><p><%= Server.HtmlEncode(RunLabel) %></p></div></header>
+            <% if (!String.IsNullOrEmpty(EvidenceBinding) && NORMReportingReview.Installed()) { %>
+            <p><a href="NORM_ReportingReview.aspx?run=<%= SelectedRunId %>">Reporting review and findings</a></p>
+            <% } %>
             <% if (!String.IsNullOrEmpty(EvidenceNotice)) { %><p role="status"><%= Server.HtmlEncode(EvidenceNotice) %></p><% } %>
             <%= EvidenceHtml %>
             <% if (EvidenceCanRecord) { %>

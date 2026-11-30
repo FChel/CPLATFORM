@@ -1,0 +1,402 @@
+using System;
+using System.Data;
+using System.Data.OleDb;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using System.Web;
+
+namespace CPlatform.NORM
+{
+    public partial class NORM_ReportingReview : NORMBasePage
+    {
+        protected override bool RequiresPrepareAccess { get { return false; } }
+        protected string ReviewHtml = "", Notice = "";
+        private NORMReportingReview.View view;
+        private string csrf, check;
+        private int run;
+
+        protected void Page_Load(object sender, EventArgs e)
+        {
+            try
+            {
+                if (Context.User == null || Context.User.Identity == null || !Context.User.Identity.IsAuthenticated)
+                    throw new UnauthorizedAccessException();
+                if (!NORMReportingReview.Installed())
+                {
+                    Response.StatusCode = 503;
+                    Notice = "Reporting review is unavailable until its schema is installed.";
+                    return;
+                }
+                if (Request.QueryString["run"] == null && Request.HttpMethod == "GET")
+                {
+                    if (Request.QueryString["history"] == "1")
+                    {
+                        ReviewHtml = RenderArchive();
+                        return;
+                    }
+                    var list = new StringBuilder("<h2>Choose a calculation</h2><ul>");
+                    foreach (DataRow row in NORMReportingReview.Runs().Rows)
+                    {
+                        int id = NORMHelper.Int(row, "CalculationRunId");
+                        Link(list, "NORM_ReportingReview.aspx?run=" + id, "Run #" + id + " \u00b7 " +
+                            NORMHelper.Str(row, "VersionCode") + " \u00b7 " + NORMHelper.Str(row, "StatusCode"));
+                    }
+                    ReviewHtml = list.Append("</ul><p><a href=\"NORM_ReportingReview.aspx?history=1\">Decision archive</a></p>").ToString();
+                    return;
+                }
+                if (!Int32.TryParse(Request.QueryString["run"], out run) || run <= 0)
+                    throw new UnauthorizedAccessException();
+                check = Request.QueryString["check"];
+                string key = "NORM.ReportingReview.Csrf." + Context.User.Identity.Name;
+                if (Session[key] == null) Session[key] = Guid.NewGuid().ToString("N");
+                csrf = (string)Session[key];
+                if (Request.HttpMethod == "POST")
+                {
+                    if (Request.Form["csrf"] != csrf) throw new UnauthorizedAccessException();
+                    Post();
+                    if (Response.IsRequestBeingRedirected) return;
+                }
+                else if (Request.HttpMethod != "GET") throw new UnauthorizedAccessException();
+                if (Request.QueryString["saved"] == "1" && Notice.Length == 0) Notice = "Decision recorded.";
+                view = NORMReportingReview.Load(run);
+                check = view.Disclosures.Any(item => item.Code == check) ? check :
+                    view.Disclosures.Select(item => item.Code).FirstOrDefault();
+                ReviewHtml = RenderReview();
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Response.StatusCode = 403;
+                Response.TrySkipIisCustomErrors = true;
+                Notice = "The reporting scope or action is unavailable to your account.";
+                ReviewHtml = "";
+            }
+        }
+
+        private string RenderArchive()
+        {
+            var html = new StringBuilder("<h2>Decision archive</h2>");
+            foreach (var entry in NORMReportingReview.Archive())
+            {
+                html.Append("<details><summary>").Append(Enc("#" + entry.Id + " \u00b7 " + entry.Check + " \u00b7 " + entry.Decision))
+                    .Append("</summary>");
+                RenderEvent(html, entry);
+                if (entry.Detail.Target != null) RenderTarget(html, entry.Detail.Target);
+                Text(html, "Proposed amendment", entry.Detail.Proposal);
+                RenderSnapshot(html, entry);
+                html.Append("</details>");
+            }
+            return html.ToString();
+        }
+
+        private void Post()
+        {
+            long finding, evidence;
+            Int64.TryParse(Request.Form["finding"], out finding);
+            Int64.TryParse(Request.Form["evidence"], out evidence);
+            var request = new NORMReportingReview.Request {
+                Action = Request.Form["action"], Token = Request.Form["version"], Check = Request.Form["check"],
+                FindingId = finding, EvidenceId = evidence, Reason = Request.Form["reason"], Type = Request.Form["type"],
+                TargetKey = Request.Form["target"], Proposal = Request.Unvalidated.Form["proposal"],
+                Reference = Request.Form["reference"], Response = Request.Form["response"],
+                Modified = Request.Unvalidated.Form["modified"], Source = Request.Form["source"]
+            };
+            try
+            {
+                Notice = NORMReportingReview.Decide(run, request);
+                if (request.Action == "Approve") return;
+                Response.Redirect(Url(check) + "&saved=1" + (finding > 0 ? "#finding-" + finding : ""), false);
+                Context.ApplicationInstance.CompleteRequest();
+            }
+            catch (NORMReportingReview.InputException error) { Reject(error.Message); }
+            catch (NORMNarrativeBlocks.InputException error) { Reject(error.Message); }
+            catch (NORMManualEntry.InputException error) { Reject(error.Message); }
+            catch (OleDbException error)
+            {
+                if (!error.Errors.Cast<OleDbError>().Any(item => item.NativeError == 1205 || item.NativeError == 1222)) throw;
+                Reject("Another reporting change overlapped this decision. Refresh and review the current content.");
+            }
+        }
+
+        private void Reject(string message)
+        {
+            Response.StatusCode = 409;
+            Response.TrySkipIisCustomErrors = true;
+            Notice = message;
+        }
+
+        private string RenderReview()
+        {
+            var html = new StringBuilder("<h2>Run #").Append(run).Append(" \u00b7 configuration #").Append(view.Release)
+                .Append("</h2><ul>");
+            foreach (var item in view.Disclosures)
+                Link(html, Url(item.Code) + "#disclosure", item.Destination + " \u00b7 " + item.Title + " \u00b7 " + item.State);
+            html.Append("</ul><h2>Review findings register</h2><div class=\"norm-workflow-table\"><table><thead><tr>")
+                .Append("<th>Finding</th><th>Destination</th><th>Type</th><th>Description</th><th>Reviewer</th><th>Status and next action</th></tr></thead><tbody>");
+            foreach (var root in view.History.Where(item => item.Decision == "Raised"))
+            {
+                var latest = NORMReportingReview.Latest(view, root.Id);
+                var destination = view.Disclosures.SingleOrDefault(item => item.Code == root.Check);
+                html.Append("<tr><td><a href=\"").Append(Enc(Url(root.Check))).Append("#finding-").Append(root.Id).Append("\">#")
+                    .Append(root.Id).Append("</a></td>");
+                Cell(html, destination == null ? root.Check : destination.Destination + " \u00b7 " + destination.Title);
+                Cell(html, root.Detail.Type);
+                Cell(html, root.Reason);
+                Cell(html, root.Actor);
+                Cell(html, Status(destination, latest));
+                html.Append("</tr>");
+            }
+            html.Append("</tbody></table></div>");
+            var selected = view.Disclosures.SingleOrDefault(item => item.Code == check);
+            if (selected != null) RenderDisclosure(html, selected);
+            RenderPack(html);
+            return html.ToString();
+        }
+
+        private void RenderDisclosure(StringBuilder html, NORMReportingReview.Disclosure item)
+        {
+            html.Append("<section id=\"disclosure\"><h2>").Append(Enc(item.Destination + " \u00b7 " + item.Title))
+                .Append("</h2><p>").Append(Enc(item.State + " \u00b7 Comparative run #" + item.PriorRun)).Append("</p>");
+            if (item.Hash == null) html.Append("<p>The current calculation or supporting sources could not be verified.</p>");
+            html.Append("<h3>Validation and unresolved issues</h3><ul>");
+            foreach (string result in item.Basis.Split('\n')) html.Append("<li>").Append(Enc(result)).Append("</li>");
+            html.Append("</ul><details open><summary>Reporting content</summary>");
+            foreach (var target in item.Targets.Where(target => target.Kind != "Check"))
+                RenderTarget(html, target);
+            html.Append("</details><details open><summary>Supporting evidence</summary><ul>");
+            var currentEvidence = NORMReportingReview.CurrentResponseEvidence(item);
+            foreach (var evidence in item.Evidence)
+            {
+                string status = !evidence.Current ? "Superseded version" :
+                    evidence == currentEvidence ? "Latest current record" : "Earlier record for this version";
+                html.Append("<li>").Append(Enc("#" + evidence.Id + " \u00b7 " + status + " \u00b7 " +
+                    evidence.Author + " \u00b7 " + evidence.RecordedUtc + " \u00b7 " + evidence.Evidence.Result + " \u00b7 " +
+                    evidence.Evidence.Reference + " \u00b7 " + evidence.Evidence.Reason)).Append("</li>");
+            }
+            html.Append("</ul></details>");
+            if (view.Prepare && view.Draft)
+                html.Append("<p><a href=\"").Append(Enc("NORM_Reporting.aspx?run=" + run + "&evidence=1&check=" + item.Code))
+                    .Append("\">Record supporting evidence</a></p>");
+            foreach (var root in view.History.Where(entry => entry.Decision == "Raised" && entry.Check == item.Code))
+                RenderFinding(html, item, root);
+            if (item.Hash != null)
+            {
+                if (view.Prepare && item.State == "Draft")
+                    DecisionForm(html, item.Code, "Submit", "Submit for independent review");
+                if (view.Review && item.Independent && (item.State == "Prepared" || item.State == "Reviewed"))
+                {
+                    if (item.State == "Prepared" && item.Documented && !NORMReportingReview.OpenFindings(view).Any(entry => entry.Check == item.Code))
+                        DecisionForm(html, item.Code, "Accept", "Accept disclosure review");
+                    DecisionForm(html, item.Code, "ReturnReview", "Return disclosure for correction");
+                    StartForm(html, item.Code, "Raise", 0);
+                    html.Append("<h3>Raise a finding</h3><label>Finding type <select name=\"type\">");
+                    foreach (string type in new[] { "Review comment", "Proposed amendment", "Evidence request" })
+                        Option(html, type, type);
+                    html.Append("</select></label> <label>Target <select name=\"target\">");
+                    Option(html, "", "Disclosure");
+                    foreach (var target in item.Targets) Option(html, target.Key, target.Label);
+                    html.Append("</select></label>");
+                    TextArea(html, "proposal", "Proposed wording, value or correction", 20000, Request.Unvalidated.Form["proposal"]);
+                    TextBox(html, "reference", "Supporting reference", 500);
+                    EndForm(html, "Raise finding");
+                }
+            }
+            RenderDecisions(html, item.Code, item.Hash);
+            html.Append("</section>");
+        }
+
+        private void RenderFinding(StringBuilder html, NORMReportingReview.Disclosure item, NORMReportingReview.Event root)
+        {
+            var latest = NORMReportingReview.Latest(view, root.Id);
+            html.Append("<details id=\"finding-").Append(root.Id).Append("\" open><summary>")
+                .Append(Enc("#" + root.Id + " \u00b7 " + root.Detail.Type + " \u00b7 " + Status(item, latest))).Append("</summary>");
+            foreach (var entry in view.History.Where(row => row.Id == root.Id || row.FindingId == root.Id).Reverse())
+            {
+                RenderEvent(html, entry);
+                if (entry.Decision == "Closed")
+                {
+                    html.Append("<details><summary>Content on closure</summary>");
+                    RenderSnapshot(html, entry);
+                    html.Append("</details>");
+                }
+            }
+            if (root.Detail.Target != null) RenderTarget(html, root.Detail.Target);
+            Text(html, "Proposed amendment", root.Detail.Proposal);
+            var original = root.Detail.Target;
+            if (original != null && original.Kind == "Manual" && original.Editable && original.Value.HasValue && root.Detail.Proposal != null)
+            {
+                decimal proposal;
+                if (Decimal.TryParse(root.Detail.Proposal, NumberStyles.Number, CultureInfo.InvariantCulture, out proposal))
+                    Text(html, "Movement", NORMReportingReview.Number(proposal - original.Value.Value) + " " + original.Unit);
+            }
+            html.Append("<details><summary>Original content and validation \u00b7 ").Append(Enc(root.Hash)).Append("</summary>");
+            RenderSnapshot(html, root);
+            html.Append("</details>");
+            if (view.Prepare && item.Hash != null && NORMReportingReview.NeedsResponse(view, item, latest))
+            {
+                StartForm(html, item.Code, "Respond", root.Id);
+                html.Append("<label>Response <select name=\"response\">");
+                Option(html, "Explain", "Respond with explanation");
+                Option(html, "Evidence", "Link supporting evidence");
+                if (root.Detail.Type == "Proposed amendment")
+                {
+                    Option(html, "Decline", "Decline proposal");
+                    if (CanApply(item, root))
+                    {
+                        Option(html, "Apply", "Apply proposal");
+                        Option(html, "Modify", "Apply modified proposal");
+                    }
+                }
+                html.Append("</select></label> <label>Supporting evidence <select name=\"evidence\">");
+                Option(html, "", "Choose a current record");
+                var supporting = NORMReportingReview.CurrentResponseEvidence(item);
+                if (supporting != null)
+                    Option(html, supporting.Id.ToString(CultureInfo.InvariantCulture), "#" + supporting.Id + " \u00b7 " + supporting.Evidence.Reference);
+                html.Append("</select></label>");
+                if (root.Detail.Type == "Proposed amendment" && CanApply(item, root))
+                {
+                    TextArea(html, "modified", "Modified wording or value", 20000, root.Detail.Proposal);
+                    if (original.Kind == "Manual") TextBox(html, "source", "Manual Entry source reference", 500);
+                }
+                EndForm(html, "Record response");
+            }
+            if (view.Review && item.Independent && item.Hash != null && latest.Decision == "Responded")
+            {
+                if (NORMReportingReview.CanClose(view, item, latest))
+                    DecisionForm(html, item.Code, "Close", "Close finding", root.Id);
+                DecisionForm(html, item.Code, "ReturnFinding", "Return finding", root.Id);
+            }
+            html.Append("</details>");
+        }
+
+        private static void RenderEvent(StringBuilder html, NORMReportingReview.Event entry)
+        {
+            html.Append("<p>").Append(Enc(entry.Decision + " \u00b7 " + entry.Actor + " \u00b7 " + entry.Utc + " \u00b7 Run #" + entry.Run + " \u00b7 " + entry.Reason)).Append("</p>");
+            Text(html, "Content version", entry.Hash);
+            Text(html, "Evidence reference", entry.Detail.Reference);
+            if (entry.Detail.EvidenceId > 0) Text(html, "Supporting evidence", "#" + entry.Detail.EvidenceId);
+            Text(html, "Applied amendment", entry.Detail.Applied);
+            Text(html, "New version", entry.Detail.ResultVersion);
+        }
+
+        private static void RenderSnapshot(StringBuilder html, NORMReportingReview.Event entry)
+        {
+            if (entry.Detail.Content != null)
+                foreach (var target in entry.Detail.Content) RenderTarget(html, target);
+            if (entry.Detail.CurrentEvidence != null && entry.Detail.CurrentEvidence.Length > 0)
+                Text(html, "Supporting records", String.Join(", ", entry.Detail.CurrentEvidence.Select(id => "#" + id)));
+            Text(html, "Decision basis", entry.Detail.Basis);
+        }
+
+        private bool CanApply(NORMReportingReview.Disclosure item, NORMReportingReview.Event root)
+        {
+            var target = root.Detail.Target;
+            return view.Draft && root.Run == view.Run && target != null && target.Editable &&
+                item.Targets.Any(current => current.Key == target.Key && current.Version == target.Version);
+        }
+
+        private void RenderPack(StringBuilder html)
+        {
+            html.Append("<h2>Financial reporting approval</h2><p>").Append(Enc(view.PackState)).Append("</p><ul>");
+            foreach (string blocker in view.Blockers) html.Append("<li>").Append(Enc(blocker)).Append("</li>");
+            html.Append("</ul><details><summary>Reporting validations and unresolved issues</summary><ul>");
+            foreach (string result in view.Validation) html.Append("<li>").Append(Enc(result)).Append("</li>");
+            html.Append("</ul></details>");
+            if (view.Prepare && view.PackHash != null && view.PackState == "Draft")
+                DecisionForm(html, "PACK", "Submit", "Submit pack for review");
+            if (view.Review && view.PackIndependent && view.PackState == "Prepared")
+                DecisionForm(html, "PACK", "ReturnReview", "Return pack for correction");
+            if (view.Approve && view.PackIndependent) DecisionForm(html, "PACK", "Approve", "Request approval");
+            RenderDecisions(html, "PACK", view.PackHash);
+        }
+
+        private void RenderDecisions(StringBuilder html, string code, string hash)
+        {
+            html.Append("<details><summary>Decision history</summary><ul>");
+            foreach (var entry in view.History.Where(item => item.Check == code && item.FindingId == 0 && item.Decision != "Raised"))
+            {
+                html.Append("<li>").Append(Enc("#" + entry.Id + " \u00b7 " + entry.Decision +
+                    (entry.Hash == hash && entry.Run == view.Run ? "" : " \u00b7 Superseded version") +
+                    " \u00b7 " + entry.Actor + " \u00b7 " + entry.Utc + " \u00b7 Run #" + entry.Run + " \u00b7 " + entry.Reason));
+                Text(html, "Content version", entry.Hash);
+                RenderSnapshot(html, entry);
+                html.Append("</li>");
+            }
+            html.Append("</ul></details>");
+        }
+
+        private void DecisionForm(StringBuilder html, string code, string action, string label, long id = 0)
+        {
+            StartForm(html, code, action, id);
+            if (id != 0) TextBox(html, "reference", "Supporting reference", 500);
+            EndForm(html, label);
+        }
+
+        private void StartForm(StringBuilder html, string code, string action, long id)
+        {
+            html.Append("<form method=\"post\" action=\"").Append(Enc(Url(check))).Append("\">");
+            Hidden(html, "check", code);
+            Hidden(html, "action", action);
+            Hidden(html, "finding", id.ToString(CultureInfo.InvariantCulture));
+            Hidden(html, "csrf", csrf);
+            Hidden(html, "version", view.Token);
+        }
+
+        private static void EndForm(StringBuilder html, string label)
+        {
+            TextArea(html, "reason", "Reason or finding", 1000, "");
+            html.Append("<button class=\"norm-button\" type=\"submit\">").Append(Enc(label)).Append("</button></form>");
+        }
+
+        private static void RenderTarget(StringBuilder html, NORMReportingReview.Target target)
+        {
+            html.Append("<p><strong>").Append(Enc(target.Label)).Append("</strong> ")
+                .Append(Enc(NORMReportingReview.Number(target.Value) + " " + target.Unit)).Append("</p>");
+            if (target.Kind == "Narrative" && !String.IsNullOrWhiteSpace(target.Original)) html.Append(NORMNarrativeBlocks.Sanitize(target.Original));
+            else Text(html, "Content", target.Original);
+            Text(html, "Source", target.Source);
+        }
+
+        private static void Text(StringBuilder html, string label, string value)
+        {
+            if (!String.IsNullOrWhiteSpace(value))
+                html.Append("<p><strong>").Append(Enc(label)).Append("</strong> ").Append(Enc(value)).Append("</p>");
+        }
+
+        private static void TextArea(StringBuilder html, string name, string label, int max, string value)
+        {
+            html.Append("<p><label>").Append(Enc(label)).Append("<br><textarea name=\"").Append(name)
+                .Append("\" rows=\"3\" cols=\"60\" maxlength=\"").Append(max).Append("\">").Append(Enc(value)).Append("</textarea></label></p>");
+        }
+
+        private static void TextBox(StringBuilder html, string name, string label, int max)
+        {
+            html.Append("<p><label>").Append(Enc(label)).Append(" <input name=\"").Append(name)
+                .Append("\" maxlength=\"").Append(max).Append("\"></label></p>");
+        }
+
+        private static void Hidden(StringBuilder html, string name, string value)
+        {
+            html.Append("<input type=\"hidden\" name=\"").Append(name).Append("\" value=\"").Append(Enc(value)).Append("\">");
+        }
+
+        private static void Link(StringBuilder html, string url, string label)
+        {
+            html.Append("<li><a href=\"").Append(Enc(url)).Append("\">").Append(Enc(label)).Append("</a></li>");
+        }
+
+        private static void Cell(StringBuilder html, string value) { html.Append("<td>").Append(Enc(value)).Append("</td>"); }
+        private static void Option(StringBuilder html, string value, string label)
+        { html.Append("<option value=\"").Append(Enc(value)).Append("\">").Append(Enc(label)).Append("</option>"); }
+        private string Url(string code) { return "NORM_ReportingReview.aspx?run=" + run + "&check=" + HttpUtility.UrlEncode(code); }
+        private static string Enc(string value) { return HttpUtility.HtmlEncode(value ?? ""); }
+
+        private string Status(NORMReportingReview.Disclosure item, NORMReportingReview.Event latest)
+        {
+            if (NORMReportingReview.IsClosed(view, item, latest)) return "Closed";
+            if (NORMReportingReview.CanClose(view, item, latest)) return "Awaiting reviewer \u00b7 reassess response";
+            return latest.Decision == "Responded" || latest.Decision == "Closed"
+                ? "Open \u00b7 reporting version changed; refresh response" : "Open \u00b7 preparer action required";
+        }
+    }
+}

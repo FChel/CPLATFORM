@@ -19,6 +19,12 @@ internal sealed class NORMAnnualSourceConfiguration
         OleDbTransaction transaction = null)
     {
         NORMHelper.RequireEntityAccess(agency, connection, transaction);
+        return Read(agency, year, connection, transaction);
+    }
+
+    internal static NORMAnnualSourceConfiguration Read(string agency, int year, OleDbConnection connection,
+        OleDbTransaction transaction)
+    {
         const string sql = "SELECT EntityCode, EntityName, FinancialYear, PriorYearsRequired, SourceApprovalSnapshot, SourceApprovalHash " +
             "FROM dbo.tblNORM_ReportingEntity WITH (HOLDLOCK) WHERE EntityCode=@entity AND FinancialYear=@fy AND IsDeactivated=0";
         OleDbParameter[] args = { NORMHelper.P("@entity", agency), NORMHelper.P("@fy", year) };

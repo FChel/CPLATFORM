@@ -1343,9 +1343,12 @@ public static class NORMImportService
     }
 
     internal static int FindAnnualDepartmentalImport(string entity, int reportingYear, int sourceYear,
-        bool cashFlowOpening = false)
+        bool cashFlowOpening = false, OleDbConnection reviewConnection = null, OleDbTransaction reviewTransaction = null)
     {
-        NORMAnnualSourceConfiguration approval = NORMAnnualSourceConfiguration.Load(entity, reportingYear);
+        // A reporting decision has already authorised the scope for a transaction-bound read.
+        NORMAnnualSourceConfiguration approval = reviewTransaction == null
+            ? NORMAnnualSourceConfiguration.Load(entity, reportingYear)
+            : NORMAnnualSourceConfiguration.Read(entity, reportingYear, reviewConnection, reviewTransaction);
         if (approval == null || approval.Populations.Rows.Count != 1 ||
             NORMHelper.Str(approval.Populations.Rows[0], "ReportingStream") != "Departmental")
             throw new InvalidOperationException("A single approved Departmental source population is required.");
