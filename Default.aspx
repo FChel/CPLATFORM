@@ -622,10 +622,49 @@
             <a class="tile" href="<%= HttpUtility.HtmlAttributeEncode(TileUrl("CAPS")) %>" target="_blank" rel="noopener noreferrer">
                 <div>
                     <div class="icon">
-                        <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h4"/></svg>
                     </div>
-                    <h3>CAPS</h3>
-                    <p>CAPS Admin Portal Login</p>
+                    <h3>CAPS Core</h3>
+                    <p>Manage cards, applications and cardholder records.</p>
+                </div>
+                <span class="arrow">Open &rarr;</span>
+            </a>
+            <% } %>
+
+            <% if (IsTileVisible("CAPSDataExplorer")) { %>
+            <a class="tile" href="<%= HttpUtility.HtmlAttributeEncode(TileUrl("CAPSDataExplorer")) %>" target="_blank" rel="noopener noreferrer">
+                <div>
+                    <div class="icon">
+                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" stroke-linecap="round" stroke-linejoin="round"><path d="M10 19H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v3M3 9h7M6 13h3"/><circle cx="15.5" cy="14.5" r="4.5"/><path d="m19 18 3 3"/></svg>
+                    </div>
+                    <h3>CAPS Data Explorer</h3>
+                    <p>Preview, filter and export card and application records to Excel.</p>
+                </div>
+                <span class="arrow">Open &rarr;</span>
+            </a>
+            <% } %>
+
+            <% if (IsTileVisible("DCCP")) { %>
+            <a class="tile" href="<%= HttpUtility.HtmlAttributeEncode(TileUrl("DCCP")) %>" target="_blank" rel="noopener noreferrer">
+                <div>
+                    <div class="icon">
+                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3h7a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1h-7M3 12h12m-5-5 5 5-5 5"/></svg>
+                    </div>
+                    <h3>CAPS Portal (DCCP)</h3>
+                    <p>Apply for a card or request a change to an existing card.</p>
+                </div>
+                <span class="arrow">Open &rarr;</span>
+            </a>
+            <% } %>
+
+            <% if (IsTileVisible("FNCP")) { %>
+            <a class="tile" href="<%= HttpUtility.HtmlAttributeEncode(TileUrl("FNCP")) %>" target="_blank" rel="noopener noreferrer">
+                <div>
+                    <div class="icon">
+                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="16" rx="2"/><rect x="8" y="3" width="8" height="4" rx="1.5"/><path d="m8 14 3 3 5-6"/></svg>
+                    </div>
+                    <h3>CAPS Compliance Register (FNCP)</h3>
+                    <p>Lodge, review and track financial non-compliance incidents.</p>
                 </div>
                 <span class="arrow">Open &rarr;</span>
             </a>
