@@ -15,6 +15,32 @@ namespace CPlatform.NORM
         protected bool IsDraftReview;
         protected int selectedReleaseId;
         protected int selectedRunId;
+        protected bool ReconciliationRequested
+        {
+            get { return Request.QueryString["reconcile"] == "soci"; }
+        }
+
+        // NIHRACS Annual Statements.docm SOCI, verified against workbook Notes!I6:J23.
+        // Amounts are in signed Australian dollars thousands as presented on the face.
+        private static readonly Dictionary<string, int[]> NihracsSociReference =
+            new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "Employee benefits", new[] { 8278, 7524 } },
+                { "Supplier expenses", new[] { 19470, 16234 } },
+                { "Depreciation and amortisation", new[] { 322, 412 } },
+                { "Finance costs", new[] { 0, 1 } },
+                { "IS_EXP_LAS", new[] { 383, 6 } },
+                { "Impairment loss on financial instruments", new[] { 4, 2 } },
+                { "Write-down of non-financial assets", new[] { 15, 35 } },
+                { "Total expenses", new[] { 28472, 24214 } },
+                { "Revenue from contracts with customers", new[] { 2288, 2220 } },
+                { "IS_REV_INT", new[] { 14, 12 } },
+                { "Other revenue", new[] { 1359, 1300 } },
+                { "Total own-source income", new[] { 3661, 3532 } },
+                { "Net cost of services", new[] { -24811, -20682 } },
+                { "Revenue from Government", new[] { 23711, 20421 } },
+                { "Operating result", new[] { -1100, -261 } }
+            };
 
         protected void Page_Load(object sender, EventArgs e)
         {
@@ -32,8 +58,19 @@ namespace CPlatform.NORM
         private int ResolveRunId()
         {
             string value = Request.QueryString["run"];
-            if (value == null) { return NORMHelper.LatestAccessibleCompletedRun(); }
             int requested;
+            if (ReconciliationRequested)
+            {
+                if (value == null && NORMHelper.CanPrepareEntity("NIHRACS"))
+                    return NORMDisclosureEvidence.FindNihracsDraftStatementRun(null);
+                if (Int32.TryParse(value, out requested) && requested > 0 &&
+                    NORMDisclosureEvidence.FindNihracsDraftStatementRun(requested) == requested)
+                    return requested;
+                Response.StatusCode = 403;
+                Response.TrySkipIisCustomErrors = true;
+                return 0;
+            }
+            if (value == null) { return NORMHelper.LatestAccessibleCompletedRun(); }
             if (!Int32.TryParse(value, out requested) || requested <= 0 || !NORMHelper.CanAccessStatementRun(requested))
             { throw new System.Web.HttpException(403, "This calculation is unavailable. If the mapping draft changed, calculate a fresh review from Mapping."); }
             return requested;
@@ -64,6 +101,12 @@ namespace CPlatform.NORM
             string entityCode = NORMHelper.Str(context, "EntityCode");
             int importId = NORMHelper.Int(context, "ImportId");
             bool hierarchy = NORMReportingFramework.UsesNihracsHierarchy(entityCode, fy, releaseId);
+            if (ReconciliationRequested)
+            {
+                if (!IsDraftReview || !hierarchy)
+                    throw new System.Web.HttpException(403, "The NIHRACS FY2026 Departmental draft is unavailable.");
+                payload["reconciliation"] = NihracsSociReference;
+            }
             int comparativeRun = hierarchy ? NORMStatementEngine.ComparativeRunId(runId) : 0;
             Dictionary<long, List<Dictionary<string, object>>> lineage = LoadLineage(runId);
             if (comparativeRun > 0)

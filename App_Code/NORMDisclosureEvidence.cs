@@ -21,6 +21,18 @@ public static class NORMDisclosureEvidence
         " AND (t.ReportingStream IS NULL OR t.ReportingStream<>'Departmental'))";
     internal const string EligibleRun = EligibleScope + " AND r.CalculationRunId=@run AND r.ConfigurationReleaseId=@release";
 
+    public static int FindNihracsDraftStatementRun(int? requestedRunId)
+    {
+        if (!NORMHelper.CanPrepareEntity("NIHRACS")) return 0;
+        return Convert.ToInt32(NORMHelper.Scalar(
+            "SELECT TOP 1 r.CalculationRunId" + EligibleScope +
+            " AND c.StatusCode='Draft' AND NOT (" + NORMHelper.StandardRunPredicate + ")" +
+            " AND " + NORMHelper.AccessibleStatementRunPredicate +
+            " AND (@run IS NULL OR r.CalculationRunId=@requested)" +
+            " ORDER BY r.CalculationRunId DESC",
+            NORMHelper.P("@run", requestedRunId), NORMHelper.P("@requested", requestedRunId)));
+    }
+
     public sealed class InputException : InvalidOperationException
     {
         public InputException(string message) : base(message) { }
