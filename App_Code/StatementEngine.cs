@@ -70,6 +70,8 @@ public static class NORMStatementEngine
     private class SourceContribution
     {
         public long TbRowId;
+        public int JournalId;
+        public string JournalDescription, GlDescription;
         public decimal SourceAmount;
         public decimal PresentedAmount;
         public MapEntry Mapping;
@@ -82,6 +84,7 @@ public static class NORMStatementEngine
         public int? StatementLineId;
         public decimal ComputedAmount;
         public decimal? ReportedAmount;
+        public decimal ManualPresentation;
         public bool UsesEmployeeRollup;
         public long LineResultId;
         public List<SourceContribution> Sources = new List<SourceContribution>();
@@ -384,6 +387,11 @@ public static class NORMStatementEngine
                 LineAccumulation detail = lines["SOCI|" + detailCode];
                 detail.ReportedAmount = RoundEmployeeAmount(detail.ComputedAmount);
             }
+        }
+        if (hierarchy && context.DraftRevision.HasValue && HasDraftAccounting(connection, transaction))
+        {
+            ApplyDraftAccounting(connection, transaction, context, mappings, templates, rows, lines,
+                ref asset, ref liability, ref equity, ref income, ref expense);
         }
         if (hierarchy) CalculateHierarchy(templates, lines);
         else AddFormulaLines(connection, transaction, context.ReleaseId, lines, employeeDetails);
@@ -783,6 +791,84 @@ public static class NORMStatementEngine
         return amount;
     }
 
+    public static bool HasDraftAccounting(OleDbConnection connection, OleDbTransaction transaction)
+    {
+        const string sql = "SELECT CASE WHEN OBJECT_ID('dbo.tblNORM_PresentationAdjustment','U') IS NOT NULL " +
+            "AND OBJECT_ID('dbo.tblNORM_AccountingJournalLine','U') IS NOT NULL AND OBJECT_ID('dbo.tblNORM_AccountingJournalResult','U') IS NOT NULL " +
+            "AND COL_LENGTH('dbo.tblNORM_LineResult','ManualPresentationAdjustment') IS NOT NULL THEN 1 ELSE 0 END";
+        return Convert.ToInt32(connection == null ? NORMHelper.Scalar(sql) : NORMHelper.Scalar(connection, transaction, sql)) == 1;
+    }
+
+    private static void ApplyDraftAccounting(OleDbConnection connection, OleDbTransaction transaction, ImportContext context,
+        Dictionary<string, MapEntry> mappings, Dictionary<string, TemplateLine> templates, DataTable retained,
+        Dictionary<string, LineAccumulation> lines, ref decimal asset, ref decimal liability,
+        ref decimal equity, ref decimal income, ref decimal expense)
+    {
+        foreach (DataRow adjustment in NORMHelper.Query(connection, transaction,
+            "SELECT s.LineCode,a.AmountThousands FROM dbo.tblNORM_PresentationAdjustment a " +
+            "JOIN dbo.tblNORM_StatementLine s ON s.StatementLineId=a.StatementLineId AND s.ConfigurationReleaseId=a.ConfigurationReleaseId " +
+            "WHERE a.ConfigurationReleaseId=@release AND a.FinancialYear=@year",
+            NORMHelper.P("@release", context.ReleaseId), NORMHelper.P("@year", context.FinancialYear)).Rows)
+        {
+            TemplateLine template;
+            if (!templates.TryGetValue(NORMHelper.Str(adjustment, "LineCode"), out template) || template.CalculationKind != "Mapped")
+                throw new InvalidOperationException("A presentation adjustment points to an inactive detail line. Remove or amend it before calculating.");
+            AccountingLine(template, lines).ManualPresentation = NORMHelper.Dec(adjustment, "AmountThousands");
+        }
+        DataTable journals = NORMHelper.Query(connection, transaction,
+            "SELECT j.JournalId,j.Description,l.GlCode,l.SignedAud FROM dbo.tblNORM_AccountingJournal j " +
+            "LEFT JOIN dbo.tblNORM_AccountingJournalLine l ON l.JournalId=j.JournalId " +
+            "WHERE j.ConfigurationReleaseId=@release AND j.FinancialYear=@year AND j.IsDeactivated=0 ORDER BY j.JournalId,l.Sequence",
+            NORMHelper.P("@release", context.ReleaseId), NORMHelper.P("@year", context.FinancialYear));
+        if (journals.Rows.Count == 0) return;
+        var accounts = retained.AsEnumerable().ToLookup(row => NORMHelper.Str(row, "GlAccount"), StringComparer.OrdinalIgnoreCase);
+        foreach (var journal in journals.AsEnumerable().GroupBy(row => NORMHelper.Int(row, "JournalId")))
+        {
+            if (journal.Count() < 2 || journal.Sum(row => NORMHelper.Dec(row, "SignedAud")) != 0m)
+                throw new InvalidOperationException("An unbalanced journal cannot be included in the calculation.");
+            foreach (DataRow row in journal)
+            {
+                string gl = NORMHelper.Str(row, "GlCode");
+                MapEntry map;
+                TemplateLine template;
+                if (String.IsNullOrEmpty(gl) || !accounts.Contains(gl) || !mappings.TryGetValue(gl, out map) ||
+                    String.IsNullOrEmpty(map.StatementLine) || !templates.TryGetValue(map.StatementLine, out template) ||
+                    template.CalculationKind != "Mapped" || !IsKnownType(map.AccountType) || template.LineCode == "CSH_COH")
+                    throw new InvalidOperationException("A journal account is no longer an eligible mapped non-cash account: " + gl + ".");
+                decimal signed = NORMHelper.Dec(row, "SignedAud");
+                decimal presented = PresentMappedSourceAmount(signed, map.AccountType, template.NaturalSign);
+                LineAccumulation result = AccountingLine(template, lines);
+                result.ComputedAmount += presented;
+                result.Sources.Add(new SourceContribution {
+                    JournalId = journal.Key, JournalDescription = NORMHelper.Str(row, "Description"),
+                    GlDescription = NORMHelper.Str(accounts[gl].First(), "GlText"),
+                    Mapping = map, SourceAmount = signed, PresentedAmount = presented
+                });
+                decimal amount = signed / 1000m;
+                switch (map.AccountType)
+                {
+                    case "Asset": asset += amount; break;
+                    case "Liability": liability -= amount; break;
+                    case "Equity": equity -= amount; break;
+                    case "Income": income -= amount; break;
+                    case "Expense": expense += amount; break;
+                }
+            }
+        }
+    }
+
+    private static LineAccumulation AccountingLine(TemplateLine template, Dictionary<string, LineAccumulation> lines)
+    {
+        string key = template.StatementCode + "|" + template.LineCode;
+        LineAccumulation result;
+        if (!lines.TryGetValue(key, out result))
+        {
+            result = new LineAccumulation { StatementCode = template.StatementCode, LineCode = template.LineCode, StatementLineId = template.StatementLineId };
+            lines.Add(key, result);
+        }
+        return result;
+    }
+
     private static void PersistLines(OleDbConnection connection, OleDbTransaction transaction, int runId,
         ImportContext context, Dictionary<string, TemplateLine> templates, Dictionary<string, decimal> published,
         Dictionary<string, LineAccumulation> lines, bool cashFlow = false)
@@ -811,11 +897,29 @@ public static class NORMStatementEngine
                 NORMHelper.Exec(connection, transaction,
                     "UPDATE dbo.tblNORM_LineResult SET ReportedAmount=@amount WHERE LineResultId=@id",
                     NORMHelper.P("@amount", line.ReportedAmount.Value), NORMHelper.P("@id", line.LineResultId));
+            if (line.ManualPresentation != 0m)
+                NORMHelper.Exec(connection, transaction,
+                    "UPDATE dbo.tblNORM_LineResult SET ManualPresentationAdjustment=@amount WHERE LineResultId=@id",
+                    NORMHelper.P("@amount", line.ManualPresentation), NORMHelper.P("@id", line.LineResultId));
 
             for (int s = 0; s < line.Sources.Count; s++)
             {
                 SourceContribution source = line.Sources[s];
                 MapEntry map = source.Mapping;
+                if (source.JournalId > 0)
+                {
+                    NORMHelper.Exec(connection, transaction,
+                        "INSERT dbo.tblNORM_AccountingJournalResult (LineResultId,JournalId,Description,GlCode,GlDescription," +
+                        "AccountMapId,AccountType,StatementLine,CashFlowClass,SignedAud,ContributionThousands) " +
+                        "VALUES (@result,@journal,@description,@gl,@name,@map,@type,@line,@cash,@signed,@contribution)",
+                        NORMHelper.P("@result", line.LineResultId), NORMHelper.P("@journal", source.JournalId),
+                        NORMHelper.P("@description", source.JournalDescription), NORMHelper.P("@gl", map.GlCode),
+                        NORMHelper.P("@name", source.GlDescription), NORMHelper.P("@map", map.AccountMapId),
+                        NORMHelper.P("@type", map.AccountType), NORMHelper.P("@line", map.StatementLine),
+                        NORMHelper.P("@cash", map.CashFlowClass), NORMHelper.P("@signed", source.SourceAmount),
+                        NORMHelper.P("@contribution", source.PresentedAmount));
+                    continue;
+                }
                 string snapshot = map == null
                     ? "Unmapped in configuration release " + context.ReleaseVersion
                     : cashFlow ? "Release " + context.ReleaseVersion + "; mapping " + map.AccountMapId +
@@ -1054,7 +1158,7 @@ public static class NORMStatementEngine
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (line.CalculationKind == "Mapped")
         {
-            result.ReportedAmount = RoundEmployeeAmount(result.ComputedAmount);
+            result.ReportedAmount = RoundEmployeeAmount(result.ComputedAmount) + result.ManualPresentation;
             used.Add(line.LineCode);
         }
         else
@@ -1088,10 +1192,12 @@ public static class NORMStatementEngine
     private static void AddComponent(LineAccumulation total, LineAccumulation component, decimal factor)
     {
         total.ComputedAmount += factor * component.ComputedAmount;
+        total.ManualPresentation += factor * component.ManualPresentation;
         foreach (SourceContribution source in component.Sources)
             total.Sources.Add(new SourceContribution {
                 TbRowId = source.TbRowId, SourceAmount = source.SourceAmount,
-                PresentedAmount = factor * source.PresentedAmount, Mapping = source.Mapping
+                PresentedAmount = factor * source.PresentedAmount, Mapping = source.Mapping,
+                JournalId = source.JournalId, JournalDescription = source.JournalDescription, GlDescription = source.GlDescription
             });
     }
 
