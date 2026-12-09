@@ -4,6 +4,7 @@
   var data = window.NORM_DATA || {};
   var statements = data.statements || [];
   var reconciliation = data.reconciliation || null;
+  var reconciliationNote = data.reconciliationNote || null;
   var activeCode = statements.length ? statements[0].code : null;
   var lastFocus = null;
   var viewMode = "preparation";
@@ -185,10 +186,70 @@
       (difference == null ? 'N/A' : number(difference)) + '</td>';
   }
 
+  function reconciliationColumns(label, includeNotes) {
+    return '<tr><th rowspan="2" scope="col">' + esc(label) + '</th>' +
+      (includeNotes ? '<th rowspan="2" scope="col">Notes</th>' : '') +
+      '<th colspan="3" scope="colgroup">FY' + esc(data.meta.yearCurrent) + ' current</th>' +
+      '<th colspan="3" scope="colgroup">FY' + esc(data.meta.yearPrior) + ' comparative</th></tr>' +
+      '<tr><th scope="col">NORM</th><th scope="col">Reference</th><th scope="col">Difference</th>' +
+      '<th scope="col">NORM</th><th scope="col">Reference</th><th scope="col">Difference</th></tr>';
+  }
+
+  function renderReconciliationNote(note) {
+    var group = null;
+    var rows = note.rows.map(function (line, index) {
+      var section = '';
+      if (line.group && line.group !== group) {
+        group = line.group;
+        section = '<tr class="norm-section-row"><th colspan="7">' + esc(group) + '</th></tr>';
+      }
+      var cells = ["current", "prior"].map(function (period, column) {
+        var value = line[period];
+        var year = column ? data.meta.yearPrior : data.meta.yearCurrent;
+        return '<td class="norm-amount">' + (value ?
+          '<button type="button" class="norm-figure" data-note-row="' + index + '" data-period="' + period +
+          '" aria-label="' + esc(line.label + ', FY' + year + ', trace NORM amount ' + number(value.reported)) + '">' +
+          number(value.reported) + '</button>' : 'Unavailable') + '</td>' +
+          reconciliationCells(value ? value.reported : null, line.reference && line.reference[column]);
+      }).join('');
+      return section + '<tr class="norm-financial-row ' + esc(line.type) + '" data-line-code="' +
+        esc(line.code) + '"><th scope="row">' + esc(line.label) + '</th>' + cells + '</tr>';
+    }).join('');
+    var documentBody = byId("statementDocument");
+    documentBody.innerHTML = '<header class="norm-document-head"><span class="norm-kicker">' +
+      esc(data.meta.entity) + ' · Departmental · Draft</span>' +
+      '<h1 id="' + noteId(note.note) + '">Note ' + esc(note.note) + ' · ' + esc(note.title) + '</h1>' +
+      '<p>For the year ended 30 June ' + esc(data.meta.yearCurrent) + '</p>' +
+      '<div class="norm-document-meta"><span>Configuration: ' + esc(data.meta.release) +
+      '</span><span>Run #' + esc(data.meta.runId) + '</span>' +
+      (note.comparativeRun ? '<span>Comparative run #' + esc(note.comparativeRun) + '</span>' : '') + '</div>' +
+      '<p><a href="#soci">Back to Statement of Comprehensive Income</a></p>' +
+      '<p>Amounts in A$ thousands. Difference is NORM less the presented NIHRACS reference. ' +
+      'Select a NORM amount to see its unrounded value, rounding effect and accounts.</p></header>' +
+      '<div class="norm-table-scroll"><table class="norm-financial-table norm-reconcile-table norm-note-reconcile">' +
+      '<thead>' + reconciliationColumns("Suppliers note line", false) + '</thead><tbody>' + rows + '</tbody></table></div>' +
+      '<footer class="norm-document-foot">The Suppliers total uses the displayed detail lines and is also shown on the face statement.</footer>';
+    Array.prototype.forEach.call(documentBody.querySelectorAll("button[data-note-row]"), function (button) {
+      button.addEventListener("click", function () {
+        var row = note.rows[Number(button.getAttribute("data-note-row"))];
+        var period = button.getAttribute("data-period");
+        var prior = period === "prior";
+        var value = row[period];
+        openTrace({ label: row.label, note: note.note, runId: value.runId, comparative: prior,
+          reported: value.reported, computed: value.underlying, sources: value.sources,
+          noteRounding: { effect: value.rounding, reference: row.reference && row.reference[prior ? 1 : 0] } }, button);
+      });
+    });
+  }
+
   function renderStatement() {
     var statement = currentStatement();
     byId("statementDocument").classList.toggle("norm-administered-document", !!statement.administered);
     byId("statementDocument").classList.toggle("norm-notes-document", statement.layout === "notes");
+    if (reconciliationNote && window.location.hash === "#" + noteId(reconciliationNote.note)) {
+      renderReconciliationNote(reconciliationNote);
+      return;
+    }
     if (statement.layout === "notes") { renderNotes(statement); return; }
     if (statement.layout === "adminNotes") { renderAdministeredNotes(statement); return; }
     if (statement.layout === "assetMovement") { renderAssetMovement(statement); return; }
@@ -217,8 +278,15 @@
         ? '<small class="norm-cash-working">Original ' + number(row.original || 0) + ' · adjustments ' + number(row.adjustment || 0) + '</small>' : '';
       if (reconciliation) {
         var reference = Object.prototype.hasOwnProperty.call(reconciliation, row.code) ? reconciliation[row.code] : [];
+        var noteTarget = reconciliationNote && row.note === reconciliationNote.note ? "#" + noteId(row.note) : null;
+        var noteLink = noteTarget ? '<a class="norm-note-jump" href="' + noteTarget +
+          '" aria-label="Open note ' + esc(row.note) + '">' + esc(row.note) + '</a>' : esc(row.note || '');
+        if (noteTarget) {
+          amount = '<a class="norm-figure" href="' + noteTarget + '">' + currentText + '</a>';
+          priorAmount = '<a class="norm-figure" href="' + noteTarget + '">' + priorText + '</a>';
+        }
         return '<tr class="norm-financial-row ' + esc(row.type) + '"><th scope="row">' + esc(row.label) +
-          '</th><td class="norm-note">' + esc(row.note || '') + '</td><td class="norm-amount">' +
+          '</th><td class="norm-note">' + noteLink + '</td><td class="norm-amount">' +
           (current == null ? 'Unavailable' : amount) + '</td>' + reconciliationCells(current, reference[0]) +
           '<td class="norm-amount norm-prior">' + (row.prior == null ? 'Unavailable' : priorAmount) + '</td>' +
           reconciliationCells(comparative, reference[1]) + '</tr>';
@@ -233,11 +301,7 @@
       : '<tr><th></th><th>Notes</th><th><b>' + currentYear + '</b><small>Current</small>$\'000</th><th><b>' + priorYear + '</b><small>Comparative</small>$\'000</th><th><b>Original Budget</b><small>' + currentYear + '</small>$\'000</th></tr>';
 
     if (reconciliation) {
-      tableHead = '<tr><th rowspan="2" scope="col">Statement line</th><th rowspan="2" scope="col">Notes</th>' +
-        '<th colspan="3" scope="colgroup">FY' + currentYear + ' current</th>' +
-        '<th colspan="3" scope="colgroup">FY' + priorYear + ' comparative</th></tr>' +
-        '<tr><th scope="col">NORM</th><th scope="col">Reference</th><th scope="col">Difference</th>' +
-        '<th scope="col">NORM</th><th scope="col">Reference</th><th scope="col">Difference</th></tr>';
+      tableHead = reconciliationColumns("Statement line", true);
     }
     byId("statementDocument").innerHTML = '<header class="norm-document-head"><span class="norm-kicker">' +
       esc(data.meta.entity) + (reconciliation ? ' · Departmental · Draft' : '') + '</span>' +
@@ -691,6 +755,14 @@
       '<article><span>Underlying ($\'000)</span><strong>' + decimal(row.computed, 3);
     var comparison = reported || published
       ? '<div class="norm-trace-comparison">' + reported + computed + '</strong></article>' + published + '</div>' : "";
+    if (row.noteRounding) {
+      var rounding = row.noteRounding;
+      comparison = '<div class="norm-trace-comparison">' + reported +
+        '<article><span>Underlying NORM ($\'000)</span><strong>' + (row.computed == null ? 'Unavailable' : decimal(row.computed, 5)) + '</strong></article>' +
+        '<article><span>NORM rounding ($\'000)</span><strong>' + (rounding.effect == null ? 'Unavailable' : decimal(rounding.effect, 5)) + '</strong></article>' +
+        '<article><span>Presented reference</span><strong>' + (rounding.reference == null ? 'N/A' : number(rounding.reference)) + '</strong></article></div>' +
+        '<p>Rounding is displayed NORM less underlying NORM. The reference is available at presented precision.</p>';
+    }
     var noteTable = notes.length > 1 ? '<section class="norm-trace-section"><div class="norm-trace-section-head"><h3>Note classifications</h3><span>' + notes.length + ' groups</span></div><table><tbody>' +
       notes.map(function (note) { return '<tr><td>' + esc(note.label) + '<small>' + note.count + ' source rows</small></td><td>' + number(note.amount) + '</td></tr>'; }).join("") +
       '</tbody></table></section>' : "";
@@ -703,14 +775,16 @@
         (source.derivation === "CASH_FLOW" ? ' · FY' + esc(source.year) + ' import #' + esc(source.importId) : '') + ' · source row ' + esc(source.row) + '</small></td>' +
         '<td>' + esc(source.text) + (source.cash ? '<span class="norm-tag">' + esc(source.cash) + '</span>' : '') +
         (source.mapping ? '<small class="norm-mapping-rule">' + esc(source.mapping) + '</small>' : '') +
-        '</td><td>' + (source.derivation === "CASH_FLOW" ? decimal(source.sourceAmount, 2) : number(source.sourceAmount)) +
-        '</td><td>' + (source.derivation === "CASH_FLOW" ? decimal(source.amount, 3) : number(source.amount)) + '</td></tr>';
+        (row.noteRounding && source.synthetic ? '<span class="norm-tag">Synthetic source row</span>' : '') +
+        '</td><td>' + (row.noteRounding || source.derivation === "CASH_FLOW" ? decimal(source.sourceAmount, 2) : number(source.sourceAmount)) +
+        '</td><td>' + (row.noteRounding ? decimal(source.amount, row.computed == null ? 3 : 5) :
+          (source.derivation === "CASH_FLOW" ? decimal(source.amount, 3) : number(source.amount))) + '</td></tr>';
     }).join("") : '<tr><td colspan="4">No contributing source rows were recorded for this line.</td></tr>';
 
     var searchBox = sources.length > 8 ? '<label class="norm-trace-search"><span>Find a source account</span><input id="traceSearch" type="search" placeholder="G/L, description, note or cash-flow class" autocomplete="off"><small id="traceSearchCount">' + sources.length + ' rows</small></label>' : '';
 
     byId("traceDrawer").innerHTML = '<header class="norm-trace-head"><button type="button" id="closeTrace" aria-label="Close derivation">×</button>' +
-      '<span class="norm-kicker">Frozen figure derivation · FY' + esc(row.comparative ? data.meta.yearPrior : data.meta.yearCurrent) + ' · Run #' + esc(data.meta.runId) + '</span><h2>' + esc(row.label) + '</h2><p>Note ' + esc(row.note || '–') + ' · ' + sources.length + ' contributing row' + (sources.length === 1 ? '' : 's') + '</p>' + comparison + '</header>' +
+      '<span class="norm-kicker">Frozen figure derivation · FY' + esc(row.comparative ? data.meta.yearPrior : data.meta.yearCurrent) + ' · Run #' + esc(row.runId || data.meta.runId) + '</span><h2>' + esc(row.label) + '</h2><p>Note ' + esc(row.note || '–') + ' · ' + sources.length + ' contributing row' + (sources.length === 1 ? '' : 's') + '</p>' + comparison + '</header>' +
       '<div class="norm-trace-body">' + noteTable + '<section class="norm-trace-section"><div class="norm-trace-section-head"><h3>Trial-balance lineage</h3><span>Presented in $\'000</span></div>' +
       searchBox + '<table class="norm-source-table"><thead><tr><th>Account</th><th>Description and classification</th><th>Source $</th><th>Contribution $\'000</th></tr></thead><tbody>' + sourceRows + '</tbody></table></section>' +
       '<p class="norm-trace-proof">Source-set SHA-256: ' + esc(row.comparative ? data.meta.priorFileHash : data.meta.fileHash) + '<br>Input/configuration fingerprint: ' + esc(data.meta.fingerprint) +

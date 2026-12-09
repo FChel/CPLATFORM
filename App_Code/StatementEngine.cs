@@ -318,9 +318,9 @@ public static class NORMStatementEngine
             string lineCode = mapped ? mapping.StatementLine : "UNMAPPED";
             if (hierarchy && template != null) lineCode = template.LineCode;
             string statementCode = template == null ? "POOL" : template.StatementCode;
-            decimal presented = sourceAmount / 1000m;
-            if (mapped && (hierarchy && template != null && !String.IsNullOrEmpty(template.NaturalSign)
-                ? template.NaturalSign == "C" : IsCreditType(mapping.AccountType))) { presented = -presented; }
+            decimal presented = mapped
+                ? PresentMappedSourceAmount(sourceAmount, mapping.AccountType, hierarchy ? template.NaturalSign : null)
+                : sourceAmount / 1000m;
 
             if (mapped)
             {
@@ -1252,6 +1252,12 @@ public static class NORMStatementEngine
     private static bool IsCreditType(string accountType)
     {
         return accountType == "Liability" || accountType == "Equity" || accountType == "Income";
+    }
+
+    public static decimal PresentMappedSourceAmount(decimal sourceAmount, string accountType, string naturalSign)
+    {
+        bool reverse = String.IsNullOrEmpty(naturalSign) ? IsCreditType(accountType) : naturalSign == "C";
+        return (reverse ? -sourceAmount : sourceAmount) / 1000m;
     }
 
     private static decimal CashFlowContribution(string cashFlowClass, decimal sourceAmount)

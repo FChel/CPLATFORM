@@ -42,6 +42,35 @@ namespace CPlatform.NORM
                 { "Operating result", new[] { -1100, -261 } }
             };
 
+        // NIHRACS Annual Statements.xlsm, Notes!I158:J182. Word combines the two Other lines.
+        private static readonly Dictionary<string, int[]> NihracsSuppliersReference =
+            new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "SUP_GAS_GDS_MDV", new[] { 3052, 3082 } },
+                { "SUP_GAS_GDS_NIP", new[] { 2100, 1766 } },
+                { "SUP_GAS_GDS_INC", new[] { 553, 388 } },
+                { "SUP_GAS_GDS_INS", new[] { 206, 205 } },
+                { "SUP_GAS_GDS_ICT", new[] { 217, 240 } },
+                { "SUP_GAS_GDS_MPS", new[] { 101, 287 } },
+                { "SUP_GAS_GDS_PPE", new[] { 238, 219 } },
+                { "SUP_GAS_GDS_FRT", new[] { 255, 252 } },
+                { "SUP_GAS_GDS_LEA", new[] { 394, 225 } },
+                { "SUP_GAS_GDS_OTH", new[] { 519, 519 } },
+                { "SUP_GAS_GDS", new[] { 7635, 7183 } },
+                { "SUP_GAS_SRV_CNS", new[] { 1196, 736 } },
+                { "SUP_GAS_SRV_FFS", new[] { 347, 511 } },
+                { "SUP_GAS_SRV_CNT", new[] { 8108, 6183 } },
+                { "SUP_GAS_SRV_BLD", new[] { 86, 85 } },
+                { "SUP_GAS_SRV_LAB", new[] { 419, 355 } },
+                { "SUP_GAS_SRV_FOC", new[] { 1050, 799 } },
+                { "SUP_GAS_SRV_OTH", new[] { 596, 359 } },
+                { "SUP_GAS_SRV", new[] { 11802, 9028 } },
+                { "SUP_GAS", new[] { 19437, 16211 } },
+                { "SUP_OTH_WCE", new[] { 33, 23 } },
+                { "SUP_OTH", new[] { 33, 23 } },
+                { "Supplier expenses", NihracsSociReference["Supplier expenses"] }
+            };
+
         protected void Page_Load(object sender, EventArgs e)
         {
             CanPrepare = NORMHelper.HasPrepareAccess();
@@ -174,6 +203,12 @@ namespace CPlatform.NORM
             List<NORMDisclosureCompleteness.Finding> disclosureChecks;
             List<NORMReportingFramework.Disclosure> disclosures =
                 NORMReportingFramework.LoadDisclosures(runId, releaseId, profile, out disclosureChecks);
+            if (ReconciliationRequested)
+            {
+                var suppliers = disclosures.Find(item => item.Code == "NI_IS_EXP_SUP" && item.NoteRef == "1.1B");
+                payload["reconciliationNote"] = BuildReconciliationNote(suppliers, "Supplier expenses",
+                    NihracsSuppliersReference, runId, comparativeRun, lineage);
+            }
             NORMStatementEnhancements.ApplyManualInputs(runId, disclosures);
             var notes = BuildNotesStatement(disclosures);
             if (Convert.ToBoolean(meta["draftReview"])) AddManualSchedules(notes, runId, disclosureChecks);
@@ -289,6 +324,84 @@ namespace CPlatform.NORM
             value["requirements"] = requirements;
             value["configured"] = NORMReportingFramework.IsInstalled();
             return value;
+        }
+
+        private object BuildReconciliationNote(NORMReportingFramework.Disclosure note, string faceCode,
+            Dictionary<string, int[]> reference, int runId, int comparativeRun,
+            Dictionary<long, List<Dictionary<string, object>>> lineage)
+        {
+            if (note == null || !note.ReportedAmount.HasValue || note.Lines.Count == 0) return null;
+            var results = NORMHelper.Query(
+                "SELECT r.CalculationRunId,r.LineCode,r.LineResultId,r.ComputedAmount,r.ReportedAmount," +
+                "t.ParentLineCode,t.LineLabel,t.CalculationKind,t.FormulaSpec,t.NaturalSign " +
+                "FROM dbo.tblNORM_LineResult r JOIN dbo.tblNORM_StatementLine t ON t.StatementLineId=r.StatementLineId " +
+                "WHERE r.CalculationRunId IN (@run,@prior) AND r.StatementCode='SOCI' " +
+                "AND r.IsDeactivated=0 AND r.ReportedAmount IS NOT NULL",
+                NORMHelper.P("@run", runId), NORMHelper.P("@prior", comparativeRun)).AsEnumerable();
+            var current = results.Where(row => NORMHelper.Int(row, "CalculationRunId") == runId)
+                .ToDictionary(row => NORMHelper.Str(row, "LineCode"), StringComparer.OrdinalIgnoreCase);
+            var prior = results.Where(row => NORMHelper.Int(row, "CalculationRunId") == comparativeRun)
+                .ToDictionary(row => NORMHelper.Str(row, "LineCode"), StringComparer.OrdinalIgnoreCase);
+            var lines = new List<NORMReportingFramework.NoteLine>(note.Lines)
+            {
+                new NORMReportingFramework.NoteLine {
+                    SourceLineCode = faceCode, Label = "Total " + note.Title.ToLowerInvariant(), LineType = "total"
+                }
+            };
+            // The cents reconstruction uses the frozen source amount and the signed leaf mapping.
+            // It applies to additive hierarchies. The stored reported results remain authoritative.
+            bool additive = lines.All(line => current.ContainsKey(line.SourceLineCode) &&
+                String.IsNullOrEmpty(NORMHelper.Str(current[line.SourceLineCode], "FormulaSpec")));
+            return new {
+                note = note.NoteRef, title = note.Title, comparativeRun,
+                rows = lines.Select(line => {
+                    string code = line.SourceLineCode;
+                    DataRow result, parent;
+                    string group = line.LineType == "detail" && current.TryGetValue(code, out result) &&
+                        current.TryGetValue(NORMHelper.Str(result, "ParentLineCode") ?? "", out parent)
+                        ? NORMHelper.Str(parent, "LineLabel") : null;
+                    int[] expected;
+                    reference.TryGetValue(code, out expected);
+                    return new {
+                        code, label = line.Label, type = line.LineType, group, reference = expected,
+                        current = ReconciliationNotePeriod(code, runId, current, lineage, additive),
+                        prior = ReconciliationNotePeriod(code, comparativeRun, prior, lineage, additive)
+                    };
+                }).ToList()
+            };
+        }
+
+        private object ReconciliationNotePeriod(string code, int runId, Dictionary<string, DataRow> results,
+            Dictionary<long, List<Dictionary<string, object>>> lineage, bool additive)
+        {
+            DataRow result;
+            if (!results.TryGetValue(code, out result)) return null;
+            var sources = SourcesFor(result, lineage);
+            decimal? underlying = null;
+            var trace = sources;
+            if (additive)
+            {
+                var exact = new List<Dictionary<string, object>>();
+                foreach (var source in sources)
+                {
+                    DataRow leaf;
+                    if (!results.TryGetValue(Convert.ToString(source["statementLine"]), out leaf) ||
+                        NORMHelper.Str(leaf, "CalculationKind") != "Mapped") break;
+                    var item = new Dictionary<string, object>(source);
+                    item["amount"] = NORMStatementEngine.PresentMappedSourceAmount((decimal)source["sourceAmount"],
+                        Convert.ToString(source["accountType"]), NORMHelper.Str(leaf, "NaturalSign"));
+                    exact.Add(item);
+                }
+                decimal total = exact.Sum(source => (decimal)source["amount"]);
+                if (exact.Count == sources.Count &&
+                    Math.Round(total, 3, MidpointRounding.AwayFromZero) == NORMHelper.Dec(result, "ComputedAmount"))
+                {
+                    trace = exact;
+                    underlying = total;
+                }
+            }
+            decimal reported = NORMHelper.Dec(result, "ReportedAmount");
+            return new { runId, reported, underlying, rounding = reported - underlying, sources = trace };
         }
 
         private List<object> BuildDisclosurePayload(List<NORMReportingFramework.Disclosure> disclosures)
@@ -1744,7 +1857,7 @@ namespace CPlatform.NORM
         {
             DataTable table = NORMHelper.Query(
                 "SELECT l.LineResultId,l.AccountMapId,l.SourceAmount,l.PresentedContribution,l.DerivationCode,l.MappingSnapshot," +
-                "l.AccountTypeSnapshot,l.NoteSubLineSnapshot,l.CashFlowClassSnapshot," +
+                "l.AccountTypeSnapshot,l.NoteSubLineSnapshot,l.CashFlowClassSnapshot,l.StatementLineSnapshot," +
                 "tb.SourceRowNo,tb.SourceCompanyCode,tb.SourceLedger,tb.GlAccount,tb.GlText,tb.DebitMovement,tb.CreditMovement,tb.IsSynthetic,i.SourceType,i.ImportId,i.FinancialYear " +
                 "FROM dbo.tblNORM_Lineage l INNER JOIN dbo.tblNORM_TrialBalanceRow tb ON tb.TbRowId = l.TbRowId " +
                 "INNER JOIN dbo.tblNORM_Import i ON i.ImportId=tb.ImportId " +
@@ -1772,6 +1885,7 @@ namespace CPlatform.NORM
                 row["mappingId"] = source.IsNull("AccountMapId") ? (object)null : NORMHelper.Int(source, "AccountMapId");
                 row["mapping"] = NORMHelper.Str(source, "MappingSnapshot");
                 row["accountType"] = NORMHelper.Str(source, "AccountTypeSnapshot");
+                if (ReconciliationRequested) row["statementLine"] = NORMHelper.Str(source, "StatementLineSnapshot");
                 row["note"] = NORMHelper.Str(source, "NoteSubLineSnapshot");
                 row["cash"] = NORMHelper.Str(source, "CashFlowClassSnapshot");
                 row["synthetic"] = Convert.ToBoolean(source["IsSynthetic"]);
