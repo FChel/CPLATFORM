@@ -22,6 +22,7 @@
         .norm-reconcile-table thead tr:nth-child(2) th { width: 10%; text-align: right; }
         .norm-reconcile-table .norm-amount { white-space: nowrap; }
         .norm-reconcile-table .norm-difference { font-weight: 700; background: #fff0d7; color: #603500; }
+        .norm-note-reconcile .subtotal > * { font-weight: 650; }
     </style>
     <% } %>
 </head>
@@ -132,7 +133,7 @@
     <div id="printBook" class="norm-print-book" aria-hidden="true"></div>
 
     <script>window.NORM_DATA = <%= NormDataJson %>;</script>
-    <script src="../js/norm.js?v=20261209-1"></script>
+    <script src="../js/norm.js?v=20261209-2"></script>
 </form>
 </body>
 </html>
