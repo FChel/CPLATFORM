@@ -285,7 +285,7 @@ namespace CPlatform.NORM
             return BuildWorkbook(0, new DataTable(), new DataTable(), new DataTable(), new DataTable(), new DataTable());
         }
 
-        private static Dictionary<string, string> CashFlowOptions(int releaseId)
+        public static Dictionary<string, string> CashFlowOptions(int releaseId)
         {
             DataTable lines = NORMHelper.Query(
                 "SELECT LineCode,LineLabel," + MappingDescriptionColumn(null, null) + " FROM dbo.tblNORM_StatementLine " +
@@ -572,25 +572,7 @@ namespace CPlatform.NORM
                         throw new InvalidOperationException("The mapping draft changed during validation. Download a fresh workbook and try again.");
                     NORMHelper.RequireEntityAccess(Text(release, "EntityCode"), connection, transaction);
                     foreach (MappingRow item in rows.Where(x => x.Changed))
-                    {
-                        if (item.Before == null)
-                            NORMHelper.Exec(connection, transaction,
-                                "INSERT dbo.tblNORM_AccountMap (ConfigurationReleaseId,FinancialYear,EntityCode,GlCode,GlDescription,AccountType,StatementLine,NoteSubLine,CashFlowClass,MappingRationale,IsDeactivated) " +
-                                "VALUES (@release,@fy,@entity,@gl,@description,@type,@line,@note,@cash,@reason,0)",
-                                NORMHelper.P("@release", releaseId), NORMHelper.P("@fy", NORMHelper.Int(release, "FinancialYear")), NORMHelper.P("@entity", NORMHelper.Str(release, "EntityCode")),
-                                NORMHelper.P("@gl", item.GlCode), NORMHelper.P("@description", Null(item.GlDescription)), NORMHelper.P("@type", Null(item.AccountType)), NORMHelper.P("@line", Null(item.StatementLine)),
-                                NORMHelper.P("@note", Null(item.NoteSubLine)), NORMHelper.P("@cash", Null(item.CashFlowClass)), NORMHelper.P("@reason", item.Reason));
-                        else
-                            NORMHelper.Exec(connection, transaction,
-                                "UPDATE dbo.tblNORM_AccountMap SET AccountType=@type,StatementLine=@line,NoteSubLine=@note,CashFlowClass=@cash,MappingRationale=@reason WHERE ConfigurationReleaseId=@release AND GlCode=@gl AND IsDeactivated=0",
-                                NORMHelper.P("@type", Null(item.AccountType)), NORMHelper.P("@line", Null(item.StatementLine)), NORMHelper.P("@note", Null(item.NoteSubLine)), NORMHelper.P("@cash", Null(item.CashFlowClass)), NORMHelper.P("@reason", item.Reason), NORMHelper.P("@release", releaseId), NORMHelper.P("@gl", item.GlCode));
-                        NORMHelper.Exec(connection, transaction,
-                            "INSERT dbo.tblNORM_MappingChange (ConfigurationReleaseId,GlCode,BeforeAccountType,AfterAccountType,BeforeStatementLine,AfterStatementLine,BeforeNoteSubLine,AfterNoteSubLine,BeforeCashFlowClass,AfterCashFlowClass,ChangeReason,WorkbookHash,ChangedBy) " +
-                            "VALUES (@release,@gl,@bt,@at,@bl,@al,@bn,@an,@bc,@ac,@reason,@hash,@user)",
-                            NORMHelper.P("@release", releaseId), NORMHelper.P("@gl", item.GlCode), NORMHelper.P("@bt", Before(item, "AccountType")), NORMHelper.P("@at", Null(item.AccountType)),
-                            NORMHelper.P("@bl", Before(item, "StatementLine")), NORMHelper.P("@al", Null(item.StatementLine)), NORMHelper.P("@bn", Before(item, "NoteSubLine")), NORMHelper.P("@an", Null(item.NoteSubLine)),
-                            NORMHelper.P("@bc", Before(item, "CashFlowClass")), NORMHelper.P("@ac", Null(item.CashFlowClass)), NORMHelper.P("@reason", item.Reason), NORMHelper.P("@hash", hash), NORMHelper.P("@user", user));
-                    }
+                        PersistMappingChange(connection, transaction, release, releaseId, item, hash, user);
                     NORMHelper.Exec(connection, transaction, "UPDATE dbo.tblNORM_ConfigurationRelease SET ContentHash=@hash,ReviewedBy=NULL,ReviewedUtc=NULL WHERE ConfigurationReleaseId=@release AND StatusCode='Draft'", NORMHelper.P("@hash", hash), NORMHelper.P("@release", releaseId));
                     Audit(connection, transaction, "MAPPING_WORKBOOK_APPLIED", releaseId, changed.ToString(CultureInfo.InvariantCulture) + " account mapping(s) changed from workbook " + Path.GetFileName(fileName) + "; SHA-256 " + hash + ".", user);
                     transaction.Commit();
@@ -598,6 +580,189 @@ namespace CPlatform.NORM
                 catch { transaction.Rollback(); throw; }
             }
             return new NORMMappingUploadOutcome { ChangedCount = changed, WorkbookHash = hash, Validation = Validate(releaseId) };
+        }
+
+        private static void PersistMappingChange(OleDbConnection connection, OleDbTransaction transaction,
+            DataRow release, int releaseId, MappingRow item, string hash, string user)
+        {
+            if (item.Before == null)
+                NORMHelper.Exec(connection, transaction,
+                    "INSERT dbo.tblNORM_AccountMap (ConfigurationReleaseId,FinancialYear,EntityCode,GlCode,GlDescription,AccountType,StatementLine,NoteSubLine,CashFlowClass,MappingRationale,IsDeactivated) " +
+                    "VALUES (@release,@fy,@entity,@gl,@description,@type,@line,@note,@cash,@reason,0)",
+                    NORMHelper.P("@release", releaseId), NORMHelper.P("@fy", NORMHelper.Int(release, "FinancialYear")), NORMHelper.P("@entity", NORMHelper.Str(release, "EntityCode")),
+                    NORMHelper.P("@gl", item.GlCode), NORMHelper.P("@description", Null(item.GlDescription)), NORMHelper.P("@type", Null(item.AccountType)), NORMHelper.P("@line", Null(item.StatementLine)),
+                    NORMHelper.P("@note", Null(item.NoteSubLine)), NORMHelper.P("@cash", Null(item.CashFlowClass)), NORMHelper.P("@reason", item.Reason));
+            else
+                NORMHelper.Exec(connection, transaction,
+                    "UPDATE dbo.tblNORM_AccountMap SET AccountType=@type,StatementLine=@line,NoteSubLine=@note,CashFlowClass=@cash,MappingRationale=@reason WHERE ConfigurationReleaseId=@release AND GlCode=@gl AND IsDeactivated=0",
+                    NORMHelper.P("@type", Null(item.AccountType)), NORMHelper.P("@line", Null(item.StatementLine)), NORMHelper.P("@note", Null(item.NoteSubLine)), NORMHelper.P("@cash", Null(item.CashFlowClass)), NORMHelper.P("@reason", item.Reason), NORMHelper.P("@release", releaseId), NORMHelper.P("@gl", item.GlCode));
+            NORMHelper.Exec(connection, transaction,
+                "INSERT dbo.tblNORM_MappingChange (ConfigurationReleaseId,GlCode,BeforeAccountType,AfterAccountType,BeforeStatementLine,AfterStatementLine,BeforeNoteSubLine,AfterNoteSubLine,BeforeCashFlowClass,AfterCashFlowClass,ChangeReason,WorkbookHash,ChangedBy) " +
+                "VALUES (@release,@gl,@bt,@at,@bl,@al,@bn,@an,@bc,@ac,@reason,@hash,@user)",
+                NORMHelper.P("@release", releaseId), NORMHelper.P("@gl", item.GlCode), NORMHelper.P("@bt", Before(item, "AccountType")), NORMHelper.P("@at", Null(item.AccountType)),
+                NORMHelper.P("@bl", Before(item, "StatementLine")), NORMHelper.P("@al", Null(item.StatementLine)), NORMHelper.P("@bn", Before(item, "NoteSubLine")), NORMHelper.P("@an", Null(item.NoteSubLine)),
+                NORMHelper.P("@bc", Before(item, "CashFlowClass")), NORMHelper.P("@ac", Null(item.CashFlowClass)), NORMHelper.P("@reason", item.Reason), NORMHelper.P("@hash", hash), NORMHelper.P("@user", user));
+        }
+
+        public sealed class DraftAccountingException : InvalidOperationException
+        {
+            internal DraftAccountingException(string message) : base(message) {}
+        }
+
+        public sealed class DraftJournalLine
+        {
+            public string Gl { get; set; }
+            public decimal Debit { get; set; }
+            public decimal Credit { get; set; }
+        }
+
+        private static void EditAccountingDraft(int runId, int releaseId, bool prior,
+            Action<OleDbConnection, OleDbTransaction, DataRow, int, int> edit)
+        {
+            if (NORMDisclosureEvidence.FindNihracsDraftStatementRun(runId) != runId)
+                throw new DraftAccountingException("Open the current NIHRACS draft before editing.");
+            using (var connection = NORMHelper.OpenConnection())
+            using (var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted))
+            {
+                DataTable draft = NORMHelper.Query(connection, transaction,
+                    "SELECT c.* FROM dbo.tblNORM_ConfigurationRelease c WITH (UPDLOCK,HOLDLOCK) " +
+                    "JOIN dbo.tblNORM_CalculationRun r ON r.ConfigurationReleaseId=c.ConfigurationReleaseId " +
+                    "JOIN dbo.tblNORM_ValidationResult v ON v.CalculationRunId=r.CalculationRunId " +
+                    "WHERE c.ConfigurationReleaseId=@release AND c.EntityCode='NIHRACS' AND c.FinancialYear=2026 " +
+                    "AND c.StatusCode='Draft' AND c.IsDeactivated=0 AND r.CalculationRunId=@run AND r.StatusCode='Complete' AND r.IsDeactivated=0 " +
+                    "AND v.CheckCode='DRAFT_MAPPING_REVIEW' AND v.DetailText=CONVERT(nvarchar(20)," + NORMStatementEngine.DraftRevisionSql + ")",
+                    NORMHelper.P("@release", releaseId), NORMHelper.P("@run", runId));
+                if (draft.Rows.Count != 1) throw new DraftAccountingException("The draft changed. Reopen the current reconciliation.");
+                NORMHelper.RequireEntityAccess("NIHRACS", connection, transaction);
+                int periodRun = prior ? Convert.ToInt32(NORMHelper.Scalar(connection, transaction,
+                    NORMStatementEngine.ComparativeRunSql, NORMHelper.P("@run", runId))) : runId;
+                DataTable source = NORMHelper.Query(connection, transaction,
+                    "SELECT i.ImportId,i.FinancialYear FROM dbo.tblNORM_CalculationRun r " +
+                    "JOIN dbo.tblNORM_Import i ON i.ImportId=r.ImportId WHERE r.CalculationRunId=@run " +
+                    "AND i.EntityCode='NIHRACS' AND i.FinancialYear=@year AND i.IsDeactivated=0",
+                    NORMHelper.P("@run", periodRun), NORMHelper.P("@year", prior ? 2025 : 2026));
+                if (source.Rows.Count != 1) throw new DraftAccountingException("There is no retained calculation for that year.");
+                edit(connection, transaction, draft.Rows[0], NORMHelper.Int(source.Rows[0], "ImportId"),
+                    NORMHelper.Int(source.Rows[0], "FinancialYear"));
+                transaction.Commit();
+            }
+        }
+
+        public static void SavePresentationAdjustment(int runId, int releaseId, bool prior, string line, int amount)
+        {
+            EditAccountingDraft(runId, releaseId, prior, (c, t, draft, import, year) =>
+            {
+                if (!NORMStatementEngine.HasDraftAccounting(c, t)) throw new DraftAccountingException("Draft accounting storage is unavailable.");
+                int lineId = Convert.ToInt32(NORMHelper.Scalar(c, t,
+                    "SELECT StatementLineId FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@release " +
+                    "AND LineCode=@line AND StatementCode IN ('SOCI','SOFP') AND LineType='hierarchy-detail' " +
+                    "AND CalculationKind='Mapped' AND IsDeactivated=0",
+                    NORMHelper.P("@release", releaseId), NORMHelper.P("@line", line)));
+                if (lineId <= 0) throw new DraftAccountingException("Select an active reporting detail line.");
+                int old = Convert.ToInt32(NORMHelper.Scalar(c, t,
+                    "SELECT AmountThousands FROM dbo.tblNORM_PresentationAdjustment WHERE ConfigurationReleaseId=@release AND FinancialYear=@year AND StatementLineId=@line",
+                    NORMHelper.P("@release", releaseId), NORMHelper.P("@year", year), NORMHelper.P("@line", lineId)));
+                if (old == amount) return;
+                NORMHelper.Exec(c, t, "DELETE FROM dbo.tblNORM_PresentationAdjustment WHERE ConfigurationReleaseId=@release AND FinancialYear=@year AND StatementLineId=@line",
+                    NORMHelper.P("@release", releaseId), NORMHelper.P("@year", year), NORMHelper.P("@line", lineId));
+                string user = NORMHelper.CurrentUserId();
+                if (amount != 0)
+                    NORMHelper.Exec(c, t, "INSERT dbo.tblNORM_PresentationAdjustment (ConfigurationReleaseId,FinancialYear,StatementLineId,AmountThousands,UpdatedBy) " +
+                        "VALUES (@release,@year,@line,@amount,@user)", NORMHelper.P("@release", releaseId), NORMHelper.P("@year", year),
+                        NORMHelper.P("@line", lineId), NORMHelper.P("@amount", amount), NORMHelper.P("@user", user));
+                Audit(c, t, "PRESENTATION_ADJUSTMENT", releaseId,
+                    String.Format(CultureInfo.InvariantCulture, "FY{0} {1}: {2} to {3} A$000.", year, line, old, amount), user);
+            });
+        }
+
+        public static void MapDraftAccount(int runId, int releaseId, bool prior, string gl, string target, string cashTarget, string reason)
+        {
+            gl = (gl ?? "").Trim();
+            target = (target ?? "").Trim();
+            reason = (reason ?? "").Trim();
+            if (gl.Length == 0 || gl.Length > 20 || target.Length == 0 || target.Length > 120 || reason.Length < 5 || reason.Length > 500)
+                throw new DraftAccountingException("Choose an account and classification and enter a change reason of 5 to 500 characters.");
+            var types = NORMStatementEngine.LoadHierarchyAccountTypes(releaseId);
+            string kind;
+            if (!types.TryGetValue(target, out kind)) throw new DraftAccountingException("Choose an active reporting detail classification.");
+            if (!String.IsNullOrEmpty(cashTarget) && cashTarget != "~" && !CashFlowOptions(releaseId).ContainsKey(cashTarget))
+                throw new DraftAccountingException("Choose an active cash-flow classification.");
+            EditAccountingDraft(runId, releaseId, prior, (c, t, draft, import, year) =>
+            {
+                DataTable accounts = NORMHelper.Query(c, t,
+                    "SELECT TOP 1 GlText FROM dbo.tblNORM_TrialBalanceRow WHERE ImportId=@import AND GlAccount=@gl AND IsDeactivated=0",
+                    NORMHelper.P("@import", import), NORMHelper.P("@gl", gl));
+                if (accounts.Rows.Count != 1) throw new DraftAccountingException("The GL account is outside this retained population.");
+                DataRow before = NORMHelper.Query(c, t,
+                    "SELECT * FROM dbo.tblNORM_AccountMap WHERE ConfigurationReleaseId=@release AND GlCode=@gl AND IsDeactivated=0",
+                    NORMHelper.P("@release", releaseId), NORMHelper.P("@gl", gl)).AsEnumerable().SingleOrDefault();
+                var item = new MappingRow { GlCode = gl, GlDescription = before == null ? Text(accounts.Rows[0], "GlText") : Text(before, "GlDescription"),
+                    Before = before, StatementLine = target, AccountType = kind,
+                    CashFlowClass = cashTarget == null || cashTarget == "~" ? Text(before, "CashFlowClass") : cashTarget,
+                    NoteSubLine = "", Reason = reason };
+                if (before != null && !Different(before, item)) return;
+                string user = NORMHelper.CurrentUserId();
+                string hash = NORMCrypto.Sha256("Direct GL mapping|" + Text(draft, "ContentHash") + "|" + gl + "|" + target + "|" + item.CashFlowClass + "|" + reason);
+                PersistMappingChange(c, t, draft, releaseId, item, hash, user);
+                NORMHelper.Exec(c, t, "UPDATE dbo.tblNORM_ConfigurationRelease SET ContentHash=@hash,ReviewedBy=NULL,ReviewedUtc=NULL WHERE ConfigurationReleaseId=@release",
+                    NORMHelper.P("@hash", hash), NORMHelper.P("@release", releaseId));
+                Audit(c, t, "MAPPING_ACCOUNT_CHANGED", releaseId, gl + " mapped directly to " + target + ". " + reason, user);
+            });
+        }
+
+        public static void SaveAccountingJournal(int runId, int releaseId, bool prior, int id, string description,
+            DraftJournalLine[] entries, bool remove)
+        {
+            description = (description ?? "").Trim();
+            if (!remove && (description.Length == 0 || description.Length > 240 || entries == null || entries.Length < 2 ||
+                entries.Length > 100 || entries.Any(row => row == null || String.IsNullOrWhiteSpace(row.Gl) || row.Gl.Length > 20 ||
+                    row.Debit < 0m || row.Credit < 0m || (row.Debit == 0m) == (row.Credit == 0m) ||
+                    Decimal.Round(row.Debit, 2) != row.Debit || Decimal.Round(row.Credit, 2) != row.Credit ||
+                    row.Debit > 99999999999999999.99m || row.Credit > 99999999999999999.99m) ||
+                entries.Sum(row => row.Debit) != entries.Sum(row => row.Credit)))
+                throw new DraftAccountingException("Enter a description and balanced debit and credit lines in dollars and cents.");
+            EditAccountingDraft(runId, releaseId, prior, (c, t, draft, import, year) =>
+            {
+                if (!NORMStatementEngine.HasDraftAccounting(c, t)) throw new DraftAccountingException("Draft accounting storage is unavailable.");
+                if (!remove)
+                    foreach (var line in entries)
+                    {
+                        int valid = Convert.ToInt32(NORMHelper.Scalar(c, t,
+                            "SELECT COUNT(*) FROM dbo.tblNORM_AccountMap m JOIN dbo.tblNORM_StatementLine s " +
+                            "ON s.ConfigurationReleaseId=m.ConfigurationReleaseId AND s.LineCode=m.StatementLine AND s.IsDeactivated=0 " +
+                            "WHERE m.ConfigurationReleaseId=@release AND m.GlCode=@gl AND m.IsDeactivated=0 AND s.CalculationKind='Mapped' " +
+                            "AND s.StatementCode IN ('SOCI','SOFP') AND s.LineCode<>'CSH_COH' AND EXISTS (SELECT 1 FROM dbo.tblNORM_TrialBalanceRow b " +
+                            "WHERE b.ImportId=@import AND b.GlAccount=m.GlCode AND b.IsDeactivated=0)",
+                            NORMHelper.P("@release", releaseId), NORMHelper.P("@gl", line.Gl), NORMHelper.P("@import", import)));
+                        if (valid != 1) throw new DraftAccountingException("Select an existing mapped non-cash GL account for each journal line.");
+                    }
+                string user = NORMHelper.CurrentUserId();
+                if (id == 0 && !remove)
+                    id = NORMHelper.InsertId(c, t,
+                        "INSERT dbo.tblNORM_AccountingJournal (ConfigurationReleaseId,FinancialYear,Description,UpdatedBy) VALUES (@release,@year,@description,@user)",
+                        NORMHelper.P("@release", releaseId), NORMHelper.P("@year", year), NORMHelper.P("@description", description), NORMHelper.P("@user", user));
+                else
+                {
+                    if (Convert.ToInt32(NORMHelper.Scalar(c, t,
+                        "SELECT COUNT(*) FROM dbo.tblNORM_AccountingJournal WHERE JournalId=@id AND ConfigurationReleaseId=@release AND FinancialYear=@year AND IsDeactivated=0",
+                        NORMHelper.P("@id", id), NORMHelper.P("@release", releaseId), NORMHelper.P("@year", year))) != 1)
+                        throw new DraftAccountingException("That draft journal is unavailable for the selected year.");
+                    NORMHelper.Exec(c, t,
+                        "UPDATE dbo.tblNORM_AccountingJournal SET Description=CASE WHEN @remove=1 THEN Description ELSE @description END," +
+                        "IsDeactivated=@inactive,UpdatedBy=@user,UpdatedUtc=SYSUTCDATETIME() WHERE JournalId=@id",
+                        NORMHelper.P("@remove", remove), NORMHelper.P("@description", description), NORMHelper.P("@inactive", remove),
+                        NORMHelper.P("@user", user), NORMHelper.P("@id", id));
+                    if (!remove) NORMHelper.Exec(c, t, "DELETE FROM dbo.tblNORM_AccountingJournalLine WHERE JournalId=@id", NORMHelper.P("@id", id));
+                }
+                if (!remove)
+                    for (int i = 0; i < entries.Length; i++)
+                        NORMHelper.Exec(c, t, "INSERT dbo.tblNORM_AccountingJournalLine (JournalId,Sequence,GlCode,SignedAud) VALUES (@journal,@sequence,@gl,@signed)",
+                            NORMHelper.P("@journal", id), NORMHelper.P("@sequence", i + 1), NORMHelper.P("@gl", entries[i].Gl),
+                            NORMHelper.P("@signed", entries[i].Debit - entries[i].Credit));
+                Audit(c, t, "ACCOUNTING_JOURNAL", releaseId, "FY" + year + " journal " + id + (remove ? " removed." :
+                    " saved. " + description + " | " + String.Join(", ", entries.Select(line =>
+                        line.Gl + " " + (line.Debit - line.Credit).ToString("0.00", CultureInfo.InvariantCulture)))), user);
+            });
         }
 
         public static DataTable EmployeeCategories(int releaseId)

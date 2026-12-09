@@ -23,6 +23,15 @@
         .norm-reconcile-table .norm-amount { white-space: nowrap; }
         .norm-reconcile-table .norm-difference { font-weight: 700; background: #fff0d7; color: #603500; }
         .norm-note-reconcile .subtotal > * { font-weight: 650; }
+        .norm-accounting-controls { margin: 16px 0; padding: 14px; border: 1px solid #d4dce0; border-radius: 8px; }
+        .norm-accounting-controls summary { cursor: pointer; font-weight: 700; }
+        .norm-accounting-controls label { display: inline-flex; flex-direction: column; gap: 4px; margin: 6px 12px 6px 0; max-width: 100%; }
+        .norm-accounting-controls input, .norm-accounting-controls select { max-width: 100%; padding: 6px; }
+        .norm-accounting-controls #directMapTarget, .norm-accounting-controls #journalDescription { width: min(34rem, 100%); }
+        .norm-accounting-controls button { margin: 6px 6px 6px 0; }
+        .norm-accounting-controls .norm-journal-line { display: flex; flex-wrap: wrap; align-items: end; }
+        .norm-accounting-controls .norm-journal-line input[type=number] { max-width: 125px; }
+        .norm-accounting-controls [role=alert] { color: #8b211e; font-weight: 700; }
     </style>
     <% } %>
 </head>
@@ -98,6 +107,7 @@
                 <div id="reconciliationUnavailable" class="norm-readiness"><% if (Response.StatusCode == 403) { %>The NIHRACS FY2026 Departmental draft is unavailable.
                 <% } else { %>No current NIHRACS FY2026 Departmental calculation is available. <a href="NORM_Mapping.aspx?reconcile=soci">Open Mapping and calculate a draft for review.</a><% } %></div>
             <% } %>
+            <% if (AccountingMessage.Length > 0) { %><div class="norm-readiness" role="alert"><%= Server.HtmlEncode(AccountingMessage) %></div><% } %>
             <article id="statementDocument" class="norm-document"></article>
         </section>
 
@@ -133,7 +143,7 @@
     <div id="printBook" class="norm-print-book" aria-hidden="true"></div>
 
     <script>window.NORM_DATA = <%= NormDataJson %>;</script>
-    <script src="../js/norm.js?v=20261209-2"></script>
+    <script src="../js/norm.js?v=20261209-3"></script>
 </form>
 </body>
 </html>

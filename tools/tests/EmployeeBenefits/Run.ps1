@@ -12,7 +12,7 @@ $options = @('/nologo', '/target:exe', '/define:EMPLOYEE_BENEFITS_TESTS', "/out:
 foreach ($name in @('StatementEngine','NORMReportingFramework','NORMStatementEnhancements','NORMAdministeredStatements',
     'NORMDisclosureCompleteness','NORMDisclosureEvidence','NORMNihracsDisclosureCatalogue','NORMReviewPack','NORMNarrativeBlocks','NORMManualEntry',
     'NORMWordExport','NORMFinancialStatementsExcel','NORMImportModels','NORMCrypto','NORMErrorHandling',
-    'NORMMappingManagement','NORMAnnualSourceConfiguration','NihracsTrialBalanceImporter')) {
+    'NORMMappingManagement','NORMAnnualSourceConfiguration','NihracsTrialBalanceImporter','NORMReconciliationReference')) {
     $source = [IO.File]::ReadAllText((Join-Path $root "App_Code/$name.cs"))
     $target = Join-Path $output "$name.cs"
     [IO.File]::WriteAllText($target, $source.Replace('using System.Data.OleDb;', 'using TestDb;'))
