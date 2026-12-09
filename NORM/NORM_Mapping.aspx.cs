@@ -175,7 +175,8 @@ namespace CPlatform.NORM
             RunAction(delegate {
                 int releaseId = RequireReleaseId("Select the mapping draft first.");
                 int runId = NORMMappingManagement.CalculateDraftReview(releaseId, NORMHelper.CurrentUserId());
-                Response.Redirect("NORM_Statements.aspx?run=" + runId.ToString(CultureInfo.InvariantCulture), true);
+                string reconciliation = Request.QueryString["reconcile"] == "soci" ? "&reconcile=soci" : "";
+                Response.Redirect("NORM_Statements.aspx?run=" + runId.ToString(CultureInfo.InvariantCulture) + reconciliation, true);
             }, "Draft review calculated", "Open the draft statements and review the assurance checks.");
         }
 

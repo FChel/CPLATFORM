@@ -6,8 +6,26 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Financial statements</title>
     <link rel="stylesheet" href="../css/norm.css?v=20260915-2" />
+    <% if (ReconciliationRequested) { %>
+    <style>
+        .norm-reconciliation .norm-statement-shell { grid-template-columns: minmax(0, 1fr); }
+        .norm-reconciliation .norm-viewbar, .norm-reconciliation .norm-status-legend,
+        .norm-reconciliation .norm-rail-heading:first-child, .norm-reconciliation .norm-statement-nav { display: none; }
+        .norm-reconciliation .norm-document { max-width: 1120px; margin-inline: auto; }
+        .norm-reconciliation .norm-document-wrap { grid-row: 1; }
+        .norm-reconciliation .norm-rail, .norm-reconciliation .norm-assurance {
+            position: static; height: auto; max-width: 1120px; width: 100%; margin-inline: auto;
+        }
+        .norm-reconciliation .norm-table-scroll { overflow-x: auto; }
+        .norm-reconcile-table { min-width: 650px; }
+        .norm-reconcile-table thead tr:first-child th:first-child { width: 30%; }
+        .norm-reconcile-table thead tr:nth-child(2) th { width: 10%; text-align: right; }
+        .norm-reconcile-table .norm-amount { white-space: nowrap; }
+        .norm-reconcile-table .norm-difference { font-weight: 700; background: #fff0d7; color: #603500; }
+    </style>
+    <% } %>
 </head>
-<body class="norm-page norm-statements-page">
+<body class="norm-page norm-statements-page<%= ReconciliationRequested ? " norm-reconciliation" : "" %>">
 <form id="form1" runat="server">
     <header class="norm-topbar">
         <a class="norm-brand" href="NORM_Statements.aspx" aria-label="NORM statements home">
@@ -22,14 +40,17 @@
             <% if (CanPrepare) { %>
                 <a href="NORM_Workspace.aspx">Preparer workspace</a>
                 <% if (IsDraftReview) { %>
-                    <a href="NORM_Mapping.aspx?release=<%= selectedReleaseId %>">Return to mapping draft</a>
+                    <a href="NORM_Mapping.aspx?release=<%= selectedReleaseId %><%= ReconciliationRequested ? "&amp;reconcile=soci" : "" %>">Return to mapping draft</a>
+                    <% if (ReconciliationRequested) { %><a href="NORM_Statements.aspx?run=<%= selectedRunId %>">Full draft statements</a><% } %>
                 <% } else { %>
                     <a href="NORM_Reporting.aspx?run=<%= selectedRunId %>">Reporting framework</a>
                 <% } %>
-                <% if (selectedRunId > 0) { %>
-                    <a href="NORM_Reporting.aspx?run=<%= selectedRunId %>&amp;evidence=1">Disclosure checks and evidence</a>
+                <% if (!ReconciliationRequested) { %>
+                    <% if (selectedRunId > 0) { %>
+                        <a href="NORM_Reporting.aspx?run=<%= selectedRunId %>&amp;evidence=1">Disclosure checks and evidence</a>
+                    <% } %>
+                    <a class="norm-button norm-button-small norm-button-statement-action" href="NORM_Import.aspx">Import trial balance</a>
                 <% } %>
-                <a class="norm-button norm-button-small norm-button-statement-action" href="NORM_Import.aspx">Import trial balance</a>
             <% } %>
             <button type="button" id="printStatements" class="norm-button norm-button-small norm-button-quiet norm-button-statement-action">Print</button>
             <a id="excelExportLink" class="norm-button norm-button-small norm-button-quiet norm-button-statement-action" href="#" hidden>Excel statements</a>
@@ -72,6 +93,10 @@
                 </div>
             <% } %>
             <div id="runReadiness" class="norm-readiness" hidden></div>
+            <% if (ReconciliationRequested && selectedRunId == 0) { %>
+                <div id="reconciliationUnavailable" class="norm-readiness"><% if (Response.StatusCode == 403) { %>The NIHRACS FY2026 Departmental draft is unavailable.
+                <% } else { %>No current NIHRACS FY2026 Departmental calculation is available. <a href="NORM_Mapping.aspx?reconcile=soci">Open Mapping and calculate a draft for review.</a><% } %></div>
+            <% } %>
             <article id="statementDocument" class="norm-document"></article>
         </section>
 
@@ -107,7 +132,7 @@
     <div id="printBook" class="norm-print-book" aria-hidden="true"></div>
 
     <script>window.NORM_DATA = <%= NormDataJson %>;</script>
-    <script src="../js/norm.js?v=20261125-2"></script>
+    <script src="../js/norm.js?v=20261209-1"></script>
 </form>
 </body>
 </html>
