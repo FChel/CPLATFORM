@@ -32,13 +32,27 @@
         .norm-accounting-controls .norm-journal-line { display: flex; flex-wrap: wrap; align-items: end; }
         .norm-accounting-controls .norm-journal-line input[type=number] { max-width: 125px; }
         .norm-accounting-controls [role=alert] { color: #8b211e; font-weight: 700; }
+        #reviewLinks ol {max-height:18rem;overflow:auto;line-height:1.7}
+        #referenceEditor input {padding:6px}
+        #referenceEditor {line-height:2.5}
+        .ar-nav, #reviewLinks {max-width:1120px;margin:0 auto 12px;background:white;padding:12px}
+        .ar-nav {display:flex;flex-wrap:wrap;gap:16px}
+        .ar-nav a[aria-current] {font-weight:bold;color:#175c48;text-decoration-thickness:3px}
+        #reviewLinks summary, .norm-reference {cursor:pointer;color:#175c48}
+        .norm-reference {border:0;background:none;padding:0;text-decoration:underline dotted}
+        .norm-amount .norm-status {margin-left:6px}
+        .norm-amount .norm-status.unknown, .norm-status-legend i.mapped {background:#89939d}
+        .norm-accounting-controls #journalDescription {width:min(50rem,100%);min-height:5em;resize:vertical;font:inherit}
+        .norm-accounting-controls label.journal-description {width:100%;max-width:none}
+        .norm-reconciliation .norm-document {padding:24px}
+        .norm-reconciliation .norm-document-meta {margin-top:8px}
     </style>
     <% } %>
 </head>
 <body class="norm-page norm-statements-page<%= ReconciliationRequested ? " norm-reconciliation" : "" %>">
 <form id="form1" runat="server">
     <header class="norm-topbar">
-        <a class="norm-brand" href="NORM_Statements.aspx" aria-label="NORM statements home">
+        <a class="norm-brand" href="NORM_Statements.aspx?run=<%= selectedRunId %><%= ReconciliationRequested ? "&amp;reconcile=soci" : "" %>" aria-label="NORM statements home">
             <span class="norm-brand-mark">N</span>
             <span><strong>NORM</strong><small>Notes, Output, Reporting and Mapping</small></span>
         </a>
@@ -48,10 +62,10 @@
             <a href="../Default.aspx">FinHub</a>
             <a href="NORM_Help.aspx">Help</a>
             <% if (CanPrepare) { %>
-                <a href="NORM_Workspace.aspx">Preparer workspace</a>
+                <a href="NORM_Workspace.aspx<%= selectedRunId > 0 ? "?run=" + selectedRunId : "" %>">Preparer workspace</a>
                 <% if (IsDraftReview) { %>
-                    <a href="NORM_Mapping.aspx?release=<%= selectedReleaseId %><%= ReconciliationRequested ? "&amp;reconcile=soci" : "" %>">Return to mapping draft</a>
-                    <% if (ReconciliationRequested) { %><a href="NORM_Statements.aspx?run=<%= selectedRunId %>">Full draft statements</a><% } %>
+                    <a href="NORM_Mapping.aspx?release=<%= selectedReleaseId %>&amp;run=<%= selectedRunId %><%= ReconciliationRequested ? "&amp;reconcile=soci" : "" %>">Mapping</a> <a href="NORM_Reporting.aspx?run=<%= selectedRunId %>&amp;evidence=1">Disclosures</a> <a href="NORM_ManualEntry.aspx?run=<%= selectedRunId %>">Manual Entry</a> <a href="NORM_ReportingReview.aspx?run=<%= selectedRunId %>">Submit and review</a>
+                    <% if (ReconciliationRequested) { %><a href="NORM_Statements.aspx?run=<%= selectedRunId %>">Full draft statements</a><% } else if (EligibleDraft) { %><a href="NORM_Statements.aspx?run=<%= selectedRunId %>&amp;reconcile=soci">Reconcile statements</a><% } %>
                 <% } else { %>
                     <a href="NORM_Reporting.aspx?run=<%= selectedRunId %>">Reporting framework</a>
                 <% } %>
@@ -91,12 +105,12 @@
                 <div><strong>Statement view</strong><span><%= IsDraftReview ? "Draft figures and assurance checks" : "Preparation evidence or clean publication presentation" %></span></div>
                 <div><button type="button" id="preparationView" class="active">Preparation</button><button type="button" id="publicationView">Publication</button></div>
             </div>
-            <div class="norm-status-legend"><span><i class="tied"></i>Tied to published baseline</span><span><i class="close"></i>Within tolerance</span><span><i class="variance"></i>Review variance</span><span><i class="mapped"></i>Mapped TB result</span></div>
+            <div class="norm-status-legend"><span><i class="tied"></i>Tied to published baseline</span><span><i class="variance"></i>Review variance</span><span><i class="mapped"></i>No comparison</span></div>
             <div id="testBanner" class="norm-test-banner" hidden>
                 <strong>Deliberate test break</strong>
                 <span>This is a child copy created to prove that NORM catches an out-of-balance trial balance.</span>
             </div>
-            <% if (IsDraftReview) { %>
+            <% if (IsDraftReview && !ReconciliationRequested) { %>
                 <div class="norm-test-banner">
                     <strong>Incomplete statements · draft mapping review</strong>
                     <span>Check the unmapped source rows and assurance results before preparing the approved calculation.</span>
@@ -104,10 +118,16 @@
             <% } %>
             <div id="runReadiness" class="norm-readiness" hidden></div>
             <% if (ReconciliationRequested && selectedRunId == 0) { %>
-                <div id="reconciliationUnavailable" class="norm-readiness"><% if (Response.StatusCode == 403) { %>The NIHRACS FY2026 Departmental draft is unavailable.
-                <% } else { %>No current NIHRACS FY2026 Departmental calculation is available. <a href="NORM_Mapping.aspx?reconcile=soci">Open Mapping and calculate a draft for review.</a><% } %></div>
+                <div id="reconciliationUnavailable" class="norm-readiness"><% if (Response.StatusCode == 403) { %>The draft is unavailable.
+                <% } else { %>No current calculation is available. <a href="NORM_Mapping.aspx?reconcile=soci">Open Mapping and calculate a draft for review.</a><% } %></div>
             <% } %>
             <% if (AccountingMessage.Length > 0) { %><div class="norm-readiness" role="alert"><%= Server.HtmlEncode(AccountingMessage) %></div><% } %>
+            <% if (ReconciliationRequested && EligibleDraft) { %>
+            <nav class="ar-nav" aria-label="Compare statements">
+                <a href="#soci">Income</a><a href="#sofp">Financial position</a><a href="#soce">Changes in equity</a><a href="#scf">Cash flows</a>
+            </nav>
+            <div id="reviewLinks"></div>
+            <% } %>
             <article id="statementDocument" class="norm-document"></article>
         </section>
 
@@ -143,7 +163,7 @@
     <div id="printBook" class="norm-print-book" aria-hidden="true"></div>
 
     <script>window.NORM_DATA = <%= NormDataJson %>;</script>
-    <script src="../js/norm.js?v=20261209-3"></script>
+    <script src="../js/norm.js?v=20261216-5"></script>
 </form>
 </body>
 </html>

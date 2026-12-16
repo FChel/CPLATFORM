@@ -135,7 +135,8 @@ internal static class ReportingReviewLocalDbTests
         Login(Reviewer);
         NORMHelper.Exec("DELETE g FROM dbo.tblNORM_ReportingGrant g JOIN dbo.tblNORM_AdminUser u ON u.AdminUserId=g.AdminUserId" +
             " WHERE u.UserId=N'Review only fixture'");
-        Reject<UnauthorizedAccessException>(() => Review.Runs());
+        Check(Review.Runs().Rows.Count == 0 && Review.Archive().Count == 0, "Revoked reviewer retained visible data.");
+        Reject<UnauthorizedAccessException>(() => Review.Load(run));
         Console.WriteLine("PASS LocalDB Increment 6: scoped grants, two/three-person duties, five pilot submissions, all finding types, evidence response and review lifecycle.");
         Console.WriteLine("PASS LocalDB Increment 6: direct formatted narrative and comparative Manual Entry reuse, modified and declined proposals, validation rollback, stale versions and concurrent submissions.");
         Console.WriteLine("PASS LocalDB Increment 6: immutable decision history, approval prerequisites, failed checks, open findings and controlled draft exclusion.");

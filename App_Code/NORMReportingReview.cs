@@ -9,8 +9,6 @@ using System.Web.Script.Serialization;
 
 public static class NORMReportingReview
 {
-    private const string Entity = "NIHRACS", Stream = "Departmental";
-    private const int Year = 2026;
     private const string Pack = "PACK";
 
     public sealed class InputException : InvalidOperationException
@@ -55,7 +53,10 @@ public static class NORMReportingReview
 
     public sealed class View
     {
-        public int Run, Release;
+        public int Run, Release, Year, Prior;
+        public string Entity, Stream, Exception, Manifest, Inventory, Approval;
+        public bool Annual, Administrator, Rolled;
+        public List<string> Figures=new List<string>();
         public bool Prepare, Review, Approve, Draft, PackIndependent;
         public string Token, PackHash, PackState;
         public List<Disclosure> Disclosures = new List<Disclosure>();
@@ -84,14 +85,14 @@ public static class NORMReportingReview
         return identity.Name;
     }
 
-    private static bool HasGrant(string actor, string action, OleDbConnection connection, OleDbTransaction transaction)
+    private static bool HasGrant(View view, string actor, string action, OleDbConnection connection, OleDbTransaction transaction)
     {
         return Convert.ToInt32(NORMHelper.Scalar(connection, transaction,
             "SELECT COUNT(*) FROM dbo.tblNORM_ReportingGrant g JOIN dbo.tblNORM_AdminUser u ON u.AdminUserId=g.AdminUserId" +
             " WHERE u.IsDeactivated=0 AND LOWER(u.UserId)=LOWER(@actor) AND g.EntityCode=@entity" +
             " AND g.ReportingStream=@stream AND g.ActionCode=@action",
-            NORMHelper.P("@actor", actor), NORMHelper.P("@entity", Entity),
-            NORMHelper.P("@stream", Stream), NORMHelper.P("@action", action))) != 0;
+            NORMHelper.P("@actor", actor), NORMHelper.P("@entity", view.Entity),
+            NORMHelper.P("@stream", view.Stream), NORMHelper.P("@action", action))) != 0;
     }
 
     public static View Load(int run)
@@ -106,52 +107,61 @@ public static class NORMReportingReview
         }
     }
 
+    private const string ContextColumns="r.CalculationRunId,c.VersionCode,c.StatusCode,c.EntityCode,c.FinancialYear,"+
+        "(SELECT MAX(t.ReportingStream) FROM dbo.tblNORM_TrialBalanceRow t WHERE t.ImportId=i.ImportId AND t.IsDeactivated=0) AS ReportingStream";
+    private static View Context(DataRow row,string actor,OleDbConnection c,OleDbTransaction t)
+    {
+        var view=new View {Run=NORMHelper.Int(row,"CalculationRunId"),Entity=NORMHelper.Str(row,"EntityCode"),
+            Year=NORMHelper.Int(row,"FinancialYear"),Stream=NORMHelper.Str(row,"ReportingStream")};
+        view.Prepare=NORMHelper.CanPrepareEntity(view.Entity,c,t);
+        view.Review=HasGrant(view,actor,"Review",c,t);
+        view.Approve=HasGrant(view,actor,"Approve",c,t);
+        return view;
+    }
     public static DataTable Runs()
     {
-        string actor = Actor();
-        using (var connection = NORMHelper.OpenConnection())
-        using (var transaction = connection.BeginTransaction(IsolationLevel.Serializable))
+        string actor=Actor();
+        using(var c=NORMHelper.OpenConnection())
+        using(var t=c.BeginTransaction(IsolationLevel.Serializable))
         {
-            RequireReadAccess(actor, connection, transaction);
-            var runs = NORMHelper.Query(connection, transaction, "SELECT r.CalculationRunId,c.VersionCode,c.StatusCode" +
-                NORMDisclosureEvidence.EligibleScope + " AND " + NORMHelper.AccessibleStatementRunPredicate + " ORDER BY r.CalculationRunId DESC");
-            transaction.Commit();
-            return runs;
+            var rows=NORMHelper.Query(c,t,"SELECT "+ContextColumns+NORMDisclosureEvidence.EligibleScope+
+                " AND "+NORMHelper.AccessibleStatementRunPredicate+" ORDER BY r.CalculationRunId DESC");
+            foreach(var row in rows.AsEnumerable().ToArray())
+            {
+                var v=Context(row,actor,c,t);
+                if(!v.Prepare && !v.Approve && !v.Review) rows.Rows.Remove(row);
+            }
+            t.Commit();
+            return rows;
         }
     }
 
     public static List<Event> Archive()
     {
-        string actor = Actor();
-        using (var connection = NORMHelper.OpenConnection())
-        using (var transaction = connection.BeginTransaction(IsolationLevel.Serializable))
+        var events=new List<Event>();
+        using(var c=NORMHelper.OpenConnection())
+        using(var t=c.BeginTransaction(IsolationLevel.Serializable))
         {
-            RequireReadAccess(actor, connection, transaction);
-            var events = History(connection, transaction);
-            transaction.Commit();
-            return events;
+            foreach(DataRow row in NORMHelper.Query(c,t,"SELECT DISTINCT 0 AS CalculationRunId,EntityCode,FinancialYear,ReportingStream FROM dbo.tblNORM_ReportingReviewEvent").Rows)
+            {
+                var v=Context(row,Actor(),c,t);
+                if(v.Prepare || v.Approve || v.Review) events.AddRange(History(v,c,t));
+            }
+            t.Commit();
+            return events.OrderByDescending(e=>e.Id).ToList();
         }
-    }
-
-    private static void RequireReadAccess(string actor, OleDbConnection connection, OleDbTransaction transaction)
-    {
-        if (!NORMHelper.CanPrepareEntity(Entity, connection, transaction) &&
-            !HasGrant(actor, "Review", connection, transaction) && !HasGrant(actor, "Approve", connection, transaction))
-            throw new UnauthorizedAccessException();
     }
 
     private static View Read(int run, string actor, OleDbConnection connection, OleDbTransaction transaction, bool writing)
     {
-        var view = new View { Run = run };
-        view.Prepare = NORMHelper.CanPrepareEntity(Entity, connection, transaction);
-        view.Review = HasGrant(actor, "Review", connection, transaction);
-        view.Approve = HasGrant(actor, "Approve", connection, transaction);
-        if (!view.Prepare && !view.Review && !view.Approve) throw new UnauthorizedAccessException();
-
+        var rows=NORMHelper.Query(connection,transaction,"SELECT "+ContextColumns+NORMDisclosureEvidence.EligibleScope+" AND r.CalculationRunId=@id",NORMHelper.P("@id",run));
+        if(rows.Rows.Count!=1) throw new UnauthorizedAccessException();
+        var view=Context(rows.Rows[0],actor,connection,transaction);
+        if(!view.Prepare && !view.Approve && !view.Review) throw new UnauthorizedAccessException();
         // Coordinate decisions across replacement runs for the same reporting scope.
         DataTable entity = NORMHelper.Query(connection, transaction, "SELECT ReportingEntityId FROM dbo.tblNORM_ReportingEntity" +
             (writing ? " WITH (UPDLOCK)" : "") + " WHERE EntityCode=@entity AND FinancialYear=@year AND IsDeactivated=0",
-            NORMHelper.P("@entity", Entity), NORMHelper.P("@year", Year));
+            NORMHelper.P("@entity", view.Entity), NORMHelper.P("@year", view.Year));
         if (entity.Rows.Count != 1) throw new UnauthorizedAccessException();
         DataTable runs = NORMHelper.Query(connection, transaction,
             "SELECT r.ConfigurationReleaseId FROM dbo.tblNORM_CalculationRun r WHERE r.CalculationRunId=@run",
@@ -163,7 +173,30 @@ public static class NORMReportingReview
             " AND " + NORMHelper.AccessibleStatementRunPredicate, NORMHelper.P("@run", run), NORMHelper.P("@release", view.Release));
         if (scope.Rows.Count != 1) throw new UnauthorizedAccessException();
         view.Draft = NORMHelper.Str(scope.Rows[0], "StatusCode") == "Draft";
-        view.History = History(connection, transaction);
+        view.History = History(view,connection,transaction);
+        var annual=NORMHelper.Query(connection,transaction,"SELECT s.*,a.Actor,a.Reason,a.CalculationRunId,a.ContentHash,a.Manifest FROM dbo.tblNORM_AnnualSet s LEFT JOIN dbo.tblNORM_AnnualApproval a ON a.ConfigurationReleaseId=s.ConfigurationReleaseId WHERE s.ConfigurationReleaseId=@r",NORMHelper.P("@r",view.Release));
+        if(annual.Rows.Count==1)
+        {
+            var row=annual.Rows[0];
+            if(view.Stream!=NORMHelper.Str(row,"ReportingStream")) throw new UnauthorizedAccessException();
+            view.Annual=true;
+            view.Inventory=NORMHelper.Str(row,"InventoryAuthority");
+            view.Rolled=!row.IsNull("PreviousReleaseId");
+            view.Administrator=Convert.ToInt32(NORMHelper.Scalar(connection,transaction,"SELECT COUNT(*) FROM dbo.tblNORM_AdminUser WHERE UserId=@u AND RoleCode='Administrator' AND IsDeactivated=0",NORMHelper.P("@u",actor)))==1;
+            if(view.Administrator && !view.Rolled && String.Equals(actor,NORMHelper.Str(row,"BaselineOwner"),StringComparison.OrdinalIgnoreCase))
+                view.Exception=NORMHelper.Str(row,"ExceptionAuthority");
+            if(!row.IsNull("Actor"))
+            {
+                if(run!=NORMHelper.Int(row,"CalculationRunId")) throw new UnauthorizedAccessException();
+                view.Approval=NORMHelper.Str(row,"Actor")+" · "+NORMHelper.Str(row,"Reason");
+                view.Manifest=NORMHelper.Str(row,"Manifest");
+                view.PackHash=NORMHelper.Str(row,"ContentHash");
+                view.PackState="Approved";
+                view.Validation=new List<string>();
+                view.Token=Hash(new[]{view.PackHash,"Approved"});
+                return view;
+            }
+        }
 
         NORMHelper.ReadForReportingDecision(connection, transaction, () =>
         {
@@ -174,13 +207,13 @@ public static class NORMReportingReview
             foreach (var finding in findings.Where(item => item.PilotEvidence != null))
             {
                 var disclosure = BuildDisclosure(view, finding, findings, scope.Rows[0], blocks);
-                disclosure.Independent = !disclosure.Preparers.Contains(actor);
+                disclosure.Independent = view.Exception!=null || !disclosure.Preparers.Contains(actor);
                 view.Disclosures.Add(disclosure);
             }
             SetPackReadiness(view, findings, notes, profile);
             return true;
         });
-        view.PackIndependent = IndependentOfPack(view, actor);
+        view.PackIndependent = view.Exception!=null || (IndependentOfPack(view, actor) && !String.Equals(actor,NORMHelper.Str(scope.Rows[0],"StartedBy"),StringComparison.OrdinalIgnoreCase));
         view.Token = Hash(new object[] { view.Run, view.PackHash, view.Disclosures.Select(item => item.Hash).ToArray(),
             view.History.Select(item => item.Id).FirstOrDefault() });
         return view;
@@ -192,7 +225,7 @@ public static class NORMReportingReview
         var pilot = finding.PilotEvidence;
         var result = new Disclosure { Code = finding.Check.Id, Destination = finding.Check.Destination,
             Title = finding.Check.Title, PriorRun = pilot.ComparativeRun, Evidence = pilot.History };
-        var related = findings.Where(item => item.Check.Destination == result.Destination ||
+        var related = view.Annual ? new List<NORMDisclosureCompleteness.Finding>{finding} : findings.Where(item => item.Check.Destination == result.Destination ||
             (result.Code == "CASH-SUPPORT" && (item.Check.Id == "SCF26" || item.Check.Id == "SCF25"))).ToList();
         result.Basis = String.Join("\n", related.Select(NORMDisclosureCompleteness.OutstandingDetail));
         result.Preparers.Add(NORMHelper.Str(run, "StartedBy"));
@@ -230,14 +263,14 @@ public static class NORMReportingReview
         var schedule = pilot.Schedule;
         if (schedule != null)
         {
-            result.Preparers.UnionWith(NORMManualEntry.ReviewPreparers(schedule));
+            result.Preparers.UnionWith(NORMManualEntry.ReviewPreparers(schedule,view.Rolled));
             foreach (var row in schedule.Layout.Rows)
                 foreach (bool prior in new[] { false, true })
                 {
                     var cell = (prior ? schedule.Prior : schedule.Current)[row.Key];
-                    result.Preparers.Add(cell.User);
+                    if(!prior || !view.Rolled || cell.Amendment) result.Preparers.Add(cell.User);
                     result.Targets.Add(new Target { Kind = "Manual", Key = (prior ? "P:" : "C:") + row.Key,
-                        Label = row.Label + " \u00b7 FY" + (prior ? Year - 1 : Year), Prior = prior, Editable = row.Kind == "Manual",
+                        Label = row.Label + " \u00b7 FY" + (prior ? view.Year - 1 : view.Year), Prior = prior, Editable = row.Kind == "Manual",
                         Version = schedule.ContextToken, Value = row.Kind == "Manual" ? cell.Entered : cell.Presented,
                         Unit = schedule.Layout.Unit, Source = cell.Source, Original = cell.Issue });
                 }
@@ -252,12 +285,16 @@ public static class NORMReportingReview
         result.Hash = pilot.Binding == null ? null : Hash(new object[] { pilot.Binding,
             NORMHelper.Str(run, "InputFingerprint"), result.Basis, latest == null ? 0 : latest.Id, targetVersions });
         result.State = State(view, result.Code, result.Hash);
-        bool scheduleReady = schedule == null ? result.Code != "KMP" && result.Code != "MATURITY" :
+        bool scheduleReady = schedule == null ? (view.Annual ? (result.Code.StartsWith("AN-") || result.Code=="CASH-SUPPORT") : result.Code != "KMP" && result.Code != "MATURITY") :
             NORMManualEntry.Result(schedule.Current) == NORMManualEntry.Outcome.Reconciled &&
             NORMManualEntry.Result(schedule.Prior) == NORMManualEntry.Outcome.Reconciled &&
             NORMManualEntry.Evidence(schedule).AsEnumerable().Any(row => NORMHelper.Int(row, "CalculationRunId") == view.Run &&
                 NORMHelper.Str(row, "EvidenceHash") == schedule.ContextToken);
         bool wordingReady = result.Code != "GOING-CONCERN" || pilot.Blocks.Any(block => !String.IsNullOrWhiteSpace(block.Html));
+        if(view.Annual && pilot.Disclosure!=null && pilot.Disclosure.UsesHierarchyAmounts && (!pilot.Disclosure.ReportedAmount.HasValue || !pilot.Disclosure.PriorAmount.HasValue))
+            scheduleReady=false;
+        if(view.Annual && pilot.Disclosure!=null && pilot.Disclosure.RequiresNarrative)
+            wordingReady=!String.IsNullOrWhiteSpace(pilot.Disclosure.Narrative) || pilot.Blocks.Any(b=>!String.IsNullOrWhiteSpace(b.Html));
         result.Documented = latest != null && latest.Current && latest.Evidence.Result == "Pass" && scheduleReady && wordingReady &&
             finding.Result != "Fail" && related.Where(item => item != finding && item.Check.ValidationCode != null).All(item => item.Passed);
         return result;
@@ -295,6 +332,12 @@ public static class NORMReportingReview
                 RowValues(NORMStatementEnhancements.LoadManualInputs(view.Run)),
                 RowValues(NORMStatementEnhancements.LoadCashFlowJournals(view.Run)) });
         }
+        if(view.Annual)
+        {
+            AnnualReadiness(view,prior,checks,failed,notes);
+            view.PackState=State(view,Pack,view.PackHash);
+            return;
+        }
         view.PackState = State(view, Pack, view.PackHash);
         if (view.Draft) view.Blockers.Add("The selected calculation uses a draft mapping configuration.");
         if (view.PackHash == null) view.Blockers.Add("The current reporting sources or run versions are unavailable.");
@@ -307,6 +350,63 @@ public static class NORMReportingReview
         // The pilot catalogue cannot establish full-pack completeness. No approved immutable pack
         // manifest or authoritative NIHRACS approved-path cash result is produced by this baseline.
         view.Blockers.Add("Final approval requires the authorised annual inventory, authoritative approved-path cash flow and a retrievable exact pack manifest.");
+    }
+
+    private static void AnnualReadiness(View v,int prior,DataTable checks,List<DataRow> failed,List<NORMReportingFramework.Disclosure> notes)
+    {
+        v.Prior=prior;
+        var lines=NORMHelper.Query("SELECT CalculationRunId,StatementCode,LineCode,ComputedAmount,ReportedAmount,ManualPresentationAdjustment FROM dbo.tblNORM_LineResult WHERE CalculationRunId IN (@r,@p) AND IsDeactivated=0 ORDER BY CalculationRunId,LineResultId",
+            NORMHelper.P("@r",v.Run),NORMHelper.P("@p",prior));
+        var equity=NORMHelper.Query("SELECT r.CalculationRunId,q.Component,q.GlCode,q.Mandatory,SUM(-b.AccumBalance)/1000.0 AS Amount FROM dbo.tblNORM_CalculationRun r JOIN dbo.tblNORM_EquityAccount q ON q.ConfigurationReleaseId=r.ConfigurationReleaseId "+
+            "LEFT JOIN dbo.tblNORM_TrialBalanceRow b ON b.ImportId=r.ImportId AND b.GlAccount=q.GlCode AND b.IsDeactivated=0 WHERE r.CalculationRunId IN (@r,@p) GROUP BY r.CalculationRunId,q.Component,q.GlCode,q.Mandatory ORDER BY r.CalculationRunId,q.Component,q.GlCode",
+            NORMHelper.P("@r",v.Run),NORMHelper.P("@p",prior));
+        var refs=NORMReconciliationReference.History(v.Release);
+        var cash=NORMReconciliationReference.Load(v.Release);
+        bool external=!v.Rolled && failed.Any(r=>NORMHelper.Int(r,"CalculationRunId")==prior && NORMHelper.Str(r,"CheckCode")=="CASH_FLOW_SOURCE" && NORMHelper.Str(r,"DetailText").StartsWith("No accepted "));
+        if(external)
+        {
+            var owner=Convert.ToString(NORMHelper.Scalar("SELECT BaselineOwner FROM dbo.tblNORM_AnnualSet WHERE ConfigurationReleaseId=@id",NORMHelper.P("@id",v.Release)));
+            if(String.IsNullOrWhiteSpace(owner) || !v.Disclosures.Any(d=>d.Code=="CASH-SUPPORT" && v.History.Any(h=>h.Check==d.Code && h.Hash==d.Hash && h.Decision=="Accepted" && String.Equals(h.Actor,owner,StringComparison.OrdinalIgnoreCase))))
+                v.Blockers.Add("Baseline Owner must verify the comparative cash source and accept the cash disclosure.");
+            var codes=NORMHelper.Query("SELECT LineCode FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@r AND StatementCode='SCFREF' AND IsDeactivated=0 AND LineType IN ('cashflow-detail','cashflow-total')",NORMHelper.P("@r",v.Release))
+                .AsEnumerable().Select(r=>NORMHelper.Str(r,"LineCode")).Concat(new[]{"CF_CSH_NET","CF_CSH_OPEN","CF_CSH_CLOSE"});
+            var close=lines.AsEnumerable().FirstOrDefault(r=>NORMHelper.Int(r,"CalculationRunId")==prior && NORMHelper.Str(r,"LineCode")=="CF_CSH_CLOSE");
+            if(codes.Any(code=>!cash.ContainsKey(code)||!cash[code][1].HasValue) || close==null || close.IsNull("ReportedAmount") ||
+                cash["CF_CSH_CLOSE"][1]!=NORMHelper.Dec(close,"ReportedAmount") || cash["CF_CSH_NET"][1]!=cash["CF_CSH_CLOSE"][1]-cash["CF_CSH_OPEN"][1] ||
+                !v.Disclosures.Any(d=>d.Code=="CASH-SUPPORT" && d.Documented && d.State=="Reviewed"))
+                v.Blockers.Add("Complete the sourced comparative cash statement, check closing cash and confirm its evidence in review.");
+        }
+        foreach(var row in failed)
+        {
+            string code=NORMHelper.Str(row,"CheckCode");
+            if(code=="DRAFT_MAPPING_REVIEW" || (external && code=="CASH_FLOW_SOURCE" && NORMHelper.Int(row,"CalculationRunId")==prior)) continue;
+            v.Blockers.Add(code+" · "+NORMHelper.Str(row,"DetailText"));
+        }
+        foreach(int id in new[]{v.Run,prior})
+        {
+            if(!(external && id==prior) && !checks.AsEnumerable().Any(r=>NORMHelper.Int(r,"CalculationRunId")==id && NORMHelper.Str(r,"CheckCode")==NORMStatementEngine.CashFlowReconciliationCheckCode && NORMHelper.Str(r,"ResultCode")=="Pass"))
+                v.Blockers.Add("Reconcile cash for run #"+id+".");
+            var period=lines.AsEnumerable().Where(r=>NORMHelper.Int(r,"CalculationRunId")==id);
+            var groups=equity.AsEnumerable().Where(r=>NORMHelper.Int(r,"CalculationRunId")==id).GroupBy(r=>NORMHelper.Str(r,"Component")).ToList();
+            var assets=period.FirstOrDefault(r=>NORMHelper.Str(r,"LineCode")=="Net assets");
+            var result=period.FirstOrDefault(r=>NORMHelper.Str(r,"LineCode")=="Operating result");
+            if(groups.Count!=4 || groups.Any(g=>g.All(r=>r.IsNull("Amount")) || g.Any(r=>r.IsNull("Amount") && Convert.ToBoolean(r["Mandatory"]))) ||
+                assets==null || result==null || assets.IsNull("ReportedAmount") || result.IsNull("ReportedAmount") ||
+                groups.Sum(g=>Math.Round(g.Sum(r=>NORMHelper.Dec(r,"Amount")),MidpointRounding.AwayFromZero))+NORMHelper.Dec(result,"ReportedAmount")!=NORMHelper.Dec(assets,"ReportedAmount") ||
+                groups.Sum(g=>g.Sum(r=>NORMHelper.Dec(r,"Amount")))+NORMHelper.Dec(result,"ComputedAmount")!=NORMHelper.Dec(assets,"ComputedAmount"))
+                v.Blockers.Add("Check equity components and tie closing equity to net assets for run #"+id+".");
+        }
+        if(!v.Draft || v.PackHash==null || prior==0 || !notes.Any(n=>n.Required)) v.Blockers.Add("A verified annual draft, comparative and required disclosure inventory are needed.");
+        foreach(var d in v.Disclosures.Where(d=>!d.Documented || d.State!="Reviewed")) v.Blockers.Add(d.Title+" · complete evidence and review.");
+        if(OpenFindings(v).Any()) v.Blockers.Add("Resolve review findings.");
+        var journals=NORMHelper.Query("SELECT j.JournalId,j.FinancialYear,j.Description,l.Sequence,l.GlCode,l.SignedAud FROM dbo.tblNORM_AccountingJournal j JOIN dbo.tblNORM_AccountingJournalLine l ON l.JournalId=j.JournalId WHERE j.ConfigurationReleaseId=@r AND j.IsDeactivated=0 ORDER BY j.JournalId,l.Sequence",NORMHelper.P("@r",v.Release));
+        foreach(var table in new[]{lines,equity,journals})
+            foreach(DataRow row in table.Rows) v.Figures.Add(String.Join(" · ",row.ItemArray.Select(x=>x==DBNull.Value?"—":x is decimal ? ((decimal)x).ToString("N5",CultureInfo.InvariantCulture):Convert.ToString(x))));
+        var content=v.Disclosures.Select(d=>new object[]{d.Code,d.Hash,d.Targets.Select(x=>new object[]{x.Kind,x.Key,x.Label,x.Version,x.Original,x.Unit,x.Source,x.Prior,x.Editable,Number(x.Value)}).ToArray(),
+            d.Evidence.Where(x=>x.Current).Select(x=>new object[]{x.Id,x.Author,x.RecordedUtc,x.Evidence.Binding,x.Evidence.Result,x.Evidence.Reference,x.Evidence.Reason}).ToArray()}).ToArray();
+        v.Manifest=Serializer().Serialize(new object[]{"Annual statements",v.Entity,v.Stream,v.Year,v.Release,v.Run,v.Prior,v.Inventory,v.PackHash,
+            "Statements",RowValues(lines),"Equity",RowValues(equity),"Adjustments",RowValues(journals),"References",RowValues(refs),external,"Disclosures",content});
+        if(v.PackHash!=null) v.PackHash=NORMCrypto.Sha256(v.Manifest);
     }
 
     private static object[][] RowValues(DataTable rows)
@@ -378,6 +478,13 @@ public static class NORMReportingReview
             View view = Read(run, actor, connection, transaction, true);
             if (request.Token != view.Token) throw new InputException("The reporting content or findings changed. Refresh before taking a decision.");
             string reason = Required(request.Reason, 1000, "Enter a reason or finding.");
+            if(view.Approval!=null)
+            {
+                if(request.Action!="Rollover" || request.Check!=Pack || !view.Administrator || !view.Approve) throw new UnauthorizedAccessException();
+                int target=CPlatform.NORM.NORMMappingManagement.RollForward(connection,transaction,view.Release,actor);
+                transaction.Commit();
+                return "Created FY"+(view.Year+1)+" configuration #"+target+".";
+            }
             var item = view.Disclosures.SingleOrDefault(check => check.Code == request.Check);
             var root = view.History.SingleOrDefault(entry => entry.Id == request.FindingId && entry.Decision == "Raised");
             if (request.FindingId != 0 && (root == null || root.Check != request.Check)) throw new UnauthorizedAccessException();
@@ -388,6 +495,16 @@ public static class NORMReportingReview
             {
                 if (!view.Approve || !view.PackIndependent)
                     throw new UnauthorizedAccessException();
+                if(view.Annual && view.PackState=="Reviewed" && view.Blockers.Count==0 && view.PackHash!=null)
+                {
+                    var manifest=NORMHelper.P("@manifest",view.Manifest);
+                    manifest.OleDbType=OleDbType.LongVarWChar;
+                    NORMHelper.Exec(connection,transaction,"INSERT dbo.tblNORM_AnnualApproval(ConfigurationReleaseId,CalculationRunId,PriorRunId,Manifest,ContentHash,Actor,Reason,ExceptionAuthority) VALUES(@r,@id,@p,@manifest,@hash,@actor,@reason,@exception)",
+                        NORMHelper.P("@r",view.Release),NORMHelper.P("@id",view.Run),NORMHelper.P("@p",view.Prior),manifest,NORMHelper.P("@hash",view.PackHash),
+                        NORMHelper.P("@actor",actor),NORMHelper.P("@reason",reason),NORMHelper.P("@exception",view.Exception));
+                    transaction.Commit();
+                    return "Reporting set approved.";
+                }
                 decision = "ApprovalRejected";
                 message = String.Join(" ", view.Blockers);
                 detail.Basis = message;
@@ -418,6 +535,7 @@ public static class NORMReportingReview
                     detail.CurrentEvidence = item.Evidence.Where(entry => entry.Current).Select(entry => entry.Id).ToArray();
                 }
             }
+            if(view.Exception!=null && decision=="Accepted") detail.Basis+=" Owner baseline exception: "+view.Exception;
             Append(view, item, root, decision, reason, actor, detail, connection, transaction);
             transaction.Commit();
             return message;
@@ -442,7 +560,10 @@ public static class NORMReportingReview
         if (!view.Review || !view.PackIndependent) throw new UnauthorizedAccessException();
         if (action == "ReturnReview" && view.PackState == "Prepared") return "ReviewReturned";
         if (action == "Accept" && view.PackState == "Prepared")
-            throw new InputException(String.Join(" ", view.Blockers));
+        {
+            if(view.Annual && view.Blockers.Count==0) return "Accepted";
+            throw new InputException(String.Join(" ",view.Blockers));
+        }
         throw new InputException("The reporting pack has no current submission for this decision.");
     }
 
@@ -569,12 +690,14 @@ public static class NORMReportingReview
         return value.HasValue ? value.Value.ToString("0.############################", CultureInfo.InvariantCulture) : "";
     }
 
-    private static List<Event> History(OleDbConnection connection, OleDbTransaction transaction)
+    private static List<Event> History(View view, OleDbConnection connection, OleDbTransaction transaction)
     {
         return NORMHelper.Query(connection, transaction,
             "SELECT ReviewEventId,FindingId,CalculationRunId,CheckCode,Decision,ContentHash,Reason,Payload,Actor,DecisionUtc" +
             " FROM dbo.tblNORM_ReportingReviewEvent WHERE EntityCode=@entity AND FinancialYear=@year AND ReportingStream=@stream" +
-            " ORDER BY ReviewEventId DESC", NORMHelper.P("@entity", Entity), NORMHelper.P("@year", Year), NORMHelper.P("@stream", Stream))
+            " AND (@all=0 OR CalculationRunId IN (SELECT CalculationRunId FROM dbo.tblNORM_CalculationRun WHERE ConfigurationReleaseId=@release))" +
+            " ORDER BY ReviewEventId DESC", NORMHelper.P("@entity", view.Entity), NORMHelper.P("@year", view.Year), NORMHelper.P("@stream", view.Stream),
+            NORMHelper.P("@all", view.Release), NORMHelper.P("@release", view.Release))
             .AsEnumerable().Select(row => new Event {
                 Id = NORMHelper.Long(row, "ReviewEventId"), FindingId = NORMHelper.Long(row, "FindingId"),
                 Run = NORMHelper.Int(row, "CalculationRunId"), Check = NORMHelper.Str(row, "CheckCode"),
@@ -594,7 +717,7 @@ public static class NORMReportingReview
         NORMHelper.Exec(connection, transaction,
             "INSERT dbo.tblNORM_ReportingReviewEvent(EntityCode,FinancialYear,ReportingStream,CalculationRunId,CheckCode," +
             "FindingId,Decision,ContentHash,Reason,Payload,Actor) VALUES(@entity,@year,@stream,@run,@check,@finding,@decision,@hash,@reason,@payload,@actor)",
-            NORMHelper.P("@entity", Entity), NORMHelper.P("@year", Year), NORMHelper.P("@stream", Stream),
+            NORMHelper.P("@entity", view.Entity), NORMHelper.P("@year", view.Year), NORMHelper.P("@stream", view.Stream),
             NORMHelper.P("@run", view.Run), NORMHelper.P("@check", item == null ? Pack : item.Code),
             NORMHelper.P("@finding", root == null ? null : (object)root.Id), NORMHelper.P("@decision", decision),
             NORMHelper.P("@hash", item == null ? view.PackHash ?? Hash(view.Run) : item.Hash),

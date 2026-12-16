@@ -21,6 +21,18 @@ namespace CPlatform.NORM
         protected string UnmappedAccountLabel = "unmapped accounts";
         protected string NarrativeEditorUrl = "";
 
+        protected string ReturnQuery
+        {
+            get
+            {
+                int run;
+                if (!Int32.TryParse(Request.QueryString["run"], out run) || run <= 0 || !NORMHelper.CanAccessStatementRun(run)) return "";
+                if (Convert.ToInt32(NORMHelper.Scalar("SELECT ConfigurationReleaseId FROM dbo.tblNORM_CalculationRun WHERE CalculationRunId=@run",
+                    NORMHelper.P("@run", run))) != CurrentReleaseId) return "";
+                return "?run=" + run + (Request.QueryString["reconcile"] == "soci" ? "&amp;reconcile=soci" : "");
+            }
+        }
+
         private int CurrentReleaseId
         {
             get { return ViewState["MappingReleaseId"] == null ? 0 : Convert.ToInt32(ViewState["MappingReleaseId"]); }
@@ -193,7 +205,8 @@ namespace CPlatform.NORM
             ListItem scope = MappingContextList.Items.FindByValue(ContextValue(NORMHelper.Str(release, "EntityCode"), NORMHelper.Int(release, "FinancialYear")));
             if (!IsPostBack && scope != null) MappingContextList.SelectedValue = scope.Value;
             bool draft = String.Equals(NORMHelper.Str(release, "StatusCode"), "Draft", StringComparison.OrdinalIgnoreCase); bool approved = String.Equals(NORMHelper.Str(release, "StatusCode"), "Approved", StringComparison.OrdinalIgnoreCase);
-            WorkflowPanel.Visible = true; UploadPanel.Visible = draft; ApprovalPanel.Visible = draft && IsAdministrator; RecalculatePanel.Visible = approved;
+            bool annual=Convert.ToInt32(NORMHelper.Scalar("SELECT COUNT(*) FROM dbo.tblNORM_AnnualSet WHERE ConfigurationReleaseId=@id",NORMHelper.P("@id",releaseId)))>0;
+            WorkflowPanel.Visible = true; UploadPanel.Visible = draft; ApprovalPanel.Visible = draft && IsAdministrator && !annual; RecalculatePanel.Visible = approved;
             if ((draft || approved) && NORMNarrativeBlocks.Installed())
                 NarrativeEditorUrl = "NORM_Reporting.aspx?narratives=1&release=" + releaseId.ToString(CultureInfo.InvariantCulture);
             DataTable categories = draft ? NORMMappingManagement.EmployeeCategories(releaseId) : null;
@@ -214,7 +227,7 @@ namespace CPlatform.NORM
             if (EmployeeParent.Items.FindByValue(selectedParent) != null) EmployeeParent.SelectedValue = selectedParent;
             if (categories != null) EmployeeCategoriesHtml = RenderEmployeeCategories(categories);
             DownloadWorkbookLink.Visible = draft; DownloadWorkbookLink.NavigateUrl = "NORM_MappingWorkbook.ashx?release=" + releaseId.ToString(CultureInfo.InvariantCulture);
-            ApprovalNote.Text = draft ? (IsAdministrator ? "" : "<p class=\"norm-muted\">An active NORM administrator must approve this release.</p>") : "<p class=\"norm-success-copy\">Approved by " + Enc(NORMHelper.Str(release, "ApprovedBy")) + " on " + Enc(Convert.ToString(release["ApprovedUtc"])) + ". This version is locked.</p>";
+            ApprovalNote.Text = annual ? "Use Submit and review on the statements to approve this reporting set." : draft ? (IsAdministrator ? "" : "<p class=\"norm-muted\">An active NORM administrator must approve this release.</p>") : "<p class=\"norm-success-copy\">Approved by " + Enc(NORMHelper.Str(release, "ApprovedBy")) + " on " + Enc(Convert.ToString(release["ApprovedUtc"])) + ". This version is locked.</p>";
             RecalculateNote.Text = approved || DraftReviewPanel.Visible ? "" : "<p class=\"norm-muted\">Approval is required before recalculation.</p>";
             ReleaseSummaryHtml = "<strong>" + Enc(NORMHelper.Str(release, "StatusCode")) + " · " + Enc(NORMHelper.Str(release, "VersionCode")) + "</strong><span>Based on " + Enc(NORMHelper.Str(release, "ParentVersion")) + "</span><small>" + Enc(NORMHelper.Str(release, "ChangeReason")) + "</small>";
 

@@ -40,7 +40,7 @@ namespace CPlatform.NORM
                     {
                         int id = NORMHelper.Int(row, "CalculationRunId");
                         Link(list, "NORM_ReportingReview.aspx?run=" + id, "Run #" + id + " \u00b7 " +
-                            NORMHelper.Str(row, "VersionCode") + " \u00b7 " + NORMHelper.Str(row, "StatusCode"));
+                            NORMHelper.Str(row,"EntityCode")+" FY"+row["FinancialYear"]+" "+row["ReportingStream"]+" "+NORMHelper.Str(row, "VersionCode") + " \u00b7 " + NORMHelper.Str(row, "StatusCode"));
                     }
                     ReviewHtml = list.Append("</ul><p><a href=\"NORM_ReportingReview.aspx?history=1\">Decision archive</a></p>").ToString();
                     return;
@@ -104,10 +104,11 @@ namespace CPlatform.NORM
             try
             {
                 Notice = NORMReportingReview.Decide(run, request);
-                if (request.Action == "Approve") return;
+                if (request.Action == "Approve" || request.Action=="Rollover") return;
                 Response.Redirect(Url(check) + "&saved=1" + (finding > 0 ? "#finding-" + finding : ""), false);
                 Context.ApplicationInstance.CompleteRequest();
             }
+            catch (NORMMappingManagement.DraftAccountingException error) { Reject(error.Message); }
             catch (NORMReportingReview.InputException error) { Reject(error.Message); }
             catch (NORMNarrativeBlocks.InputException error) { Reject(error.Message); }
             catch (NORMManualEntry.InputException error) { Reject(error.Message); }
@@ -129,6 +130,9 @@ namespace CPlatform.NORM
         {
             var html = new StringBuilder("<h2>Run #").Append(run).Append(" \u00b7 configuration #").Append(view.Release)
                 .Append("</h2><ul>");
+            html.Append("<li>").Append(Enc(view.Entity+" · "+view.Stream+" · FY"+view.Year)).Append("</li>");
+            if(view.Prepare) Link(html,"NORM_Statements.aspx?reconcile=soci&run="+run,"Statements and adjustments");
+            if(view.Exception!=null) html.Append("<li>").Append(Enc("Owner baseline exception · "+view.Exception)).Append("</li>");
             foreach (var item in view.Disclosures)
                 Link(html, Url(item.Code) + "#disclosure", item.Destination + " \u00b7 " + item.Title + " \u00b7 " + item.State);
             html.Append("</ul><h2>Review findings register</h2><div class=\"norm-workflow-table\"><table><thead><tr>")
@@ -302,11 +306,24 @@ namespace CPlatform.NORM
             html.Append("</ul><details><summary>Reporting validations and unresolved issues</summary><ul>");
             foreach (string result in view.Validation) html.Append("<li>").Append(Enc(result)).Append("</li>");
             html.Append("</ul></details>");
+            if(view.Approval!=null)
+            {
+                html.Append("<p>").Append(Enc(view.Approval)).Append("</p><details><summary>Approved snapshot</summary><pre>").Append(Enc(view.Manifest)).Append("</pre></details>");
+                if(view.Administrator && view.Approve) DecisionForm(html,"PACK","Rollover","Roll forward to FY"+(view.Year+1));
+                return;
+            }
+            if(view.Annual)
+            {
+                html.Append("<details><summary>Statement lines, equity and journals</summary><p>Run · statement · code · calculated · presented · rounding (A$000). Equity by account in A$000. Journals in dollars.</p>");
+                foreach(string line in view.Figures) html.Append("<div>").Append(Enc(line)).Append("</div>");
+                html.Append("</details>");
+                if(view.Review && view.PackIndependent && view.PackState=="Prepared" && view.Blockers.Count==0) DecisionForm(html,"PACK","Accept","Accept pack review");
+            }
             if (view.Prepare && view.PackHash != null && view.PackState == "Draft")
                 DecisionForm(html, "PACK", "Submit", "Submit pack for review");
             if (view.Review && view.PackIndependent && view.PackState == "Prepared")
                 DecisionForm(html, "PACK", "ReturnReview", "Return pack for correction");
-            if (view.Approve && view.PackIndependent) DecisionForm(html, "PACK", "Approve", "Request approval");
+            if (view.Approve && view.PackIndependent && (!view.Annual || (view.PackState=="Reviewed" && view.Blockers.Count==0))) DecisionForm(html, "PACK", "Approve", "Request approval");
             RenderDecisions(html, "PACK", view.PackHash);
         }
 

@@ -19,9 +19,55 @@ namespace CPlatform.NORM
         protected string LatestActivityHtml = "";
         protected string AuditTrailHtml = "";
 
+        protected int ActiveRun, ActiveRelease;
+        protected bool Draft;
+        protected string Options = "";
+        protected string RunQuery { get { return ActiveRun > 0 ? "?run=" + ActiveRun : ""; } }
+        protected string MappingUrl { get { return "NORM_Mapping.aspx?release=" + ActiveRelease + "&amp;run=" + ActiveRun + (Draft ? "&amp;reconcile=soci" : ""); } }
+        protected string ReportingUrl { get { return Draft ? "NORM_Reporting.aspx" + RunQuery + "&amp;evidence=1" : "NORM_Reporting.aspx" + RunQuery; } }
+
+        private void SelectRun()
+        {
+            string requested = Request.QueryString["run"];
+            // Explicit run links win, including links opened in another tab.
+            string key = "NORM.ActiveRun." + NORMHelper.CurrentUserId();
+            int id = requested == null && Session[key] is int ? (int)Session[key] : 0;
+            if (requested != null && (!Int32.TryParse(requested, out id) || id <= 0))
+                throw new HttpException(403, "Select a current reporting configuration.");
+            var runs = NORMHelper.Query(
+                "SELECT r.CalculationRunId,c.ConfigurationReleaseId,c.VersionCode,c.StatusCode,i.EntityCode,i.FinancialYear," +
+                "(SELECT CASE WHEN COUNT(DISTINCT t.ReportingStream)=1 THEN MAX(t.ReportingStream) ELSE 'Combined' END " +
+                "FROM dbo.tblNORM_TrialBalanceRow t WHERE t.ImportId=i.ImportId AND t.IsDeactivated=0) AS StreamName " +
+                "FROM dbo.tblNORM_CalculationRun r JOIN dbo.tblNORM_Import i ON i.ImportId=r.ImportId " +
+                "JOIN dbo.tblNORM_ConfigurationRelease c ON c.ConfigurationReleaseId=r.ConfigurationReleaseId " +
+                "WHERE r.StatusCode='Complete' AND r.IsDeactivated=0 AND i.IsDeactivated=0 AND c.IsDeactivated=0 AND i.IsTestBreak=0 AND " +
+                NORMHelper.AccessibleStatementRunPredicate + " ORDER BY r.CalculationRunId DESC");
+            var options = new StringBuilder();
+            foreach (DataRow row in runs.Rows)
+            {
+                string entity = NORMHelper.Str(row, "EntityCode");
+                if (!NORMHelper.CanPrepareEntity(entity)) continue;
+                int run = NORMHelper.Int(row, "CalculationRunId");
+                if (run == id)
+                {
+                    ActiveRun = run;
+                    ActiveRelease = NORMHelper.Int(row, "ConfigurationReleaseId");
+                    Draft = NORMDisclosureEvidence.FindNihracsDraftStatementRun(run) == run;
+                }
+                options.Append("<option value='").Append(run).Append(run == id ? "' selected>" : "'>")
+                    .Append(Enc(entity + " FY" + row["FinancialYear"] + " · " + row["StreamName"] + " · " +
+                        row["VersionCode"] + " " + row["StatusCode"] + " · Run " + run)).Append("</option>");
+            }
+            Options = options.ToString();
+            if (ActiveRun > 0) Session[key] = ActiveRun;
+            else Session.Remove(key);
+            if (requested != null && ActiveRun == 0) throw new HttpException(403, "This run is unavailable. Select a current reporting configuration.");
+        }
+
         protected void Page_Load(object sender, EventArgs e)
         {
-            BuildSummary();
+            SelectRun();
+            if (ActiveRun > 0) BuildSummary();
             BuildRuns();
             BuildReleases();
         }
@@ -37,18 +83,13 @@ namespace CPlatform.NORM
                 "INNER JOIN dbo.tblNORM_ConfigurationRelease c ON c.ConfigurationReleaseId = r.ConfigurationReleaseId " +
                 "LEFT JOIN dbo.tblNORM_ValidationResult v ON v.CalculationRunId = r.CalculationRunId " +
                 "WHERE r.StatusCode = 'Complete' AND r.IsDeactivated = 0 AND i.IsDeactivated = 0 AND i.IsTestBreak = 0 AND " +
-                NORMHelper.StandardRunPredicate + " " +
+                NORMHelper.AccessibleStatementRunPredicate + " AND r.CalculationRunId=@active " +
                 "GROUP BY r.CalculationRunId,i.ImportId,i.[RowCount],i.NetBalance,i.IsTestBreak,c.VersionCode,r.CompletedUtc " +
-                "ORDER BY r.CalculationRunId DESC");
+                "ORDER BY r.CalculationRunId DESC", NORMHelper.P("@active", ActiveRun));
             StringBuilder html = new StringBuilder();
             if (table.Rows.Count == 0)
             {
-                ControlStatusHtml = "<div class=\"norm-control-status norm-control-status-neutral\"><span class=\"norm-status\"></span><div><span class=\"norm-kicker\">Latest run</span><h2>No trial balance loaded yet</h2><p>Load the current trial balance to create the first controlled NORM run.</p></div></div>";
-                NextStepsHtml = "<div class=\"norm-panel-head\"><div><span class=\"norm-kicker\">Start here</span><h2>Your next step</h2></div></div><div class=\"norm-next-step\"><b>1</b><div><strong>Load a trial balance</strong><p>NORM will validate the file, retain the original and calculate the statements.</p><a class=\"norm-button norm-button-small\" href=\"NORM_Import.aspx\">Load trial balance</a></div></div>";
-                html.Append(Card("Latest source run", "Not generated", "Import the FY2025 trial balance to begin."));
-                html.Append(Card("Source rows", "-", "No immutable import yet."));
-                html.Append(Card("Assurance", "-", "Checks run with the statement engine."));
-                html.Append(Card("Configuration", "-", "Install and approve FY2025 v1.0."));
+                throw new HttpException(403, "The run changed. Select a current reporting configuration.");
             }
             else
             {
@@ -56,22 +97,22 @@ namespace CPlatform.NORM
                 int runId = NORMHelper.Int(row, "CalculationRunId");
                 int failed = NORMHelper.Int(row, "Failed");
                 int warnings = NORMHelper.Int(row, "Checks") - NORMHelper.Int(row, "Passed") - failed;
-                LatestStatementsUrl = "NORM_Statements.aspx?run=" + runId.ToString(CultureInfo.InvariantCulture);
+                LatestStatementsUrl = "NORM_Statements.aspx?run=" + runId.ToString(CultureInfo.InvariantCulture) + (Draft ? "&amp;reconcile=soci" : "");
                 LatestMappingUrl = "NORM_MappingExport.ashx?run=" + runId.ToString(CultureInfo.InvariantCulture);
                 string state = failed > 0 ? "fail" : (warnings > 0 ? "warn" : "pass");
-                string heading = failed > 0 ? "Latest run needs attention" : "Latest run is ready for review";
+                string heading = failed > 0 ? "Selected run needs attention" : "Selected run is ready for review";
                 string detail = failed > 0
                     ? failed.ToString(CultureInfo.InvariantCulture) + " blocking check" + (failed == 1 ? " requires" : "s require") + " attention before accounting sign-off."
                     : (warnings > 0 ? warnings.ToString(CultureInfo.InvariantCulture) + " warning" + (warnings == 1 ? " is" : "s are") + " recorded; no blocking failures." : "All assurance checks passed; open the statements for review.");
-                ControlStatusHtml = "<div class=\"norm-control-status norm-control-status-" + state + "\"><span class=\"norm-status " + state + "\"></span><div><span class=\"norm-kicker\">Latest run · " + Enc(Convert.ToString(row["CompletedUtc"])) + "</span><h2>" + heading + "</h2><p>Run " + runId.ToString(CultureInfo.InvariantCulture) + " · " + detail + "</p></div><a class=\"norm-button norm-button-small\" href=\"" + LatestStatementsUrl + "\">Review run</a></div>";
+                ControlStatusHtml = "<div class=\"norm-control-status norm-control-status-" + state + "\"><span class=\"norm-status " + state + "\"></span><div><span class=\"norm-kicker\">Selected run · " + Enc(Convert.ToString(row["CompletedUtc"])) + "</span><h2>" + heading + "</h2><p>Run " + runId.ToString(CultureInfo.InvariantCulture) + " · " + detail + "</p></div><a class=\"norm-button norm-button-small\" href=\"" + LatestStatementsUrl + "\">Review run</a></div>";
                 NextStepsHtml = BuildNextSteps(runId, failed, warnings);
-                html.Append(Card("Latest source run", "Run " + NORMHelper.Int(row, "CalculationRunId").ToString(),
+                html.Append(Card("Selected run", "Run " + NORMHelper.Int(row, "CalculationRunId").ToString(),
                     "Import " + NORMHelper.Int(row, "ImportId").ToString() + " completed " + Enc(Convert.ToString(row["CompletedUtc"]))));
                 html.Append(Card("Source rows", NORMHelper.Int(row, "RowCount").ToString("N0"),
                     "Net balance $" + NORMHelper.Dec(row, "NetBalance").ToString("N2")));
                 html.Append(Card("Assurance", NORMHelper.Int(row, "Passed").ToString() + " of " + NORMHelper.Int(row, "Checks").ToString() + " pass",
                     NORMHelper.Int(row, "Failed") == 0 ? "No blocking failures recorded." : NORMHelper.Int(row, "Failed").ToString() + " checks require attention."));
-                html.Append(Card("Configuration", Enc(NORMHelper.Str(row, "VersionCode")), "Approved FY-versioned accounting content."));
+                html.Append(Card("Configuration", Enc(NORMHelper.Str(row, "VersionCode")), "Selected reporting configuration."));
                 BuildLatestActivity(runId, NORMHelper.Int(row, "ImportId"));
                 BuildAuditTrail(runId);
             }
@@ -179,6 +220,7 @@ namespace CPlatform.NORM
             for (int i = 0; i < table.Rows.Count; i++)
             {
                 DataRow row = table.Rows[i];
+                if(!NORMHelper.CanPrepareEntity(NORMHelper.Str(row,"EntityCode"))) continue;
                 html.Append("<article><div><span class=\"norm-chip\">").Append(Enc(NORMHelper.Str(row, "StatusCode"))).Append("</span><strong>FY")
                     .Append(NORMHelper.Int(row, "FinancialYear")).Append(" ").Append(Enc(NORMHelper.Str(row, "EntityCode"))).Append(" ")
                     .Append(Enc(NORMHelper.Str(row, "VersionCode"))).Append("</strong></div><p>").Append(Enc(NORMHelper.Str(row, "ReleaseLabel")))

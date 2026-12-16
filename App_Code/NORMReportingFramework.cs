@@ -290,7 +290,7 @@ public static class NORMReportingFramework
         Dictionary<string, decimal> priorNoteFigures = transaction == null
             ? NORMStartOfYearSetup.LoadPriorNoteFigures(entityCode, year) : NORMStartOfYearSetup.ReadPriorNoteFigures(entityCode, year);
         Dictionary<string, string[]> narratives = LoadNarratives(runId, releaseId);
-        bool hierarchyNotes = String.Equals(entityCode, "NIHRACS", StringComparison.OrdinalIgnoreCase) &&
+        bool hierarchyNotes = UsesNihracsHierarchy(entityCode, year, releaseId) &&
             HasHierarchyNoteSource(null, null);
         int comparativeRun = hierarchyNotes ? NORMStatementEngine.ComparativeRunId(runId) : 0;
         Dictionary<string, decimal> comparativeNotes = comparativeRun == 0 ? null :
@@ -381,9 +381,11 @@ public static class NORMReportingFramework
 
     public static bool UsesNihracsHierarchy(string entity, int year, int releaseId)
     {
-        return String.Equals(entity, "NIHRACS", StringComparison.OrdinalIgnoreCase) && year == 2026 &&
-            Convert.ToInt32(NORMHelper.Scalar("SELECT COUNT(*) FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@release " +
-                "AND LineType='hierarchy-detail'", NORMHelper.P("@release", releaseId))) > 0;
+        return Convert.ToInt32(NORMHelper.Scalar("SELECT COUNT(*) FROM dbo.tblNORM_StatementLine t " +
+            "JOIN dbo.tblNORM_ConfigurationRelease c ON c.ConfigurationReleaseId=t.ConfigurationReleaseId " +
+            "WHERE c.ConfigurationReleaseId=@release AND c.EntityCode=@entity AND c.FinancialYear=@year " +
+            "AND t.LineType='hierarchy-detail' AND t.IsDeactivated=0 AND c.IsDeactivated=0",
+            NORMHelper.P("@release", releaseId), NORMHelper.P("@entity", entity), NORMHelper.P("@year", year))) > 0;
     }
 
     public static Dictionary<string, decimal> LoadReportedHierarchyFace(int runId, string statementCode)

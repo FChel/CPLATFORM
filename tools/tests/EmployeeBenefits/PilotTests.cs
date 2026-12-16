@@ -159,7 +159,7 @@ internal static partial class PilotTests
     private static DataTable Query(NORMHelper.Call call)
     {
         string sql = call.Sql;
-        if (sql.StartsWith("SELECT c.StatusCode FROM dbo.tblNORM_CalculationRun r JOIN"))
+        if (sql.StartsWith("SELECT c.StatusCode,c.EntityCode FROM dbo.tblNORM_CalculationRun r JOIN"))
             return new DataTable();
         if (sql.StartsWith("SELECT i.ImportId,i.ConfigurationReleaseId"))
             return Table("ImportId ConfigurationReleaseId FinancialYear EntityCode SourceType DataFingerprint VersionCode EntityName",
@@ -169,7 +169,7 @@ internal static partial class PilotTests
         if (draft != null)
         {
             if (sql.StartsWith("SELECT * FROM dbo.tblNORM_ConfigurationRelease") ||
-                sql.StartsWith("SELECT EntityCode,FinancialYear FROM dbo.tblNORM_ConfigurationRelease") ||
+                sql.StartsWith("SELECT ConfigurationReleaseId,EntityCode,FinancialYear FROM dbo.tblNORM_ConfigurationRelease") ||
                 sql.StartsWith("SELECT ContentHash FROM dbo.tblNORM_ConfigurationRelease"))
                 return !sql.Contains("StatusCode='Draft'") || (string)draft.Rows[0]["StatusCode"] == "Draft" ? draft : draft.Clone();
             if (sql.StartsWith("SELECT MAX(GlText") || sql.StartsWith("SELECT GlAccount,MAX(GlText") ||
@@ -270,6 +270,7 @@ internal static partial class PilotTests
             Check(sql.Contains("t.LineType<>'employee-detail'"), "The face query must exclude detail-only rows.");
             return RowsWithResults(true);
         }
+        if(sql.Contains("tblNORM_EquityAccount")) return new DataTable();
         throw new Exception("Unexpected fixture query: " + sql);
     }
 
@@ -316,6 +317,8 @@ internal static partial class PilotTests
                 return NORMHelper.Committed.Where(item => item.Sql.StartsWith("INSERT dbo.tblNORM_ValidationResult") &&
                     (string)item["@code"] == "COMPARATIVE_RUN" && (int)item["@run"] == (int)call["@run"])
                     .Select(item => item["@actual"]).SingleOrDefault();
+            if(call.Sql.Contains("t.LineType='hierarchy-detail'")) return (string)call["@entity"]=="NIHRACS"?1:0;
+            if(call.Sql.Contains("tblNORM_AnnualApproval") || call.Sql.Contains("tblNORM_AnnualSet")) return 0;
             throw new Exception("Unexpected fixture scalar: " + call.Sql);
         };
         NORMHelper.NonTransactionalExec = call =>
@@ -338,6 +341,7 @@ internal static partial class PilotTests
                 return NORMHelper.Committed.Count(change => change.Sql.StartsWith("INSERT dbo.tblNORM_AuditEvent") &&
                     change.Values.ContainsKey("@code") &&
                     (string)change["@code"] == NORMMappingManagement.EmployeeHierarchyEvent);
+            if(call.Sql.Contains("t.LineType='hierarchy-detail'")) return engineScalar(call);
             if (call.Sql.StartsWith("SELECT COUNT(*)")) return 0;
             return engineScalar(call);
         };

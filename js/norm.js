@@ -19,8 +19,8 @@
   function number(value) {
     if (value === null || value === undefined || value === "") { return "–"; }
     var n = Number(value);
-    if (n === 0) { return "–"; }
-    var text = Math.abs(Math.round(n)).toLocaleString("en-AU");
+    if (n === 0) { return data.baseline ? "0" : "–"; }
+    var text = Math.round(Math.abs(n)).toLocaleString("en-AU");
     return n < 0 ? "(" + text + ")" : text;
   }
   function reportedNumber(item, exact) { return number(item.reported == null ? exact : item.reported); }
@@ -73,6 +73,7 @@
     byId("metaRun").textContent = "#" + data.meta.runId;
     byId("metaFingerprint").textContent = "Fingerprint " + String(data.meta.fingerprint || "").slice(0, 12);
     byId("testBanner").hidden = !data.meta.isTestBreak;
+    if (data.baseline) prepareComparisons();
     configureRunActions();
     applyRoute();
     byId("printStatements").addEventListener("click", requestPrint);
@@ -117,7 +118,15 @@
   }
 
   function applyRoute() {
-    if (reconciliation) { activeCode = "SOCI"; return; }
+    if (reconciliation) {
+      var target = window.location.hash.slice(1).toUpperCase();
+      var detail = activeReconciliationNote();
+      if (detail && detail.balanceSheet) target = "SOFP";
+      var editor = byId("referenceEditor");
+      if (editor) editor.hidden = true;
+      activeCode = /^(SOFP|SOCE|SCF)$/.test(target) ? target : "SOCI";
+      return;
+    }
     var hash = String(window.location.hash || "").replace(/^#/, "");
     if (hash.indexOf("note-") === 0) { activeCode = "NOTES"; return; }
     if (hash === "asset-movement") { activeCode = "NOTES"; window.location.hash = noteId("3.2A"); return; }
@@ -162,11 +171,11 @@
   function renderSourceEvidence() {
     var files = data.sourceFiles || [];
     if (!files.length) { return ""; }
-    return '<section class="norm-source-evidence" aria-label="Retained source evidence"><div><span>Retained source evidence</span><small>Original files · SHA-256 verified</small></div><div>' +
+    return '<section class="norm-source-evidence" aria-label="Retained source evidence"><div><span>Retained source evidence</span><small>Retained import records</small></div><div>' +
       files.map(function (file) {
         var periods = file.periodStart === null || file.periodStart === undefined ? "" :
           " · P" + pad2(file.periodStart) + "–" + pad2(file.periodEnd);
-        var label = esc(file.type) + periods;
+        var label = esc(data.baseline ? "Annual trial balance · " + file.file : file.type) + periods;
         if (file.downloadUrl) {
           return '<a class="norm-evidence-chip" href="' + esc(file.downloadUrl) + '" title="' + esc(file.file) + ' · ' + esc(file.hash) + '">' +
             '<strong>' + label + '</strong><small>Download original ↗</small></a>';
@@ -180,7 +189,97 @@
     return amount == null ? null : Math.sign(Number(amount)) * Math.round(Math.abs(Number(amount)));
   }
 
-  function reconciliationCells(shown, reference) {
+  function indicator(value, expected, incomplete) {
+    if (viewMode !== "preparation") return "";
+    var unknown = value == null || expected == null || (incomplete && value === expected);
+    var state = unknown ? "unknown" : value === expected ? "tied" : "variance";
+    var title = incomplete && unknown ? "Incomplete calculation" : unknown ? "No comparison" :
+      state === "tied" ? "Tied to published baseline" : "Difference " + number(value - expected);
+    return '<span role="img" class="norm-status ' + state + '" title="' + title + '" aria-label="' + title + '"></span>';
+  }
+
+  function prepareComparisons() {
+    var issues = [];
+    (data.validations || []).forEach(function (item) {
+      item.detail = String(item.detail || "").replace(/AUD: (-?\d+\.\d{2,})/g, function (_, amount) {
+        var digits = amount.split(".")[1].replace(/0+$/, "").length;
+        return "AUD $" + decimal(amount, Math.max(2, digits));
+      });
+    });
+    cashFlowIssues().forEach(function (item) {
+      issues.push('<li><a href="#scf">' + esc(item.label) + '</a> · ' + esc(item.detail) + '</li>');
+    });
+    function check(target, label, pair, current, prior, partial) {
+      var differences = [current, prior].map(function (value, i) {
+        var year = i ? data.meta.yearPrior : data.meta.yearCurrent;
+        if (partial && partial[i] && value === 0) return "FY" + year + " incomplete";
+        if (value == null) return "FY" + year + " unavailable";
+        var delta = pair && pair[i] != null ? value - pair[i] : null;
+        return delta || (partial && partial[i]) ? "FY" + year + (delta ? " " + number(delta) : "") +
+          (partial && partial[i] ? " incomplete" : "") : "";
+      }).filter(Boolean);
+      if (differences.length) issues.push('<li><a href="#' + target + '">' + esc(label) + '</a> · ' + differences.join(", ") + '</li>');
+    }
+    statements.forEach(function (statement) {
+      if (!/^(SOCI|SOFP|SCF|SOCE)$/.test(statement.code)) return;
+      statement.rows.forEach(function (row) {
+        if (!row.code) return;
+        row.reference = data.baseline[row.code] || [];
+        row.partial = [data.meta.yearCurrent, data.meta.yearPrior].map(function (year) {
+          return statement.code === "SCF" && cashFlowIssues().some(function (issue) {
+            return issue.year === year && /_(CLASSIFICATION|CONFIGURATION|SOURCE)$/.test(issue.code);
+          });
+        });
+        // An empty template row can carry a default zero without any GL evidence.
+        if (row.type === "line" || row.type === "total") {
+          if ((!row.sources || !row.sources.length) && row.reported === 0) row.partial[0] = true;
+          if ((!row.priorSources || !row.priorSources.length) && row.prior === 0) row.partial[1] = true;
+        }
+        if (statement.code === "SCF" && /_USE(_|$)/.test(row.code)) {
+          // The engine stores signed outflows. The published face shows payment magnitudes.
+          ["reported","prior","computed","priorComputed"].forEach(function (key) {
+            if (row[key] != null) row[key] = -row[key];
+          });
+          ["sources","priorSources"].forEach(function (key) {
+            row[key] = (row[key] || []).map(function (source) { return Object.assign({},source,{amount:-source.amount}); });
+          });
+        }
+        row.presented = row.computed == null ? null : reconciliationAmount(row.reported);
+        if (row.priorComputed == null) row.prior = null;
+        if (row.reference.length) check(statement.code.toLowerCase(), statement.code + " · " + row.label, row.reference, row.presented, row.prior, row.partial);
+      });
+    });
+    var position = statements.find(function (s) { return s.code === "SOFP"; });
+    var equity = statements.find(function (s) { return s.code === "SOCE"; });
+    if (position && equity) {
+      var assets = position.rows.find(function (r) { return r.code === "Net assets"; });
+      var closing = equity.rows.find(function (r) { return r.code === "EQU_TOT"; });
+      if (assets && closing) check("soce", "Net assets less closing equity", [closing.presented, closing.prior], assets.presented, assets.prior);
+    }
+    reconciliationNotes.forEach(function (note) {
+      note.rows.forEach(function (line) {
+        line.partial = [line.current, line.prior].map(function (period) {
+          return !!period && period.reported === 0 && !period.manual && !(period.sources || []).length;
+        });
+        if (line.reference && line.type !== "total") check(noteId(note.note), note.note + " · " + line.label, line.reference,
+          line.current && line.current.reported, line.prior && line.prior.reported, line.partial);
+      });
+    });
+    if (!byId("reviewLinks")) return;
+    byId("reviewLinks").innerHTML = (data.meta.approvedPrior ? '<p>Comparative from approved run #'+esc(data.meta.approvedPrior)+'.</p>' : '') + '<details><summary>Differences and unavailable lines (' + issues.length +
+      ')</summary><ol>' + issues.join("") + '</ol></details>' +
+      '<details><summary>External references and history</summary><p>Optional. Each version replaces only the listed lines. Payments are positive. A$000.</p>' +
+      (data.canReference ? '<label>Year <select id="refYear"><option>'+data.meta.yearCurrent+'</option><option>'+data.meta.yearPrior+'</option></select></label> '+
+        '<label>New version <input id="refVersion" required maxlength="100"></label> <label>Source and page <input id="refSource" required minlength="5" maxlength="500"></label>'+
+        '<p>Paste two columns from Excel, line code and signed whole thousands. Use the same code to correct a figure.</p><textarea rows="6" cols="55" id="refLines"></textarea> <button type="button" id="saveReference">Save version</button>'+
+        '<details><summary>Line codes</summary>'+statements.concat(reconciliationNotes).map(function(s){return (s.rows||[]).filter(function(r){return !!r.code;}).map(function(r){return esc(r.code)+" · "+esc(r.label);}).join("<br>");}).join("<br>")+'</details>' : '')+
+      '<ol>'+(data.referenceHistory||[]).map(function(h){return '<li>'+esc([h.year,h.version,h.source,h.code,number(h.value),h.actor,h.recorded].join(" · "))+'</li>';}).join("")+'</ol></details>';
+    if(byId("saveReference")) byId("saveReference").onclick=function(){
+      postAccounting("reference",{referenceYear:byId("refYear").value,version:byId("refVersion").value,reason:byId("refSource").value,figures:byId("refLines").value});
+    };
+  }
+
+  function reconciliationCells(shown, reference, code, column) {
     var difference = shown == null || reference == null ? null : shown - reference;
     return '<td class="norm-amount">' + (reference == null ? 'N/A' : number(reference)) + '</td>' +
       '<td class="norm-amount' + (difference ? ' norm-difference' : '') + '">' +
@@ -206,6 +305,7 @@
     var form = document.createElement("form");
     form.method = "post";
     form.action = "NORM_Statements.aspx?reconcile=soci&run=" + encodeURIComponent(data.meta.runId);
+    if (action === "reference") form.action += window.location.hash;
     values.accountingAction = action;
     values.accountingToken = accounting.token;
     values.accountingReturn = window.location.hash.slice(1);
@@ -230,7 +330,7 @@
   function journalPanel() {
     if (!accounting || !accounting.installed) return '';
     return '<details class="norm-accounting-controls" id="draftJournals"><summary>Draft accounting journals</summary>' +
-      '<p>NIHRACS · Departmental. Enter non-cash journal lines in dollars and cents. Debit and credit totals must match.</p>' +
+      '<p>Enter non-cash journal lines in dollars and cents. Debit and credit totals must match.</p>' +
       '<label>Financial year<select id="journalYear"><option value="0">FY' + esc(data.meta.yearCurrent) + '</option>' +
       (accounting.hasPrior ? '<option value="1">FY' + esc(data.meta.yearPrior) + '</option>' : '') + '</select></label>' +
       '<label>Journal<select id="journalSelect"></select></label><div id="journalFields"></div></details>';
@@ -257,8 +357,8 @@
         return account.prior === (year.value === "1") && account.line && account.line !== "CSH_COH" &&
           accounting.options.some(function (option) { return option.code === account.line; });
       });
-      fields.innerHTML = '<label>Description<input id="journalDescription" maxlength="240" value="' +
-        esc(chosen && chosen.description) + '"></label><div id="journalLines"></div>' +
+      fields.innerHTML = '<label class="journal-description">Description<textarea id="journalDescription" rows="3" maxlength="240">' +
+        esc(chosen && chosen.description) + '</textarea></label><div id="journalLines"></div>' +
         '<button type="button" id="addJournalLine">Add line</button><button type="button" id="saveJournal">Save journal and recalculate</button>' +
         (chosen ? '<button type="button" id="removeJournal">Remove journal</button>' : '') + '<p id="journalError" role="alert"></p>';
       fields.oninput = function () { byId("journalError").textContent = ""; };
@@ -318,8 +418,9 @@
         return '<td class="norm-amount">' + (value ?
           '<button type="button" class="norm-figure" data-note-row="' + index + '" data-period="' + period +
           '" aria-label="' + esc(line.label + ', FY' + year + ', trace NORM amount ' + number(value.reported)) + '">' +
-          number(value.reported) + '</button>' : 'Unavailable') + '</td>' +
-          reconciliationCells(value ? value.reported : null, line.reference && line.reference[column]);
+          (line.partial[column] ? "Incomplete" : number(value.reported)) + '</button>' +
+          indicator(line.partial[column] ? null : value.reported, line.reference && line.reference[column], line.partial[column]) : 'Unavailable') + '</td>' +
+          reconciliationCells(value && !line.partial[column] ? value.reported : null, line.reference && line.reference[column], line.code, column);
       }).join('');
       return section + '<tr class="norm-financial-row ' + esc(line.type) + '" data-line-code="' +
         esc(line.code) + '"><th scope="row">' + esc(line.label) + '</th>' + cells + '</tr>';
@@ -327,23 +428,24 @@
     var documentBody = byId("statementDocument");
     documentBody.innerHTML = '<header class="norm-document-head"><span class="norm-kicker">' +
       esc(data.meta.entity) + ' · Departmental · Draft</span>' +
-      '<h1 id="' + noteId(note.note) + '">Note ' + esc(note.note) + ' · ' + esc(note.title) + '</h1>' +
+      '<h1 id="' + noteId(note.note) + '">Note ' + esc(note.note.replace("-assets","")) + ' · ' + esc(note.title) + '</h1>' +
       '<p>For the year ended 30 June ' + esc(data.meta.yearCurrent) + '</p>' +
       '<div class="norm-document-meta"><span>Configuration: ' + esc(data.meta.release) +
       '</span><span>Run #' + esc(data.meta.runId) + '</span>' +
       (note.comparativeRun ? '<span>Comparative run #' + esc(note.comparativeRun) + '</span>' : '') + '</div>' +
-      '<p><a href="' + (note.balanceSheet ? '#note-1-2c">Back to Revenue from Government' :
+      '<p><a href="' + (note.balanceSheet ? '#sofp">Back to Financial Position' :
         '#soci">Back to Statement of Comprehensive Income') + '</a>' +
+      (note.note === "2.3B" ? ' · <a href="#note-1-2c">Revenue from Government</a>' : '') +
       (note.note === "1.2C" && reconciliationNotes.some(function (item) { return item.balanceSheet; }) ?
         ' · <a href="#note-2-3b">Contract liabilities and financial position</a>' : '') + '</p>' +
-      '<p>Amounts in A$ thousands. Difference is NORM less the presented NIHRACS reference. ' +
+      '<p>Amounts in A$ thousands. Difference is NORM less the external reference. ' +
       'Select a NORM amount to see its underlying value, presentation rounding and accounts.</p></header>' +
       (note.note === "1.2C" ? journalPanel() : '') +
       '<div class="norm-table-scroll"><table class="norm-financial-table norm-reconcile-table norm-note-reconcile">' +
       '<thead>' + reconciliationColumns("Note line", false) + '</thead><tbody>' + rows + '</tbody></table></div>' +
-      '<footer class="norm-document-foot">' + (note.balanceSheet ?
-        'Presentation adjustments carry into displayed liabilities and net assets. Any difference from the movement in the operating result remains visible.' :
-        'The note total uses the displayed detail lines and is also shown on the face statement.') +
+      '<footer class="norm-document-foot">' + (note.note === "2.3B" ?
+        'Presentation adjustments carry into displayed liabilities and net assets.' :
+        'Review individual lines even where the total agrees.') +
       (note.currentGap || note.priorGap ? '<p>Manual presentation effect on operating result less effect on net assets (A$000). FY' +
         esc(data.meta.yearCurrent) + ' ' + number(note.currentGap) + ' · FY' + esc(data.meta.yearPrior) + ' ' + number(note.priorGap) + '.</p>' : '') + '</footer>';
     bindJournals();
@@ -363,6 +465,10 @@
 
   function renderStatement() {
     var statement = currentStatement();
+    if (reconciliation) document.querySelectorAll(".ar-nav a").forEach(function (link) {
+      if (link.hash === "#" + activeCode.toLowerCase()) link.setAttribute("aria-current","page");
+      else link.removeAttribute("aria-current");
+    });
     byId("statementDocument").classList.toggle("norm-administered-document", !!statement.administered);
     byId("statementDocument").classList.toggle("norm-notes-document", statement.layout === "notes");
     var reconciliationNote = activeReconciliationNote();
@@ -380,17 +486,23 @@
         return '<tr class="norm-section-row ' + esc(row.type) + (statement.administered ? ' administered' : '') +
           '"><th colspan="' + (reconciliation ? 8 : 5) + '">' + esc(row.label) + '</th></tr>';
       }
-      var status = statusClass(row.status);
+      if (data.baseline && /^CF_/.test(row.code) && row.code !== "CF_CSH_CHANGE") row.clickable = true;
       var clickable = viewMode === "preparation" && row.clickable && row.resultId;
       var current = row.resultId ? reconciliationAmount(row.reported == null ? row.computed : row.reported) : null;
       var comparative = reconciliationAmount(row.prior);
-      var currentText = reconciliation ? number(current) : reportedNumber(row, row.computed);
+      if (data.baseline && row.reference) current = row.presented;
+      var currentText = data.baseline && row.reference ? (current == null ? "Unavailable" : number(current)) : reportedNumber(row, row.computed);
       var priorText = number(reconciliation ? comparative : row.prior);
-      var marker = reconciliation ? '' : '<span class="norm-status ' + status + '"></span>';
+      if (row.reference && comparative == null) priorText = "Unavailable";
+      if (row.partial && row.partial[0] && current === 0) currentText = "Incomplete";
+      if (row.partial && row.partial[1] && comparative === 0) priorText = "Incomplete";
+      var expected = row.reference || [row.published == null ? null : reconciliationAmount(row.published)];
+      var marker = indicator(row.partial && row.partial[0] && current === 0 ? null : current, expected[0], row.partial && row.partial[0]);
+      var priorMarker = row.reference ? indicator(row.partial[1] && comparative === 0 ? null : comparative, expected[1], row.partial[1]) : "";
       var amount = clickable
-        ? '<button type="button" class="norm-figure" data-row="' + index + '">' + marker + '<span>' + currentText + '</span></button>'
+        ? '<button type="button" class="norm-figure" data-row="' + index + '"><span>' + currentText + '</span></button>'
         : '<span class="norm-figure-static">' + currentText + '</span>';
-      var priorAmount = row.priorSources && viewMode === "preparation"
+      var priorAmount = (row.priorSources || (reconciliation && /^CF_/.test(row.code) && row.code !== "CF_CSH_CHANGE")) && viewMode === "preparation"
         ? '<button type="button" class="norm-figure" data-prior-row="' + index + '">' + priorText + '</button>'
         : priorText;
       var note = row.note ? '<button type="button" class="norm-note-jump" data-note="' + esc(row.note) + '" aria-label="Open note ' + esc(row.note) + '">' + esc(row.note) + '</button>' : '';
@@ -400,20 +512,20 @@
         var reference = Object.prototype.hasOwnProperty.call(reconciliation, row.code) ? reconciliation[row.code] : [];
         var noteTarget = reconciliationNotes.some(function (note) { return note.note === row.note; }) ? "#" + noteId(row.note) : null;
         var noteLink = noteTarget ? '<a class="norm-note-jump" href="' + noteTarget +
-          '" aria-label="Open note ' + esc(row.note) + '">' + esc(row.note) + '</a>' : esc(row.note || '');
+          '" aria-label="Open note ' + esc(row.note) + '">' + esc(row.note.replace("-assets","")) + '</a>' : esc(row.note || '');
         if (noteTarget) {
           amount = '<a class="norm-figure" href="' + noteTarget + '">' + currentText + '</a>';
           priorAmount = '<a class="norm-figure" href="' + noteTarget + '">' + priorText + '</a>';
         }
         return '<tr class="norm-financial-row ' + esc(row.type) + '"><th scope="row">' + esc(row.label) +
           '</th><td class="norm-note">' + noteLink + '</td><td class="norm-amount">' +
-          (current == null ? 'Unavailable' : amount) + '</td>' + reconciliationCells(current, reference[0]) +
-          '<td class="norm-amount norm-prior">' + (row.prior == null ? 'Unavailable' : priorAmount) + '</td>' +
-          reconciliationCells(comparative, reference[1]) + '</tr>';
+          (current == null ? 'Unavailable' : amount + marker) + '</td>' + reconciliationCells(row.partial[0] && current === 0 ? null : current, reference[0], row.code, 0) +
+          '<td class="norm-amount norm-prior">' + (row.prior == null ? 'Unavailable' : priorAmount + priorMarker) + '</td>' +
+          reconciliationCells(row.partial[1] && comparative === 0 ? null : comparative, reference[1], row.code, 1) + '</tr>';
       }
       return '<tr class="norm-financial-row ' + esc(row.type) + (statement.administered ? ' administered' : '') + '"><th scope="row">' + esc(row.label) + cashWorking +
-        '</th><td class="norm-note">' + note + '</td><td class="norm-amount">' + amount +
-        '</td><td class="norm-amount norm-prior">' + priorAmount + '</td><td class="norm-amount norm-budget">' + number(row.budget) + '</td></tr>';
+        '</th><td class="norm-note">' + note + '</td><td class="norm-amount">' + amount + marker +
+        '</td><td class="norm-amount norm-prior">' + priorAmount + priorMarker + '</td><td class="norm-amount norm-budget">' + number(row.budget) + '</td></tr>';
     }).join("");
 
     var tableHead = viewMode === "publication"
@@ -426,14 +538,17 @@
     byId("statementDocument").innerHTML = '<header class="norm-document-head"><span class="norm-kicker">' +
       esc(data.meta.entity) + (reconciliation ? ' · Departmental · Draft' : '') + '</span>' +
       '<h1>' + esc(statement.title) + '</h1><p>' + (statement.atDate || statement.code === "SOFP" ? 'As at' : 'For the year ended') + ' 30 June ' + currentYear + '</p>' +
-      '<div class="norm-document-meta"><span>Source set: ' + esc(data.meta.file) + '</span>' +
-      (data.meta.priorImportId ? '<span>FY' + esc(priorYear) + ' source: Import #' + esc(data.meta.priorImportId) + ' · ' + esc(data.meta.priorFile) + '</span>' : '') +
+      '<div class="norm-document-meta">' + (reconciliation ? '' : '<span>Source set: ' + esc(data.meta.file) + '</span>' +
+      (data.meta.priorImportId ? '<span>FY' + esc(priorYear) + ' source: Import #' + esc(data.meta.priorImportId) + ' · ' + esc(data.meta.priorFile) + '</span>' : '')) +
       '<span>Configuration: ' + esc(data.meta.release) + '</span><span>Run #' + esc(data.meta.runId) + '</span></div>' +
       (statement.administered && data.meta.administeredCurrentFallback && viewMode === "preparation" ? '<div class="norm-admin-source-warning"><strong>Current-year source control</strong><span>Published administered figures are shown until administered trial-balance mappings are activated.</span></div>' : '') +
+      (statement.code === "SOCE" && data.baseline ? '<p>Draft from retained balances and the operating result. Workbook balancing adjustments are excluded.</p>' : '') +
       (statement.code === "SCF" ? cashFlowIssues().map(function (issue) {
-        return '<div class="norm-admin-source-warning">' + esc(issue.detail) + '</div>';
+        return '<div class="norm-admin-source-warning">' + esc(issue.detail) +
+          (reconciliation && issue.code === "CASH_FLOW_RECONCILIATION" ? ' <button type="button" data-cash-year="' + issue.year + '">Trace difference</button>' : '') + '</div>';
       }).join("") : '') +
-      (reconciliation ? '<p>Amounts in A$ thousands. Difference is NORM less the NIHRACS annual statements. Select a NORM amount to trace its sources.</p>' +
+      (reconciliation ? '<p>A$ thousands · Difference = NORM less reference. Select an amount for detail.</p>' +
+        '<p>Green agrees · red differs · grey has no complete comparison.</p>' +
         '<details><summary>Source and calculation evidence</summary>' + renderSourceEvidence() + '</details>' : renderSourceEvidence()) + '</header>' +
       narrativeBlocks("Statement", statement.code === "SCF" ? "CASH" : statement.code, "Before") +
       (reconciliation ? journalPanel() : '') +
@@ -446,18 +561,63 @@
     Array.prototype.forEach.call(byId("statementDocument").querySelectorAll("button[data-row]"), function (button) {
       button.addEventListener("click", function () {
         var rowIndex = Number(button.getAttribute("data-row"));
-        openTrace(statement.rows[rowIndex], button);
+        inspectFace(statement.rows[rowIndex], false, button);
       });
     });
     Array.prototype.forEach.call(byId("statementDocument").querySelectorAll("button[data-prior-row]"), function (button) {
       button.addEventListener("click", function () {
         var row = statement.rows[Number(button.getAttribute("data-prior-row"))];
-        openTrace({ label: row.label, note: row.note, reported: row.prior, computed: row.priorComputed,
-          sources: row.priorSources, comparative: true }, button);
+        inspectFace(row, true, button);
       });
+    });
+    byId("statementDocument").querySelectorAll("[data-cash-year]").forEach(function (button) {
+      button.onclick = function () {
+        var row = statement.rows.find(function (r) { return r.code === "CF_CSH_RECON"; });
+        if (row) inspectFace(row, Number(button.dataset.cashYear) === data.meta.yearPrior, button);
+      };
     });
     bindNoteJumps();
     bindJournals();
+  }
+
+  function inspectFace(row, prior, button) {
+    var sources = (prior ? row.priorSources : row.sources) || [];
+    var reported = prior ? row.prior : row.reported;
+    var computed = prior ? row.priorComputed : row.computed;
+    if (!reconciliation) {
+      openTrace(prior ? { label: row.label, note: row.note, reported: reported, computed: computed,
+        sources: sources, comparative: true } : row, button);
+      return;
+    }
+    var bridge = "";
+    if (/^EQU_/.test(row.code)) {
+      bridge = '<p>Equity uses the configured equity classifications and the retained operating result. ' +
+        'Check opening balances and capital against the source and review the deficit in Income.</p>';
+    }
+    if (row.code === "CF_CSH_RECON") {
+      var detail = cashFlowIssues().find(function (v) {
+        return v.code === "CASH_FLOW_RECONCILIATION" && v.year === (prior ? data.meta.yearPrior : data.meta.yearCurrent);
+      });
+      var exact = detail && detail.detail.match(/AUD \$(-?[\d,]+\.\d{2})/);
+      if (exact) computed = Number(exact[1].replace(/,/g, "")) / 1000;
+      var cash = statements.find(function (s) { return s.code === "SCF"; });
+      sources = [];
+      ["CF_CSH_NET","CF_CSH_OPEN","CF_CSH_CLOSE"].forEach(function (code) {
+        var entry = cash.rows.find(function (r) { return r.code === code; });
+        if (!entry) return;
+        var factor = code === "CF_CSH_CLOSE" ? -1 : 1;
+        var value = prior ? entry.priorComputed : entry.computed;
+        bridge += '<p>' + esc(entry.label) + ' ' + (value == null ? "Unavailable" : decimal(factor * value * 1000, 2)) + '</p>';
+        ((prior ? entry.priorSources : entry.sources) || []).forEach(function (source) {
+          sources.push(Object.assign({},source,{amount:factor * source.amount, text:entry.label + " · " + source.text}));
+        });
+      });
+      bridge = '<h3>Classified activity + opening − closing ($)</h3>' + bridge +
+        '<p>Check excluded accounts and cash-flow mappings. Select a cash-flow line to review its contributing accounts.</p>';
+    }
+    openTrace({code:row.code, label:row.label, note:row.note, comparative:prior, sources:sources,
+      reported:reported, computed:computed, bridge:bridge, runId:prior ? data.meta.comparativeRun : data.meta.runId,
+      noteRounding:{reference:row.reference[prior ? 1 : 0], effect:null}}, button);
   }
 
   function renderAdministeredNotes(statement) {
@@ -787,7 +947,8 @@
       var state = String(item.result || "Warning").toLowerCase();
       var icon = item.result === "Pass" ? "✓" : (item.result === "Fail" ? "!" : "·");
       return '<article class="norm-validation ' + state + '"><span class="norm-validation-icon">' + icon + '</span><div><strong>' +
-        esc(item.label) + '</strong><p>' + esc(item.detail) + '</p><small>' + esc(item.severity) + '</small></div></article>';
+        esc(item.label) + '</strong>' + (data.baseline && item.code.indexOf("CASH_FLOW_") === 0 && state === "fail" ?
+          '<p><a href="NORM_Statements.aspx?run=' + data.meta.runId + '&amp;reconcile=soci#scf">Investigate cash flows</a></p>' : '') + '<p>' + esc(item.detail) + '</p><small>' + esc(item.severity) + '</small></div></article>';
     }).join("");
 
     var coverage = 0;
@@ -800,7 +961,7 @@
       (statement.rows || []).forEach(function (row) {
         if (row.published === null || row.published === undefined) { return; }
         comparison.total++;
-        var state = statusClass(row.status);
+        var state = reconciliationAmount(row.reported == null ? row.computed : row.reported) === reconciliationAmount(row.published) ? "tied" : "variance";
         if (state === "tied") { comparison.tied++; }
         else if (state === "close") { comparison.close++; }
         else if (state === "variance") { comparison.variance++; }
@@ -929,7 +1090,7 @@
     function accountRow(source) {
       var gl = '<strong>' + esc(source.gl) + '</strong>';
       return '<tr><td>' + (source.sapUrl ? '<a class="norm-sap-link" href="' + esc(source.sapUrl) +
-        '" target="_blank" rel="noopener" title="Open G/L line items in SAP Fiori">' + gl + '</a>' : gl) + '</td><td>' + esc(source.text || '') +
+        '" target="_blank" rel="noopener" title="Open G/L line items in SAP Fiori">' + gl + '</a>' : gl) + '</td><td>' + esc(source.text || '') + (source.year && !row.note ? '<small>FY' + esc(source.year) + '</small>' : '') +
         (source.journal ? '<small>Journal #' + esc(source.journal) + ' · ' + esc(source.journalDescription) + '</small>' :
           (source.synthetic ? '<small>Synthetic source row</small>' : '')) +
         '</td><td>' + esc(source.statementLine || '–') + '</td><td>' + esc(source.cash || '–') +
@@ -948,11 +1109,11 @@
     var unmapped = (row.comparative ? data.priorUnmapped : data.unmapped) || {};
     var gls = Object.create(null);
     sources.concat(zero, unmapped.sources || []).forEach(function (source) { gls[source.gl] = source; });
-    var editable = working.filter(function (account) { return account.gl in gls; });
+    var editable = working.filter(function (account) { return /^CF_/.test(row.code) || account.gl in gls; });
     var editors = accounting && editable.length ?
       '<details class="norm-accounting-controls"><summary>Map or remap an account</summary>' +
       '<label>Account<select id="directMapGl">' + accountOptions(editable) + '</select></label><p id="directMappingState"></p>' +
-      '<label>Financial classification<select id="directMapTarget"><option value="">Choose classification</option>' +
+      '<label>Financial classification<select id="directMapTarget"><option value="">Choose classification</option><option value="~">Keep financial mapping</option>' +
       accounting.options.map(function (option) {
         return '<option value="' + esc(option.code) + '">' + esc(option.label + ' · ' + option.code) + '</option>';
       }).join('') + '</select></label><label>Cash-flow classification<select id="directMapCash">' +
@@ -968,12 +1129,12 @@
       '<button type="button" id="saveRounding">Save adjustment and recalculate</button>' +
       '<button type="button" id="removeRounding">Remove adjustment</button><p role="alert" id="roundingError"></p></details>' : '';
     byId("traceDrawer").innerHTML = '<header class="norm-trace-head"><button type="button" id="closeTrace" aria-label="Close derivation">×</button>' +
-      '<span class="norm-kicker">FY' + esc(row.comparative ? data.meta.yearPrior : data.meta.yearCurrent) + ' · Note ' + esc(row.note) +
+      '<span class="norm-kicker">FY' + esc(row.comparative ? data.meta.yearPrior : data.meta.yearCurrent) + (row.note ? ' · Note ' + esc(row.note) : '') +
       '</span><h2>' + esc(row.label) + '</h2><div class="norm-trace-comparison">' +
       tile("Reported (A$000)", displayed(row.reported)) + tile("Reference (A$000)", displayed(rounded.reference)) +
-      tile("Underlying amount ($)", aud(row.computed)) + tile("Natural rounding ($)", aud(rounded.effect)) +
+      tile("Underlying amount ($)", aud(row.computed)) + (rounded.effect == null ? "" : tile("Natural rounding ($)", aud(rounded.effect))) +
       (rounded.manual ? tile("Manual rounding ($)", aud(rounded.manual)) : '') + '</div></header>' +
-      '<div class="norm-trace-body"><section class="norm-trace-section"><h3>Contributing accounts</h3>' +
+      '<div class="norm-trace-body">' + (row.bridge || '') + '<section class="norm-trace-section"><h3>Contributing accounts</h3>' +
       table(sources.filter(function (source) { return net[source.gl] !== 0; })) + '</section>' +
       '<details class="norm-accounting-controls"><summary>Zero contributions</summary>' + table(zero) + '</details>' +
       '<details class="norm-accounting-controls"><summary>Unmapped accounts for this Departmental year</summary>' +
@@ -1002,12 +1163,12 @@
           "Frozen calculation: " + ((frozen && frozen.statementLine) || "Unmapped") +
           " / " + ((frozen && frozen.cash) || "No cash-flow mapping") +
           ". Working mapping: " + (current.line || "Unmapped") + " / " + (current.cash || "No cash-flow mapping") + "." : "";
-        byId("directMapTarget").value = current ? (current.line || "") : "";
+        byId("directMapTarget").value = /^CF_/.test(row.code) ? "~" : current ? (current.line || "") : "";
         byId("directMapCash").value = "~";
       };
       byId("directMapSave").onclick = function () {
         var gl = byId("directMapGl").value, target = byId("directMapTarget").value, reason = byId("directMapReason").value.trim();
-        if (!gl || !target || reason.length < 5) {
+        if (!gl || !target || (target === "~" && byId("directMapCash").value === "~") || reason.length < 5) {
           byId("directMapError").textContent = "Choose an account and classification and enter a change reason."; return;
         }
         postAccounting("map", { accountingPrior: row.comparative ? 1 : 0, accountingGl: gl,

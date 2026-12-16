@@ -23,6 +23,7 @@ public class NORMTrialBalanceRow
 
 public class NORMParsedImport
 {
+    public string AnnualEntity;
     public NORMImportFileContext SourceFile = new NORMImportFileContext();
     public string ProfileVersion;
     public List<NORMTrialBalanceRow> Rows = new List<NORMTrialBalanceRow>();

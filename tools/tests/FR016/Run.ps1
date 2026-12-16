@@ -31,7 +31,13 @@ foreach ($suite in @('Service', 'Engine')) {
 # Compile the unmodified production files against the real helper and OleDb APIs.
 $production = @('/nologo', '/warnaserror+', '/target:library', ('/out:' + (Join-Path $output 'Production.dll')),
     '/r:System.Data.dll', '/r:System.Web.dll', '/r:System.Configuration.dll', "/r:$epplus")
-foreach ($name in @('NORMErrorHandling', 'NORMHelper', 'NORMCrypto', 'NORMImportModels', 'ErpTrialBalanceImporter', 'RomanTrialBalanceImporter','NORMTextTrialBalanceImporter','NihracsTrialBalanceImporter', 'NORMImportService', 'NORMAnnualSourceConfiguration', 'StatementEngine')) {
+$production += @('/r:System.Data.DataSetExtensions.dll','/r:System.Web.Extensions.dll','/r:System.Xml.Linq.dll')
+$production += @(Get-ChildItem (Join-Path $root 'bin') -Filter '*.dll' -File | Where-Object Name -ne 'EPPlus-LGPL.dll' | ForEach-Object { "/r:$($_.FullName)" })
+foreach ($name in @('NORMReconciliationReference','NORMHelper','NORMCrypto','StatementEngine','NORMDisclosureEvidence','NORMDisclosureCompleteness',
+        'NORMNihracsDisclosureCatalogue','NORMReportingFramework','NORMManualEntry','NORMNarrativeBlocks','NORMReportingReview',
+        'NORMMappingManagement','NORMStartOfYearSetup','NORMImportService','NORMImportModels','NORMAnnualSourceConfiguration','NORMErrorHandling',
+        'NORMAdministeredStatements','NORMStatementEnhancements',
+        'ErpTrialBalanceImporter','RomanTrialBalanceImporter','NORMTextTrialBalanceImporter','NihracsTrialBalanceImporter')) {
     $production += Join-Path $root "App_Code/$name.cs"
 }
 & $compiler @production

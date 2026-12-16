@@ -14,7 +14,7 @@
     </header>
     <main class="norm-reporting-shell">
         <section class="norm-reporting-panel">
-            <header><div><h1>Reporting review</h1><p>NIHRACS &middot; FY2026 &middot; Departmental</p></div></header>
+            <header><div><h1>Reporting review</h1><p>Annual reporting set</p></div></header>
             <% if (!String.IsNullOrEmpty(Notice)) { %><p role="status"><%= Server.HtmlEncode(Notice) %></p><% } %>
             <%= ReviewHtml %>
         </section>

@@ -290,6 +290,7 @@ public static class NORMNarrativeBlocks
             NORMHelper.P("@release", releaseId));
         if (releases.Rows.Count != 1 || (draftOnly && NORMHelper.Str(releases.Rows[0], "StatusCode") != "Draft"))
             throw new InvalidOperationException("Select an eligible configuration draft before changing narrative content.");
+        if(draftOnly) NORMReconciliationReference.RequireOpen(connection,transaction,releaseId);
         DataRow release = releases.Rows[0];
         NORMHelper.RequireEntityAccess(NORMHelper.Str(release, "EntityCode"), connection, transaction);
         return release;

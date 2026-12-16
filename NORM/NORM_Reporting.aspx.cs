@@ -197,7 +197,7 @@ namespace CPlatform.NORM
             var selected = pilots.FirstOrDefault(finding => finding.Check.Id == Request.QueryString["check"]) ?? pilots.FirstOrDefault();
             if (selected == null)
             {
-                EvidenceHtml = "<p>Choose a completed NIHRACS FY2026 Departmental calculation with pilot disclosure checks.</p>";
+                EvidenceHtml = "<p>Choose a completed calculation with pilot disclosure checks.</p>";
                 return;
             }
             evidenceCheck = selected.Check.Id;

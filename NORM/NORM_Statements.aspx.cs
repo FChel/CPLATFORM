@@ -21,27 +21,8 @@ namespace CPlatform.NORM
             get { return Request.QueryString["reconcile"] == "soci"; }
         }
 
-        // NIHRACS Annual Statements.docm SOCI, verified against workbook Notes!I6:J23.
-        // Amounts are in signed Australian dollars thousands as presented on the face.
-        private static readonly Dictionary<string, int[]> NihracsSociReference =
-            new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase)
-            {
-                { "Employee benefits", new[] { 8278, 7524 } },
-                { "Supplier expenses", new[] { 19470, 16234 } },
-                { "Depreciation and amortisation", new[] { 322, 412 } },
-                { "Finance costs", new[] { 0, 1 } },
-                { "IS_EXP_LAS", new[] { 383, 6 } },
-                { "Impairment loss on financial instruments", new[] { 4, 2 } },
-                { "Write-down of non-financial assets", new[] { 15, 35 } },
-                { "Total expenses", new[] { 28472, 24214 } },
-                { "Revenue from contracts with customers", new[] { 2288, 2220 } },
-                { "IS_REV_INT", new[] { 14, 12 } },
-                { "Other revenue", new[] { 1359, 1300 } },
-                { "Total own-source income", new[] { 3661, 3532 } },
-                { "Net cost of services", new[] { -24811, -20682 } },
-                { "Revenue from Government", new[] { 23711, 20421 } },
-                { "Operating result", new[] { -1100, -261 } }
-            };
+        private Dictionary<string, int?[]> references;
+        protected bool EligibleDraft;
 
         protected void Page_Load(object sender, EventArgs e)
         {
@@ -54,6 +35,7 @@ namespace CPlatform.NORM
                 var payload = BuildPayload(selectedRunId);
                 if (IsDraftReview && !NORMHelper.CanAccessStatementRun(selectedRunId))
                     throw new System.Web.HttpException(403, "The draft changed. Calculate a fresh review from Mapping.");
+                if (CanPrepare && payload.ContainsKey("meta")) Session["NORM.ActiveRun." + NORMHelper.CurrentUserId()] = selectedRunId;
                 NormDataJson = Serialise(payload);
             }
         }
@@ -72,6 +54,14 @@ namespace CPlatform.NORM
             string action = Request.Form["accountingAction"];
             try
             {
+                if (action == "reference")
+                {
+                    int year;
+                    Int32.TryParse(Request.Form["referenceYear"], out year);
+                    NORMMappingManagement.SaveReference(selectedRunId, release, year, Request.Form["version"], Request.Form["reason"], Request.Form["figures"]);
+                    AccountingMessage = "Reference saved. Calculated figures are unchanged.";
+                    return;
+                }
                 if (action == "rounding")
                 {
                     int amount;
@@ -109,7 +99,7 @@ namespace CPlatform.NORM
             }
             int updated = NORMMappingManagement.CalculateDraftReview(release, user);
             string fragment = Request.Form["accountingReturn"] ?? "";
-            if (!System.Text.RegularExpressions.Regex.IsMatch(fragment, "^note-[a-z0-9-]{1,12}$")) fragment = "soci";
+            if (!System.Text.RegularExpressions.Regex.IsMatch(fragment, "^(note-[a-z0-9-]{1,12}|sofp|soce|scf|soci)$")) fragment = "soci";
             Response.Redirect("NORM_Statements.aspx?reconcile=soci&run=" + updated.ToString(CultureInfo.InvariantCulture) + "#" + fragment, true);
         }
 
@@ -119,8 +109,11 @@ namespace CPlatform.NORM
             int requested;
             if (ReconciliationRequested)
             {
-                if (value == null && NORMHelper.CanPrepareEntity("NIHRACS"))
-                    return NORMDisclosureEvidence.FindNihracsDraftStatementRun(null);
+                if (value == null && CanPrepare)
+                {
+                    int match=NORMDisclosureEvidence.FindNihracsDraftStatementRun(null);
+                    if(match>0) return match;
+                }
                 if (Int32.TryParse(value, out requested) && requested > 0 &&
                     NORMDisclosureEvidence.FindNihracsDraftStatementRun(requested) == requested)
                     return requested;
@@ -128,7 +121,13 @@ namespace CPlatform.NORM
                 Response.TrySkipIisCustomErrors = true;
                 return 0;
             }
-            if (value == null) { return NORMHelper.LatestAccessibleCompletedRun(); }
+            if (value == null)
+            {
+                object active = Session["NORM.ActiveRun." + NORMHelper.CurrentUserId()];
+                if (CanPrepare && active is int && NORMHelper.CanAccessStatementRun((int)active)) return (int)active;
+                if (CanPrepare) Response.Redirect("NORM_Workspace.aspx#configuration", true);
+                return NORMHelper.LatestAccessibleCompletedRun();
+            }
             if (!Int32.TryParse(value, out requested) || requested <= 0 || !NORMHelper.CanAccessStatementRun(requested))
             { throw new System.Web.HttpException(403, "This calculation is unavailable. If the mapping draft changed, calculate a fresh review from Mapping."); }
             return requested;
@@ -159,13 +158,31 @@ namespace CPlatform.NORM
             string entityCode = NORMHelper.Str(context, "EntityCode");
             int importId = NORMHelper.Int(context, "ImportId");
             bool hierarchy = NORMReportingFramework.UsesNihracsHierarchy(entityCode, fy, releaseId);
+            EligibleDraft = hierarchy && IsDraftReview && NORMDisclosureEvidence.FindNihracsDraftStatementRun(runId) == runId;
+            if (EligibleDraft)
+            {
+                references = NORMReconciliationReference.Load(releaseId);
+                payload["baseline"] = references;
+                var annual=NORMHelper.Query("SELECT s.ReportingStream,a.CalculationRunId FROM dbo.tblNORM_AnnualSet s LEFT JOIN dbo.tblNORM_AnnualApproval a ON a.ConfigurationReleaseId=s.PreviousReleaseId WHERE s.ConfigurationReleaseId=@r",NORMHelper.P("@r",releaseId));
+                if(annual.Rows.Count==1)
+                {
+                    meta["stream"]=annual.Rows[0]["ReportingStream"];
+                    if(!annual.Rows[0].IsNull("CalculationRunId")) meta["approvedPrior"]=annual.Rows[0]["CalculationRunId"];
+                }
+            }
             if (ReconciliationRequested)
             {
-                if (!IsDraftReview || !hierarchy)
-                    throw new System.Web.HttpException(403, "The NIHRACS FY2026 Departmental draft is unavailable.");
-                payload["reconciliation"] = NihracsSociReference;
+                if (!EligibleDraft)
+                    throw new System.Web.HttpException(403, "The selected draft is unavailable.");
+                payload["reconciliation"] = references;
+                payload["referenceHistory"] = NORMReconciliationReference.History(releaseId).AsEnumerable().Select(r=> new {
+                    year=r["FinancialYear"], code=r["LineCode"], value=r["Amount"], version=r["VersionLabel"],
+                    source=r["SourceLocation"], actor=r["Actor"], recorded=Convert.ToDateTime(r["RecordedUtc"]).ToString("u") }).ToList();
+                payload["canReference"] = NORMHelper.HasAdminAccess() && Convert.ToInt32(NORMHelper.Scalar(
+                    "SELECT COUNT(*) FROM dbo.tblNORM_AnnualSet WHERE ConfigurationReleaseId=@id AND AllowExternal=1 AND PreviousReleaseId IS NULL",NORMHelper.P("@id",releaseId)))==1;
             }
             int comparativeRun = hierarchy ? NORMStatementEngine.ComparativeRunId(runId) : 0;
+            meta["comparativeRun"] = comparativeRun;
             Dictionary<long, List<Dictionary<string, object>>> lineage = LoadLineage(runId);
             if (comparativeRun > 0)
             {
@@ -217,10 +234,11 @@ namespace CPlatform.NORM
                 payload["assetMovement"] = BuildAssetMovementStatement(runId, releaseId, lineage,
                     priorAssetMovements, priorFigures);
             }
-            else if (IsDraftReview && comparativeRun > 0)
+            else if (EligibleDraft || (IsDraftReview && comparativeRun > 0))
             {
                 var cashFlow = BuildDraftCashFlowStatement(runId, comparativeRun, lineage);
                 if (cashFlow != null) statements.Add(cashFlow);
+                if (EligibleDraft) AddDraftEquity(fy, statements, importId, meta.ContainsKey("priorImportId") ? (int)meta["priorImportId"] : 0);
             }
 
             if (NORMAdministeredStatements.Required(profile))
@@ -236,7 +254,7 @@ namespace CPlatform.NORM
             if (ReconciliationRequested)
             {
                 payload["reconciliationNotes"] = BuildReconciliationNotes(disclosures, releaseId, runId, comparativeRun, lineage);
-                payload["accounting"] = BuildAccountingControls(releaseId, importId,
+                payload["accounting"] = BuildAccountingControls(fy, releaseId, importId,
                     meta.ContainsKey("priorImportId") ? (int)meta["priorImportId"] : 0);
             }
             NORMStatementEnhancements.ApplyManualInputs(runId, disclosures);
@@ -270,7 +288,7 @@ namespace CPlatform.NORM
             return payload;
         }
 
-        private object BuildAccountingControls(int releaseId, int importId, int priorImport)
+        private object BuildAccountingControls(int fy, int releaseId, int importId, int priorImport)
         {
             string key = "NORM.AccountingToken." + NORMHelper.CurrentUserId();
             string token = Session[key] as string;
@@ -297,7 +315,7 @@ namespace CPlatform.NORM
                 "JOIN dbo.tblNORM_AccountingJournalLine l ON l.JournalId=j.JournalId WHERE j.ConfigurationReleaseId=@release " +
                 "AND j.IsDeactivated=0 ORDER BY j.JournalId,l.Sequence", NORMHelper.P("@release", releaseId)).AsEnumerable()
                 .GroupBy(row => NORMHelper.Int(row, "JournalId")).Select(journal => new {
-                    id = journal.Key, prior = NORMHelper.Int(journal.First(), "FinancialYear") == 2025,
+                    id = journal.Key, prior = NORMHelper.Int(journal.First(), "FinancialYear") == fy-1,
                     description = NORMHelper.Str(journal.First(), "Description"),
                     entries = journal.Select(row => new {
                         gl = NORMHelper.Str(row, "GlCode"), signed = NORMHelper.Dec(row, "SignedAud")
@@ -411,26 +429,48 @@ namespace CPlatform.NORM
                 .ToDictionary(row => NORMHelper.Str(row, "LineCode"), StringComparer.OrdinalIgnoreCase);
             var prior = results.Where(row => NORMHelper.Int(row, "CalculationRunId") == comparativeRun)
                 .ToDictionary(row => NORMHelper.Str(row, "LineCode"), StringComparer.OrdinalIgnoreCase);
-            var labels = NORMHelper.Query("SELECT LineCode,LineLabel FROM dbo.tblNORM_StatementLine " +
-                "WHERE ConfigurationReleaseId=@release AND StatementCode='SOCI' AND LineCode IS NOT NULL",
-                NORMHelper.P("@release", releaseId)).AsEnumerable()
-                .GroupBy(row => NORMHelper.Str(row, "LineCode"), StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(group => group.Key, group => NORMHelper.Str(group.First(), "LineLabel"), StringComparer.OrdinalIgnoreCase);
-            var notes = NORMReconciliationReference.IncomeNotes.Select(definition => BuildReconciliationNote(
-                disclosures.Find(item => item.Code == definition.Disclosure), definition, labels,
-                runId, comparativeRun, current, prior, lineage)).Where(value => value != null).ToList();
-            if (current.ContainsKey("PAY_CON"))
-                notes.Add(new {
-                    note = "2.3B", title = "Contract liabilities · financial position", comparativeRun, balanceSheet = true,
-                    currentGap = PresentationMovementGap(current), priorGap = PresentationMovementGap(prior),
-                    rows = new[] { "PAY_CON", "Other payables", "Total liabilities", "Net assets" }.Select(code => new {
-                        code, label = NORMHelper.Str(current[code], "LineLabel"),
-                        type = code == "PAY_CON" ? "detail" : "total", group = (string)null,
-                        reference = code == "PAY_CON" ? new[] { 2381, 962 } : null,
-                        current = ReconciliationNotePeriod(code, runId, current, lineage, code != "Net assets"),
-                        prior = ReconciliationNotePeriod(code, comparativeRun, prior, lineage, code != "Net assets")
-                    }).ToList()
-                });
+            var structure = NORMHelper.Query("SELECT StatementCode,LineCode,LineLabel,NoteRef,ParentLineCode,LineType FROM dbo.tblNORM_StatementLine " +
+                "WHERE ConfigurationReleaseId=@release AND StatementCode IN ('SOCI','SOFP') AND LineCode IS NOT NULL AND IsDeactivated=0 ORDER BY StatementCode,SeqNo",
+                NORMHelper.P("@release", releaseId)).AsEnumerable().ToList();
+            var notes = new List<object>();
+            var used = new HashSet<string>();
+            foreach(var root in structure.Where(r=>NORMHelper.Str(r,"LineType")=="line"))
+            {
+                string face=NORMHelper.Str(root,"LineCode");
+                string id=NORMHelper.Str(root,"NoteRef");
+                if(String.IsNullOrWhiteSpace(id)) id=face=="Finance costs"?"Finance":face=="IS_REV_INT"?"Interest":face;
+                if(NORMHelper.Str(root,"StatementCode")=="SOFP" && structure.Any(x=>NORMHelper.Str(x,"StatementCode")=="SOCI" && NORMHelper.Str(x,"NoteRef")==id)) id+="-assets";
+                if(!used.Add(id)) continue;
+                bool position=NORMHelper.Str(root,"StatementCode")=="SOFP";
+                var children=new List<DataRow>();
+                var seen=new HashSet<string>();
+                Action<DataRow> visit=null;
+                visit=r=>{
+                    string key=NORMHelper.Str(r,"LineCode");
+                    if(!seen.Add(key)) return;
+                    foreach(var child in structure.Where(x=>NORMHelper.Str(x,"ParentLineCode")==key)) visit(child);
+                    children.Add(r);
+                };
+                var roots=structure.Where(x=>NORMHelper.Str(x,"StatementCode")==NORMHelper.Str(root,"StatementCode") && !String.IsNullOrEmpty(NORMHelper.Str(root,"NoteRef")) && NORMHelper.Str(x,"NoteRef")==NORMHelper.Str(root,"NoteRef") && NORMHelper.Str(x,"LineType")=="line").ToList();
+                if(roots.Count==0) roots.Add(root);
+                foreach(var member in roots) visit(member);
+                if(children.Count<2) continue;
+                bool bridge=position && face=="Other payables";
+                if(bridge) children.AddRange(structure.Where(r=>new[]{"Total liabilities","Net assets"}.Contains(NORMHelper.Str(r,"LineCode"))));
+                notes.Add(new { note=id,title=String.Join(", ",roots.Select(x=>NORMHelper.Str(x,"LineLabel"))),comparativeRun,balanceSheet=position,
+                    currentGap=bridge ? PresentationMovementGap(current) : null, priorGap=bridge ? PresentationMovementGap(prior) : null,
+                    rows=children.Select(r=>{
+                        string code=NORMHelper.Str(r,"LineCode");
+                        int?[] expected;
+                        references.TryGetValue(code,out expected);
+                        DataRow parent;
+                        bool total=r==root || structure.Any(x=>NORMHelper.Str(x,"ParentLineCode")==code);
+                        return new {code,label=NORMHelper.Str(r,"LineLabel"),type=total?"total":"detail",
+                            group=!total && current.TryGetValue(NORMHelper.Str(r,"ParentLineCode")??"",out parent)?NORMHelper.Str(parent,"LineLabel"):null,
+                            reference=expected,current=ReconciliationNotePeriod(code,runId,current,lineage,code!="Net assets"),
+                            prior=ReconciliationNotePeriod(code,comparativeRun,prior,lineage,code!="Net assets")};
+                    }).ToList() });
+            }
             return notes;
         }
 
@@ -439,45 +479,6 @@ namespace CPlatform.NORM
             DataRow assets, operating;
             if (!results.TryGetValue("Net assets", out assets) || !results.TryGetValue("Operating result", out operating)) return null;
             return NORMHelper.Dec(operating, "ManualPresentation") - NORMHelper.Dec(assets, "ManualPresentation");
-        }
-
-        private object BuildReconciliationNote(NORMReportingFramework.Disclosure note, NORMReconciliationReference.Note definition,
-            Dictionary<string, string> labels, int runId, int comparativeRun,
-            Dictionary<string, DataRow> current, Dictionary<string, DataRow> prior,
-            Dictionary<long, List<Dictionary<string, object>>> lineage)
-        {
-            if (note == null || !note.ReportedAmount.HasValue) return null;
-            var lines = new List<NORMReportingFramework.NoteLine>(note.Lines)
-                .Where(line => !String.IsNullOrEmpty(line.SourceLineCode)).ToList();
-            foreach (string code in definition.Amounts.Keys.Where(code => !lines.Any(line => line.SourceLineCode == code)))
-            {
-                string label;
-                lines.Add(new NORMReportingFramework.NoteLine { SourceLineCode = code, Label = labels.TryGetValue(code, out label) ? label : code });
-            }
-            lines.Add(new NORMReportingFramework.NoteLine {
-                SourceLineCode = definition.Face, Label = "Total " + note.Title.ToLowerInvariant(), LineType = "total"
-            });
-            // The cents reconstruction uses the frozen source amount and the signed leaf mapping.
-            // It applies to additive hierarchies. The stored reported results remain authoritative.
-            bool additive = lines.Where(line => current.ContainsKey(line.SourceLineCode)).All(line =>
-                String.IsNullOrEmpty(NORMHelper.Str(current[line.SourceLineCode], "FormulaSpec")));
-            return new {
-                note = note.NoteRef, title = note.Title, comparativeRun,
-                rows = lines.Select(line => {
-                    string code = line.SourceLineCode;
-                    DataRow result, parent;
-                    string group = line.LineType == "detail" && current.TryGetValue(code, out result) &&
-                        current.TryGetValue(NORMHelper.Str(result, "ParentLineCode") ?? "", out parent)
-                        ? NORMHelper.Str(parent, "LineLabel") : null;
-                    int[] expected;
-                    (line.LineType == "total" ? NihracsSociReference : definition.Amounts).TryGetValue(code, out expected);
-                    return new {
-                        code, label = line.Label, type = line.LineType, group, reference = expected,
-                        current = ReconciliationNotePeriod(code, runId, current, lineage, additive),
-                        prior = ReconciliationNotePeriod(code, comparativeRun, prior, lineage, additive)
-                    };
-                }).ToList()
-            };
         }
 
         private object ReconciliationNotePeriod(string code, int runId, Dictionary<string, DataRow> results,
@@ -1078,6 +1079,147 @@ namespace CPlatform.NORM
             return row;
         }
 
+        private void AddDraftEquity(int fy, List<object> statements, int currentId, int priorId)
+        {
+            var income = (List<object>)((Dictionary<string, object>)statements[0])["rows"];
+            var position = (List<object>)((Dictionary<string, object>)statements[1])["rows"];
+            var result = income.Cast<Dictionary<string, object>>().FirstOrDefault(x => (string)x["code"] == "Operating result");
+            var rows = new List<object>();
+            var rules=NORMHelper.Query("SELECT GlCode,Component,Mandatory FROM dbo.tblNORM_EquityAccount WHERE ConfigurationReleaseId=@r",
+                NORMHelper.P("@r",selectedReleaseId)).AsEnumerable().ToList();
+            Func<int,List<DataRow>> load=id=>NORMHelper.Query(
+                "SELECT b.ImportId,b.GlAccount,b.GlText,b.SourceRowNo,b.AccumBalance,i.FinancialYear " +
+                "FROM dbo.tblNORM_TrialBalanceRow b JOIN dbo.tblNORM_Import i ON i.ImportId=b.ImportId " +
+                "WHERE b.ImportId=@id AND b.IsDeactivated=0",NORMHelper.P("@id",id)).AsEnumerable().ToList();
+            var periods = new List<Dictionary<string, EquityValue>>();
+            foreach (int id in new[] { currentId, priorId })
+            {
+                bool prior = id == priorId;
+                var values = new Dictionary<string, EquityValue>();
+                var period=load(id);
+                foreach(string component in new[]{"EQU_CON_AOB_OPB","EQU_CON_TWO_CAP","EQU_RET_AOB_OPB","EQU_RES"})
+                    values[component]=EquityValue.Balance(period,rules,component);
+                string field = prior ? "prior" : "reported", sources = prior ? "priorSources" : "sources";
+                var operating = new EquityValue();
+                if (result != null && result.ContainsKey(field) && result[field] != null)
+                {
+                    operating.Reported = Convert.ToDecimal(result[field]);
+                    operating.Amount = Convert.ToDecimal(result[prior ? "priorComputed" : "computed"]);
+                    if (result.ContainsKey(sources)) operating.Sources.AddRange((List<Dictionary<string, object>>)result[sources]);
+                }
+                values["EQU_RET_TCI_DEF"] = operating;
+                periods.Add(values);
+            }
+            // The opening source must be the one retained by this comparative calculation.
+            int openingId = 0;
+            var cash = statements.Cast<Dictionary<string,object>>().FirstOrDefault(x => (string)x["code"] == "SCF");
+            if (cash != null)
+            {
+                var opening = ((List<object>)cash["rows"]).Cast<Dictionary<string,object>>().FirstOrDefault(x => (string)x["code"] == "CF_CSH_OPEN");
+                if (opening != null && opening.ContainsKey("priorSources"))
+                    openingId = ((List<Dictionary<string,object>>)opening["priorSources"]).Where(x => (int)x["year"] == fy-2)
+                        .Select(x => (int)x["importId"]).Distinct().SingleOrDefault();
+            }
+            periods[0]["EQU_RES_AOB_OPB"] = periods[1]["EQU_RES"];
+            periods[1]["EQU_RES_AOB_OPB"] = EquityValue.Balance(load(openingId),rules,"EQU_RES");
+            foreach (var v in periods)
+            {
+                v["EQU_CON_AOB"] = v["EQU_CON_AOB_OPB"];
+                v["EQU_CON_TWO"] = v["EQU_TOT_TWO_RES"] = v["EQU_TOT_TWO"] = v["EQU_CON_TWO_CAP"];
+                v["EQU_CON"] = v["EQU_CON_AOB_OPB"] + v["EQU_CON_TWO"];
+                v["EQU_RET_AOB"] = v["EQU_RET_AOB_OPB"];
+                v["EQU_RET_TCI"] = v["EQU_TOT_TCL_DFP"] = v["EQU_RET_TCI_DEF"];
+                v["EQU_RET"] = v["EQU_RET_AOB"] + v["EQU_RET_TCI"];
+                v["EQU_RES_MVT"] = v["EQU_TOT_TCL_COI"] = v["EQU_RES"] + v["EQU_RES_AOB_OPB"].Negate();
+                v["EQU_TOT_ADJ_OPB"] = v["EQU_CON_AOB_OPB"] + v["EQU_RET_AOB"] + v["EQU_RES_AOB_OPB"];
+                v["EQU_TOT_TCL"] = v["EQU_RET_TCI"] + v["EQU_RES_MVT"];
+                v["EQU_TOT"] = v["EQU_CON"] + v["EQU_RET"] + v["EQU_RES"];
+            }
+            position.Add(SimpleRow("section", null, "Equity", null, 0, null, false, 0, null));
+            Action<string,string,bool> add = (code, label, closing) => {
+                var a = periods[0][code];
+                var b = periods[1][code];
+                var row = SimpleRow(closing ? "total" : "line", code, label, null, a.Amount ?? 0, b.Reported,
+                    a.Reported.HasValue, a.Reported.HasValue ? -1 : 0, a.Sources);
+                row["computed"] = a.Amount;
+                row["reported"] = a.Reported;
+                row["priorComputed"] = b.Amount;
+                if (b.Reported.HasValue) row["priorSources"] = b.Sources;
+                rows.Add(row);
+                if (closing) position.Add(row);
+            };
+            rows.Add(SimpleRow("section", null, "Contributed equity", null, 0, null, false, 0, null));
+            add("EQU_CON_AOB_OPB", "Opening Balance", false);
+            add("EQU_CON_AOB", "Adjusted opening balance", false);
+            add("EQU_CON_TWO_CAP", "Capital Contributions", false);
+            add("EQU_CON_TWO", "Total transactions with owners", false);
+            add("EQU_CON", "Contributed equity", true);
+            rows.Add(SimpleRow("section", null, "Retained earnings", null, 0, null, false, 0, null));
+            add("EQU_RET_AOB_OPB", "Opening Balance", false);
+            add("EQU_RET_AOB", "Adjusted opening balance", false);
+            add("EQU_RET_TCI_DEF", "Deficit for the period", false);
+            add("EQU_RET_TCI", "Total comprehensive loss", false);
+            add("EQU_RET", "Retained earnings", true);
+            rows.Add(SimpleRow("section", null, "Asset revaluation reserve", null, 0, null, false, 0, null));
+            add("EQU_RES_AOB_OPB", "Opening Balance", false);
+            add("EQU_RES_MVT", "Asset revaluation to comprehensive income", false);
+            add("EQU_RES", "Reserves", true);
+            rows.Add(SimpleRow("section", null, "Total equity", null, 0, null, false, 0, null));
+            add("EQU_TOT_ADJ_OPB", "Opening Balance", false);
+            add("EQU_TOT_TCL_DFP", "Deficit for the period", false);
+            add("EQU_TOT_TCL_COI", "Comprehensive income", false);
+            add("EQU_TOT_TCL", "Total comprehensive loss", false);
+            add("EQU_TOT_TWO_RES", "Restructuring", false);
+            add("EQU_TOT_TWO", "Total transactions with owners", false);
+            add("EQU_TOT", "Total equity", true);
+            statements.Insert(2, new Dictionary<string,object> {
+                { "code", "SOCE" }, { "title", "Statement of Changes in Equity" }, { "layout", "standard" }, { "rows", rows }
+            });
+        }
+
+        private sealed class EquityValue
+        {
+            public decimal? Amount, Reported;
+            public List<Dictionary<string,object>> Sources = new List<Dictionary<string,object>>();
+            public static EquityValue Balance(IEnumerable<DataRow> rows, List<DataRow> rules,string component)
+            {
+                var group=rules.Where(r=>NORMHelper.Str(r,"Component")==component);
+                var accounts=group.Select(r=>NORMHelper.Str(r,"GlCode")).ToList();
+                var value = new EquityValue();
+                foreach (var row in rows.Where(r => accounts.Contains(NORMHelper.Str(r,"GlAccount"))))
+                {
+                    decimal source = NORMHelper.Dec(row, "AccumBalance");
+                    value.Sources.Add(new Dictionary<string,object> {
+                        { "gl", NORMHelper.Str(row,"GlAccount") }, { "text", NORMHelper.Str(row,"GlText") },
+                        { "year", NORMHelper.Int(row,"FinancialYear") }, { "importId", NORMHelper.Int(row,"ImportId") },
+                        { "row", NORMHelper.Int(row,"SourceRowNo") }, { "sourceAmount", source }, { "amount", -source/1000m }
+                    });
+                }
+                if (value.Sources.Count>0 && group.Where(r=>Convert.ToBoolean(r["Mandatory"])).All(r=>value.Sources.Any(x=>(string)x["gl"]==NORMHelper.Str(r,"GlCode"))))
+                {
+                    value.Amount = value.Sources.Sum(x => (decimal)x["amount"]);
+                    value.Reported = Math.Round(value.Amount.Value, MidpointRounding.AwayFromZero);
+                }
+                return value;
+            }
+            public EquityValue Negate()
+            {
+                var value = new EquityValue { Amount = -Amount, Reported = -Reported };
+                foreach (var source in Sources)
+                {
+                    var copy = new Dictionary<string,object>(source);
+                    copy["amount"] = -(decimal)source["amount"];
+                    value.Sources.Add(copy);
+                }
+                return value;
+            }
+            public static EquityValue operator +(EquityValue a, EquityValue b)
+            {
+                return new EquityValue { Amount = a.Amount + b.Amount, Reported = a.Reported + b.Reported,
+                    Sources = a.Sources.Concat(b.Sources).ToList() };
+            }
+        }
+
         private Dictionary<string, object> BuildDraftCashFlowStatement(int runId, int comparativeRun,
             Dictionary<long, List<Dictionary<string, object>>> lineage)
         {
@@ -1088,14 +1230,33 @@ namespace CPlatform.NORM
                 "ORDER BY ISNULL(t.SeqNo,CASE r.LineCode WHEN 'CF_CSH_OPEN' THEN 122 WHEN 'CF_CSH_CLOSE' THEN 123 " +
                 "WHEN 'CF_CSH_CHANGE' THEN 124 ELSE 125 END),r.CalculationRunId",
                 NORMHelper.P("@run", runId), NORMHelper.P("@prior", comparativeRun));
-            if (results.Rows.Count == 0) return null;
+            if (results.Rows.Count == 0 && !EligibleDraft) return null;
+            if (EligibleDraft)
+            {
+                // Preserve the face and its references even when neither period has a calculation.
+                foreach (DataRow template in NORMHelper.Query(
+                    "SELECT LineCode, LineLabel, LineType, SeqNo FROM dbo.tblNORM_StatementLine " +
+                    "WHERE ConfigurationReleaseId=@release AND StatementCode='SCFREF' AND IsDeactivated=0 " +
+                    "AND LineType IN ('cashflow-detail','cashflow-total') ORDER BY SeqNo",
+                    NORMHelper.P("@release", selectedReleaseId)).Rows)
+                {
+                    string key = NORMHelper.Str(template, "LineCode");
+                    if (results.AsEnumerable().Any(x => NORMHelper.Str(x,"LineCode") == key)) continue;
+                    results.Rows.Add(-1, -1L, key, DBNull.Value, DBNull.Value, template["LineLabel"], template["LineType"], template["SeqNo"]);
+                }
+                foreach (string key in new[] { "CF_CSH_OPEN", "CF_CSH_CLOSE", "CF_CSH_CHANGE", "CF_CSH_RECON" })
+                    if (!results.AsEnumerable().Any(x => NORMHelper.Str(x,"LineCode") == key))
+                        results.Rows.Add(-1, -1L, key, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
+            }
             var rows = new List<object>();
-            foreach (var group in results.AsEnumerable().GroupBy(row => NORMHelper.Str(row, "LineCode"), StringComparer.OrdinalIgnoreCase))
+            foreach (var group in results.AsEnumerable().OrderBy(x => x.IsNull("SeqNo") ? Int32.MaxValue : NORMHelper.Int(x,"SeqNo")).GroupBy(row => NORMHelper.Str(row, "LineCode"), StringComparer.OrdinalIgnoreCase))
             {
                 string code = group.Key;
                 DataRow current = group.SingleOrDefault(row => NORMHelper.Int(row, "CalculationRunId") == runId);
                 DataRow prior = group.SingleOrDefault(row => NORMHelper.Int(row, "CalculationRunId") == comparativeRun);
-                DataRow definition = current ?? prior;
+                DataRow definition = current ?? prior ?? group.First();
+                if (current != null && (current.IsNull("ComputedAmount") || current.IsNull("ReportedAmount"))) current = null;
+                if (prior != null && (prior.IsNull("ComputedAmount") || prior.IsNull("ReportedAmount"))) prior = null;
                 string label = NORMHelper.Str(definition, "LineLabel");
                 string type = NORMHelper.Str(definition, "LineType") == "cashflow-detail" ? "line" : "total";
                 switch (code)
@@ -1168,8 +1329,17 @@ namespace CPlatform.NORM
                         resultId > 0, resultId, contributions);
                     decimal amount;
                     if (code != null && reported.TryGetValue(code, out amount)) row["reported"] = amount;
+                    if (!row.ContainsKey("reported") || source.IsNull("ComputedAmount")) row["computed"] = null;
+                    if (EligibleDraft && ReconciliationRequested && statementCode=="SOFP" && !String.IsNullOrEmpty(Convert.ToString(row["note"])) &&
+                        Convert.ToInt32(NORMHelper.Scalar("SELECT COUNT(*) FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@r AND StatementCode='SOCI' AND NoteRef=@n AND IsDeactivated=0",NORMHelper.P("@r",releaseId),NORMHelper.P("@n",row["note"])))>0)
+                        row["note"] = row["note"]+"-assets";
+                    if (EligibleDraft && ReconciliationRequested && String.IsNullOrEmpty(Convert.ToString(row["note"])))
+                    {
+                        if (code == "Finance costs") row["note"] = "Finance";
+                        if (code == "IS_REV_INT") row["note"] = "Interest";
+                    }
                     DataRow prior;
-                    if (code != null && priorResults != null && priorResults.TryGetValue(code, out prior))
+                    if (code != null && priorResults != null && priorResults.TryGetValue(code, out prior) && !prior.IsNull("ComputedAmount"))
                     {
                         row["prior"] = NORMHelper.Dec(prior, "ReportedAmount");
                         row["priorComputed"] = NORMHelper.Dec(prior, "ComputedAmount");
@@ -2086,6 +2256,7 @@ namespace CPlatform.NORM
                 if (code == NORMStatementEngine.ComparativePeriodCheckCode) continue;
                 Dictionary<string, object> item = new Dictionary<string, object>();
                 item["code"] = code;
+                item["year"] = year;
                 string period = year == 0 ? "" : "FY" + year + ": ";
                 item["label"] = period + NORMHelper.Str(source, "CheckLabel");
                 item["severity"] = NORMHelper.Str(source, "SeverityCode");

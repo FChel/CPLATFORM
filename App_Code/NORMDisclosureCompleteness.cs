@@ -45,9 +45,23 @@ public static class NORMDisclosureCompleteness
     internal static List<Finding> Load(int runId, int releaseId, string entity, int year, int priorRun,
         List<NORMReportingFramework.Disclosure> disclosures, OleDbConnection connection, OleDbTransaction transaction)
     {
-        IEnumerable<Check> checks = String.Equals(entity, NORMNihracsDisclosureCatalogue.Entity, StringComparison.OrdinalIgnoreCase) &&
-            year == NORMNihracsDisclosureCatalogue.FinancialYear
+        IEnumerable<Check> checks = NORMReportingFramework.UsesNihracsHierarchy(entity,year,releaseId)
             ? NORMNihracsDisclosureCatalogue.Checks : new Check[0];
+        if(checks.Any() && Convert.ToInt32(NORMHelper.Scalar("SELECT COUNT(*) FROM dbo.tblNORM_AnnualSet WHERE ConfigurationReleaseId=@r",NORMHelper.P("@r",releaseId)))==1)
+        {
+            var inventory=new List<Check>();
+            inventory.Add(new Check("CASH-SUPPORT","SCF","","Cash statements and opening balances","Reconcile current cash. Identify any externally sourced comparative, location, opening and closing figures and confirm the statement."));
+            inventory.Add(new Check("AN-INVENTORY","Annual","","Annual applicability and disclosures","Confirm applicable PRIMA requirements, exclusions, accounting policies and manual disclosures with supporting evidence."));
+            foreach(var note in disclosures.Where(n=>n.Required))
+                inventory.Add(new Check("AN-"+NORMCrypto.Sha256(note.Code).Substring(0,24),note.NoteRef??note.Code,note.Code,note.Title,"Verify both periods, face tie, wording and applicable supporting material."));
+            foreach(DataRow row in NORMHelper.Query("SELECT DISTINCT s.ScheduleCode FROM dbo.tblNORM_ManualSchedule s JOIN dbo.tblNORM_AnnualSet a ON a.ReportingStream=s.ReportingStream WHERE a.ConfigurationReleaseId=@r AND s.EntityCode=@e AND s.EffectiveYear<=@y ORDER BY s.ScheduleCode",
+                NORMHelper.P("@r",releaseId),NORMHelper.P("@e",entity),NORMHelper.P("@y",year)).Rows)
+            {
+                string code=NORMHelper.Str(row,"ScheduleCode");
+                inventory.Add(new Check(code,code,"",code,"Complete and reconcile the manual schedule."));
+            }
+            checks=inventory;
+        }
         bool current = checks.Any() && priorRun > 0 && HasCurrentEvidence(runId, priorRun, releaseId, entity, year, connection, transaction);
         DataTable evidence = current ? NORMHelper.Query(
             "SELECT CalculationRunId,CheckCode,ResultCode,ActualValue,ExpectedValue,DifferenceValue,DetailText " +

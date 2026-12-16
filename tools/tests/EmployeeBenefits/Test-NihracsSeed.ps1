@@ -55,6 +55,10 @@ function Test-ComparativeEngine {
     }
     # Repeat the additive review migration before provisioning fixture grants.
     Invoke-SeedTestSql $fixture (Get-Content -Raw -LiteralPath (Join-Path $sqlRoot 'NORM_Stage3_I6_ReportingReview.sql'))
+    foreach ($item in 'NORM_AccountingReconciliation03.sql','NORM_AccountingReconciliation04.sql') {
+        $ddl=Get-Content -LiteralPath (Join-Path $sqlRoot $item) -Raw
+        Invoke-SeedTestSql $fixture ($ddl.Replace('DECLARE @ConfirmedDatabase sysname = NULL;', "DECLARE @ConfirmedDatabase sysname = N'$database';"))
+    }
     Invoke-SeedTestSql $fixture @'
 DECLARE @snapshot nvarchar(max) = N'<annual agency="NIHRACS" year="2026" prior="1"><population company="NIHRA" stream="Departmental" required="1" /></annual>';
 INSERT dbo.tblNORM_ReportingEntity (FinancialYear,EntityCode,EntityName,PriorYearsRequired,SourceApprovalSnapshot,SourceApprovalHash)
@@ -101,7 +105,7 @@ FROM (VALUES
 ) v(ImportId,RowNo,GL,Amount);
 INSERT dbo.tblNORM_AccountMap (ConfigurationReleaseId,FinancialYear,EntityCode,GlCode,StatementLine,AccountType,CashFlowClass)
 VALUES (11,2026,'NIHRACS','70000','CSH_COH','Asset',NULL),
-       (11,2026,'NIHRACS','59999',NULL,NULL,'CF_OPA_REC_RAG'),
+       (11,2026,'NIHRACS','59999',NULL,'Income','CF_OPA_REC_RAG'),
        (11,2026,'NIHRACS','60000',NULL,NULL,'CF_OPA_USE_SUP'),
        (11,2026,'NIHRACS','60001',NULL,NULL,'CF_INV_REC_PPE'),
        (11,2026,'NIHRACS','60002',NULL,NULL,'CF_FIN_USE_LEL'),
@@ -126,7 +130,7 @@ FROM dbo.tblNORM_LineResult r CROSS JOIN dbo.tblNORM_TrialBalanceRow t WHERE r.C
     New-Item -Path $directory -ItemType Directory | Out-Null
     $exe = Join-Path $directory 'ComparativeTest.exe'
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-    $sources = @('NORMHelper','NORMCrypto','StatementEngine','NORMDisclosureEvidence','NORMDisclosureCompleteness',
+    $sources = @('NORMMappingManagement','NORMReconciliationReference','NORMHelper','NORMCrypto','StatementEngine','NORMDisclosureEvidence','NORMDisclosureCompleteness',
         'NORMNihracsDisclosureCatalogue','NORMReportingFramework','NORMManualEntry','NORMNarrativeBlocks','NORMReportingReview',
         'NORMStartOfYearSetup','NORMImportService','NORMImportModels','NORMAnnualSourceConfiguration','NORMErrorHandling',
         'NORMAdministeredStatements','NORMStatementEnhancements',
@@ -320,6 +324,9 @@ IF (SELECT COUNT(*) FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=
     $current = Read-SqlConstant $helper 'CurrentDraftReviewPredicate' $references
     $reviewSql = @'
 BEGIN TRANSACTION;
+-- Rolled comparisons can resolve an approved predecessor. This predicate test rolls back its stub tables.
+CREATE TABLE dbo.tblNORM_AnnualApproval(ConfigurationReleaseId int PRIMARY KEY,CalculationRunId int);
+CREATE TABLE dbo.tblNORM_AnnualSet(ConfigurationReleaseId int PRIMARY KEY,PreviousReleaseId int);
 INSERT dbo.tblNORM_CalculationRun (ImportId,ConfigurationReleaseId,InputFingerprint,StatusCode,StartedBy)
 VALUES (25,11,REPLICATE('4',64),'Complete','LocalDB fixture');
 DECLARE @review int = SCOPE_IDENTITY();

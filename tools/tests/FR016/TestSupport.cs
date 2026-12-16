@@ -197,3 +197,14 @@ public static class NORMStatementEngine
     public static int Run(int importId, string user) { NORMHelper.Runs++; if (NORMHelper.OnCalculate != null) { NORMHelper.OnCalculate(importId); } if (NORMHelper.FailCalculation) { throw new Exception("synthetic private calculation failure"); } return 24; }
 }
 #endif
+
+#if SERVICE
+// These legacy fixture databases have no approved predecessor.
+public static class NORMReconciliationReference
+{
+    public static bool RetainedImport(string entity, int year, string stream, int sourceYear, int import)
+    {
+        return false;
+    }
+}
+#endif

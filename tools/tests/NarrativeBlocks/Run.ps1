@@ -100,6 +100,8 @@ CROSS JOIN (VALUES ('NI_IS_EXP_SUP','1','Financial Performance','1.1B','Supplier
 WHERE c.Id<>21 OR n.Code<>'LOCAL_ONLY';
 '@
     $protectedRows = Get-ProtectedRows $fixture
+    # Only the approval and rollover lookup columns are needed for this legacy, unapproved fixture.
+    Invoke-FixtureSql $fixture 'CREATE TABLE dbo.tblNORM_AnnualApproval(ConfigurationReleaseId int PRIMARY KEY,CalculationRunId int); CREATE TABLE dbo.tblNORM_AnnualSet(ConfigurationReleaseId int PRIMARY KEY,PreviousReleaseId int);'
     $migration = Get-Content -LiteralPath (Join-Path $root 'sql/NORM_Stage3_I3_NarrativeBlocks.sql') -Raw
     Invoke-FixtureSql $fixture $migration
     Invoke-FixtureSql $fixture $migration
@@ -117,8 +119,15 @@ WHERE c.Id<>21 OR n.Code<>'LOCAL_ONLY';
         ";Network Library=dbnmpntw;Initial Catalog=$database;Integrated Security=SSPI;OLE DB Services=-2;"
     $exe = Join-Path $output 'NarrativeTests.exe'
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-    $sources = @('NORMHelper','NORMCrypto','StatementEngine','NORMNarrativeBlocks','NORMErrorHandling') | ForEach-Object { Join-Path $root "App_Code/$_.cs" }
-    & $compiler /nologo /target:exe /platform:x64 "/out:$exe" /r:System.Configuration.dll /r:System.Data.dll /r:System.Data.DataSetExtensions.dll /r:System.Web.dll /r:System.Web.Extensions.dll @sources (Join-Path $PSScriptRoot 'Tests.cs')
+    $sources = @('NORMReconciliationReference','NORMHelper','NORMCrypto','StatementEngine','NORMDisclosureEvidence','NORMDisclosureCompleteness',
+        'NORMNihracsDisclosureCatalogue','NORMReportingFramework','NORMManualEntry','NORMNarrativeBlocks','NORMReportingReview',
+        'NORMMappingManagement','NORMStartOfYearSetup','NORMImportService','NORMImportModels','NORMAnnualSourceConfiguration','NORMErrorHandling',
+        'NORMAdministeredStatements','NORMStatementEnhancements',
+        'ErpTrialBalanceImporter','RomanTrialBalanceImporter','NORMTextTrialBalanceImporter','NihracsTrialBalanceImporter') | ForEach-Object { Join-Path $root "App_Code/$_.cs" }
+    $refs=Get-ChildItem (Join-Path $root 'bin') -Filter '*.dll' -File
+    Copy-Item -LiteralPath $refs.FullName -Destination $output
+    $assemblyRefs=@($refs|ForEach-Object {"/r:$($_.FullName)"})
+    & $compiler /nologo /target:exe /platform:x64 "/out:$exe" /r:System.Xml.Linq.dll @assemblyRefs /r:System.Configuration.dll /r:System.Data.dll /r:System.Data.DataSetExtensions.dll /r:System.Web.dll /r:System.Web.Extensions.dll @sources (Join-Path $PSScriptRoot 'Tests.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Narrative LocalDB harness compilation failed.' }
     $escaped = [Security.SecurityElement]::Escape($connection)
     [IO.File]::WriteAllText("$exe.config", "<configuration><appSettings><add key='NORM.ConnectionString' value='$escaped'/></appSettings></configuration>")

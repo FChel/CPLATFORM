@@ -21,13 +21,13 @@ public static class NORMImportService
         IList<int> selectedReleaseIds, string user)
     {
         ValidateContent(content, "trial balance");
-        if (String.Equals(NORMHelper.Str(LoadApprovedRelease(agencyReleaseId), "EntityCode"),
-            NihracsTrialBalanceImporter.Agency, StringComparison.OrdinalIgnoreCase))
+        string agency = NORMHelper.Str(LoadApprovedRelease(agencyReleaseId), "EntityCode");
+        if (NihracsTrialBalanceImporter.IsAnnual(content))
         {
             try
             {
-                List<NORMParsedImport> annual = NihracsTrialBalanceImporter.TryParse(content);
-                if (annual == null) { throw new InvalidDataException("Unsupported NIHRACS trial balance layout."); }
+                List<NORMParsedImport> annual = NihracsTrialBalanceImporter.TryParse(content,agency);
+                if (annual == null) { throw new InvalidDataException("Unsupported annual trial balance layout."); }
                 string entity;
                 Dictionary<int, int> selections = AgencySelections(agencyReleaseId, selectedReleaseIds, out entity);
                 foreach (NORMParsedImport population in annual)
@@ -83,8 +83,8 @@ public static class NORMImportService
         NORMAnnualSourceConfiguration annual = NORMAnnualSourceConfiguration.Load(entity, year);
         if (annual == null)
         {
-            if (String.Equals(entity, NihracsTrialBalanceImporter.Agency, StringComparison.OrdinalIgnoreCase))
-            { throw new InvalidOperationException("NIHRACS requires approved annual source configuration."); }
+            if (NihracsTrialBalanceImporter.IsAnnual(content))
+            { throw new InvalidOperationException("annual requires approved annual source configuration."); }
             int release = BindRelease(entity, year, new Dictionary<int, int>());
             return InspectFileForAgency(content, fileName, release, null, user);
         }
@@ -108,9 +108,9 @@ public static class NORMImportService
     private static List<NORMImportPreview> InspectAnnualFile(byte[] content, string fileName, string user,
         NORMAnnualSourceConfiguration annual, bool loadCurrentSources)
     {
-        if (String.Equals(NORMHelper.Str(annual.Entity, "EntityCode"), NihracsTrialBalanceImporter.Agency, StringComparison.OrdinalIgnoreCase))
+        if (NihracsTrialBalanceImporter.IsAnnual(content))
         {
-            return InspectNihracs(content, fileName, user, NihracsTrialBalanceImporter.TryParse(content),
+            return InspectNihracs(content, fileName, user, NihracsTrialBalanceImporter.TryParse(content, NORMHelper.Str(annual.Entity,"EntityCode")),
                 null, loadCurrentSources, annual);
         }
         NORMParsedImport ignored;
@@ -355,7 +355,7 @@ public static class NORMImportService
         IList<NORMParsedImport> annual, IDictionary<int, int> selections, bool loadCurrentSources,
         NORMAnnualSourceConfiguration sourceConfiguration = null)
     {
-        if (annual == null) { throw new InvalidDataException("The NIHRACS workbook signature changed."); }
+        if (annual == null) { throw new InvalidDataException("The annual workbook signature changed."); }
         byte[] bytes = (byte[])content.Clone();
         NORMImportFileContext file = new NORMImportFileContext {
             Token = Guid.NewGuid().ToString("N"), FileName = Path.GetFileName(fileName),
@@ -364,7 +364,7 @@ public static class NORMImportService
         foreach (NORMParsedImport parsed in annual)
         {
             NORMImportFileContext sheet = parsed.SourceFile;
-            if (!sheet.RowsReconciled) { throw new InvalidDataException("NIHRACS worksheet rows do not reconcile."); }
+            if (!sheet.RowsReconciled) { throw new InvalidDataException("annual worksheet rows do not reconcile."); }
             file.RecordCount += sheet.RecordCount;
             file.DetailRowCount += sheet.DetailRowCount;
             file.MetadataRowCount += sheet.MetadataRowCount;
@@ -376,26 +376,28 @@ public static class NORMImportService
         {
             if (sourceConfiguration != null)
             {
-                ResolvePopulation(parsed.Rows[0], sourceConfiguration.Populations);
+                if (parsed.FinancialYear > sourceConfiguration.Year || parsed.FinancialYear < sourceConfiguration.Year - sourceConfiguration.PriorYears)
+                    throw new InvalidDataException("Supply only the approved years. Remove other worksheets before import.");
+                foreach (var balance in parsed.Rows) ResolvePopulation(balance, sourceConfiguration.Populations);
                 parsed.SourceFile = file;
                 results.Add(BuildPopulationPreview(bytes, 0, user, loadCurrentSources, true, parsed, sourceConfiguration.Entity,
-                    sourceConfiguration.Fingerprint, new DataTable(), sourceConfiguration.Year, "NIHRACS consolidated XLSX", sourceConfiguration));
+                    sourceConfiguration.Fingerprint, new DataTable(), sourceConfiguration.Year, "annual consolidated XLSX", sourceConfiguration));
                 continue;
             }
             int releaseId;
             if (!selections.TryGetValue(parsed.FinancialYear, out releaseId))
-            { throw new InvalidDataException("Every NIHRACS year requires an approved release."); }
+            { throw new InvalidDataException("Every annual year requires an approved release."); }
             DataRow release = LoadApprovedRelease(releaseId);
-            if (!String.Equals(NORMHelper.Str(release, "EntityCode"), NihracsTrialBalanceImporter.Agency, StringComparison.OrdinalIgnoreCase) ||
+            if (!String.Equals(NORMHelper.Str(release, "EntityCode"), parsed.AnnualEntity, StringComparison.OrdinalIgnoreCase) ||
                 NORMHelper.Int(release, "FinancialYear") != parsed.FinancialYear)
-            { throw new InvalidDataException("The release does not match the NIHRACS worksheet year."); }
+            { throw new InvalidDataException("The release does not match the annual worksheet year."); }
             DataTable permitted, mappings;
             int currentYear;
             string configuration = PreviewConfiguration(releaseId, null, null, out permitted, out mappings, out currentYear);
             ResolvePopulation(parsed.Rows[0], permitted);
             parsed.SourceFile = file;
             results.Add(BuildPopulationPreview(bytes, releaseId, user, loadCurrentSources, true, parsed,
-                release, configuration, mappings, currentYear, "NIHRACS consolidated XLSX"));
+                release, configuration, mappings, currentYear, "annual consolidated XLSX"));
         }
         SealInspection(file, results, user);
         return results;
@@ -1081,6 +1083,12 @@ public static class NORMImportService
                     if (checkedContent.Add(original.Content) && NORMCrypto.Sha256(original.Content) != original.FileHash)
                     { throw new InvalidDataException("The inspected source bytes changed. Inspect again."); }
                     ValidateCoverage(sources[i].Parsed, currentYears[original.ReleaseId]);
+                    if (original.ReleaseId == 0 && Convert.ToInt32(NORMHelper.Scalar(connection, transaction,
+                        "SELECT COUNT(*) FROM dbo.tblNORM_AnnualSet s WITH(HOLDLOCK) JOIN dbo.tblNORM_ConfigurationRelease c ON c.ConfigurationReleaseId=s.ConfigurationReleaseId " +
+                        "LEFT JOIN dbo.tblNORM_AnnualApproval a WITH(HOLDLOCK) ON a.ConfigurationReleaseId=s.ConfigurationReleaseId " +
+                        "WHERE c.EntityCode=@e AND c.FinancialYear=@y AND c.IsDeactivated=0 AND (a.ConfigurationReleaseId IS NOT NULL OR (s.PreviousReleaseId IS NOT NULL AND @p<c.FinancialYear))",
+                        NORMHelper.P("@e", entity), NORMHelper.P("@y", currentYears[0]), NORMHelper.P("@p", original.FinancialYear))) > 0)
+                        throw new InvalidOperationException("Approved inputs are locked. Import only the open financial year.");
                     NORMSourceScope scope = ExpectedPredecessor(original);
                     NORMSourceScope current = FindCurrentSource(original, scope.Company, scope.Ledger, scope.ReportingStream, connection, transaction);
                     if (current.ImportId != scope.ImportId)
@@ -1181,7 +1189,7 @@ public static class NORMImportService
                 Dictionary<int, int> selections = new Dictionary<int, int>();
                 foreach (NORMImportPreview member in members) { selections.Add(member.FinancialYear, member.ReleaseId); }
                 fresh = InspectNihracs(first.Content, first.FileName, user,
-                    NihracsTrialBalanceImporter.TryParse(first.Content), selections, false);
+                    NihracsTrialBalanceImporter.TryParse(first.Content,first.Entity), selections, false);
             }
             else
             {
@@ -1349,9 +1357,8 @@ public static class NORMImportService
         NORMAnnualSourceConfiguration approval = reviewTransaction == null
             ? NORMAnnualSourceConfiguration.Load(entity, reportingYear)
             : NORMAnnualSourceConfiguration.Read(entity, reportingYear, reviewConnection, reviewTransaction);
-        if (approval == null || approval.Populations.Rows.Count != 1 ||
-            NORMHelper.Str(approval.Populations.Rows[0], "ReportingStream") != "Departmental")
-            throw new InvalidOperationException("A single approved Departmental source population is required.");
+        if (approval == null || approval.Populations.Rows.Count != 1)
+            throw new InvalidOperationException("A single approved source population is required.");
         bool optionalOpening = cashFlowOpening && sourceYear == reportingYear - 2;
         if ((!optionalOpening && sourceYear < reportingYear - approval.PriorYears) || sourceYear > reportingYear)
             throw new InvalidOperationException("FY" + sourceYear + " is outside the required annual source coverage.");
@@ -1359,16 +1366,19 @@ public static class NORMImportService
         string company = NORMHelper.Str(population, "SourceCompanyCode");
         string ledger = NORMHelper.Str(population, "SourceLedger");
         int importId = FindCurrentSource(new NORMImportPreview { Entity = entity, FinancialYear = sourceYear },
-            company, ledger, "Departmental", null, null).ImportId;
+            company, ledger, NORMHelper.Str(population,"ReportingStream"), reviewConnection, reviewTransaction).ImportId;
         if (optionalOpening && importId == 0) return 0;
+        // Rollover reuses the prior approved imports by identity, never by a loose year match.
+        if (sourceYear < reportingYear && NORMReconciliationReference.RetainedImport(entity, reportingYear,
+            NORMHelper.Str(population,"ReportingStream"),sourceYear,importId)) return importId;
         if (importId == 0 || Convert.ToInt32(NORMHelper.Scalar(
             "SELECT COUNT(*) FROM dbo.tblNORM_Import i WHERE i.ImportId=@id AND i.ConfigurationReleaseId IS NULL " +
             "AND i.AnnualSourceApprovalSnapshot=@snapshot AND NOT EXISTS (SELECT 1 FROM dbo.tblNORM_TrialBalanceRow t " +
             "WHERE t.ImportId=i.ImportId AND t.IsDeactivated=0 AND (ISNULL(t.SourceCompanyCode,'')<>@company " +
-            "OR ISNULL(t.SourceLedger,'')<>@ledger OR ISNULL(t.ReportingStream,'')<>'Departmental'))",
+            "OR ISNULL(t.SourceLedger,'')<>@ledger OR ISNULL(t.ReportingStream,'')<>@stream))",
             NORMHelper.P("@id", importId), NORMHelper.P("@snapshot", approval.Snapshot),
-            NORMHelper.P("@company", company), NORMHelper.P("@ledger", ledger ?? ""))) != 1)
-            throw new InvalidOperationException("The retained FY" + sourceYear + " Departmental source is missing or does not match its annual approval.");
+            NORMHelper.P("@company", company), NORMHelper.P("@ledger", ledger ?? ""), NORMHelper.P("@stream",NORMHelper.Str(population,"ReportingStream")))) != 1)
+            throw new InvalidOperationException("The retained FY" + sourceYear + " source is missing or does not match its annual approval.");
         return importId;
     }
 

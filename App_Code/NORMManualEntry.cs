@@ -315,6 +315,7 @@ public static class NORMManualEntry
         DataRow definition = Definitions(run, connection, transaction, true).AsEnumerable().SingleOrDefault(row => NORMHelper.Str(row, "ScheduleCode") == code);
         if (definition == null) throw new InputException("Select a schedule on an eligible calculation.");
         NORMHelper.RequireEntityAccess(NORMHelper.Str(definition, "EntityCode"), connection, transaction);
+        NORMReconciliationReference.RequireOpen(connection,transaction,NORMHelper.Int(definition,"ConfigurationReleaseId"));
         Schedule before = Read(definition, connection, transaction);
         if (before.ContextToken != expected)
             throw new InputException("The schedule or its source changed. Copy your unsaved entries, then reopen the schedule and review the current values before saving again.");
@@ -369,6 +370,8 @@ public static class NORMManualEntry
         Cell previous = (prior ? schedule.Prior : schedule.Current)[row.Key];
         if (amount == previous.Entered && source == previous.Source &&
             (amount == null || (previous.Unit == schedule.Layout.Unit && previous.Precision == schedule.Layout.Precision))) return;
+        if(prior && Convert.ToInt32(NORMHelper.Scalar(connection,transaction,"SELECT COUNT(*) FROM dbo.tblNORM_AnnualSet WHERE ConfigurationReleaseId=@id AND PreviousReleaseId IS NOT NULL",NORMHelper.P("@id",schedule.Release)))>0)
+            throw new InputException("Keep the approved comparative value and source unchanged.");
         if ((prior || previous.Revision != 0) && reason == null)
             throw new InputException(ChangeReasonRequired);
 
@@ -390,10 +393,10 @@ public static class NORMManualEntry
         return History(schedule, 0);
     }
 
-    internal static IEnumerable<string> ReviewPreparers(Schedule schedule)
+    internal static IEnumerable<string> ReviewPreparers(Schedule schedule,bool approvedPrior=false)
     {
         var revisions = NORMHelper.Query(
-            "SELECT RevisionId,PreviousRevisionId,OriginalPriorRevisionId,EnteredBy FROM dbo.tblNORM_ManualValueRevision" +
+            "SELECT RevisionId,PreviousRevisionId,OriginalPriorRevisionId,EnteredBy,ReportingYear FROM dbo.tblNORM_ManualValueRevision" +
             " WHERE EntityCode=@entity AND ReportingStream=@stream AND ScheduleCode=@code AND ReportingYear IN (@year,@prior)",
             NORMHelper.P("@entity", schedule.Entity), NORMHelper.P("@stream", schedule.Stream), NORMHelper.P("@code", schedule.Code),
             NORMHelper.P("@year", schedule.Year), NORMHelper.P("@prior", schedule.Year - 1))
@@ -405,6 +408,7 @@ public static class NORMManualEntry
             long id = pending.Pop();
             DataRow revision;
             if (!seen.Add(id) || !revisions.TryGetValue(id, out revision)) continue;
+            if(approvedPrior && NORMHelper.Int(revision,"ReportingYear")!=schedule.Year) continue;
             yield return NORMHelper.Str(revision, "EnteredBy");
             pending.Push(NORMHelper.Long(revision, "PreviousRevisionId"));
             pending.Push(NORMHelper.Long(revision, "OriginalPriorRevisionId"));
