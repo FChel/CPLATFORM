@@ -198,6 +198,7 @@ public static class NORMStatementEngine
 }
 #endif
 
+#if SERVICE
 // These legacy fixture databases have no approved predecessor.
 public static class NORMReconciliationReference
 {
@@ -206,3 +207,4 @@ public static class NORMReconciliationReference
         return false;
     }
 }
+#endif
