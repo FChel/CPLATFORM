@@ -86,7 +86,7 @@ namespace CPlatform.NORM
                         NORMHelper.P("@version", version), NORMHelper.P("@label", "Mapping change - " + reason),
                         NORMHelper.P("@user", user), NORMHelper.P("@parent", parentReleaseId), NORMHelper.P("@reason", reason));
 
-                    CopyReleaseContent(connection, transaction, parentReleaseId, releaseId, user, IsNihracs(parent));
+                    CopyReleaseContent(connection, transaction, parentReleaseId, releaseId, user, HasReportingHierarchy(parent));
                     Audit(connection, transaction, "MAPPING_DRAFT_CREATED", releaseId,
                         "Draft " + version + " created from approved release " + parentReleaseId.ToString(CultureInfo.InvariantCulture) + ". Reason: " + reason, user);
                     transaction.Commit();
@@ -181,28 +181,56 @@ namespace CPlatform.NORM
             return release.IsNull("ParentConfigurationReleaseId") && Text(release, "StatusCode") == "Draft";
         }
 
-        private static void CopyReleaseContent(OleDbConnection c, OleDbTransaction t, int source, int target, string user, bool nihracs)
+        internal static int RollForward(OleDbConnection c,OleDbTransaction t,int release,string actor)
+        {
+            var from=NORMHelper.Query(c,t,"SELECT c.EntityCode,c.FinancialYear,e.EntityName,e.SourceApprovalSnapshot,e.PriorYearsRequired FROM dbo.tblNORM_AnnualApproval a "+
+                "JOIN dbo.tblNORM_ConfigurationRelease c ON c.ConfigurationReleaseId=a.ConfigurationReleaseId JOIN dbo.tblNORM_ReportingEntity e ON e.EntityCode=c.EntityCode AND e.FinancialYear=c.FinancialYear "+
+                "JOIN dbo.tblNORM_AdminUser u ON u.UserId=@actor AND u.RoleCode='Administrator' AND u.IsDeactivated=0 WHERE a.ConfigurationReleaseId=@r AND e.IsDeactivated=0",
+                NORMHelper.P("@actor",actor),NORMHelper.P("@r",release));
+            if(from.Rows.Count!=1) throw new UnauthorizedAccessException();
+            var row=from.Rows[0];
+            int year=NORMHelper.Int(row,"FinancialYear")+1;
+            string entity=Text(row,"EntityCode");
+            foreach(string table in new[]{"ReportingEntity","ConfigurationRelease","Import"})
+                if(Convert.ToInt32(NORMHelper.Scalar(c,t,"SELECT COUNT(*) FROM dbo.tblNORM_"+table+" WITH(UPDLOCK,HOLDLOCK) WHERE EntityCode=@e AND FinancialYear=@y",NORMHelper.P("@e",entity),NORMHelper.P("@y",year)))!=0)
+                    throw new DraftAccountingException("The target year already contains data. Check the reporting population.");
+            var xml=System.Xml.Linq.XElement.Parse(Text(row,"SourceApprovalSnapshot"));
+            xml.SetAttributeValue("year",year);
+            string snapshot=xml.ToString(System.Xml.Linq.SaveOptions.DisableFormatting);
+            NORMHelper.Exec(c,t,"INSERT dbo.tblNORM_ReportingEntity(FinancialYear,EntityCode,EntityName,PriorYearsRequired,SourceApprovalSnapshot,SourceApprovalHash) VALUES(@y,@e,@name,@prior,@snapshot,@hash)",
+                NORMHelper.P("@y",year),NORMHelper.P("@e",entity),NORMHelper.P("@name",Text(row,"EntityName")),NORMHelper.P("@prior",row["PriorYearsRequired"]),NORMHelper.P("@snapshot",snapshot),NORMHelper.P("@hash",NORMCrypto.Sha256(Encoding.Unicode.GetBytes(snapshot))));
+            int target=Convert.ToInt32(NORMHelper.Scalar(c,t,"INSERT dbo.tblNORM_ConfigurationRelease(FinancialYear,EntityCode,VersionCode,ReleaseLabel,StatusCode,CreatedBy,ChangeReason) "+
+                "OUTPUT inserted.ConfigurationReleaseId VALUES(@y,@e,@v,@label,'Draft',@u,'Annual rollover')",NORMHelper.P("@y",year),NORMHelper.P("@e",entity),NORMHelper.P("@v","FY"+year+"-01"),NORMHelper.P("@label","Annual preparation FY"+year),NORMHelper.P("@u",actor)));
+            CopyReleaseContent(c,t,release,target,actor,true,true);
+            NORMHelper.Exec(c,t,"INSERT dbo.tblNORM_EquityAccount SELECT @target,GlCode,Component,Mandatory FROM dbo.tblNORM_EquityAccount WHERE ConfigurationReleaseId=@r",NORMHelper.P("@target",target),NORMHelper.P("@r",release));
+            NORMHelper.Exec(c,t,"INSERT dbo.tblNORM_AnnualSet(ConfigurationReleaseId,ReportingStream,PreviousReleaseId,InventoryAuthority) SELECT @target,ReportingStream,ConfigurationReleaseId,InventoryAuthority FROM dbo.tblNORM_AnnualSet WHERE ConfigurationReleaseId=@r",NORMHelper.P("@target",target),NORMHelper.P("@r",release));
+            NORMHelper.Exec(c,t,"UPDATE dbo.tblNORM_YearSetup SET IsCurrent=0,UpdatedBy=@u,UpdatedUtc=SYSUTCDATETIME() WHERE EntityCode=@e AND IsCurrent=1",NORMHelper.P("@u",actor),NORMHelper.P("@e",entity));
+            NORMHelper.Exec(c,t,"INSERT dbo.tblNORM_YearSetup(EntityCode,CurrentFinancialYear,IsCurrent,UpdatedBy) VALUES(@e,@y,1,@u)",NORMHelper.P("@e",entity),NORMHelper.P("@y",year),NORMHelper.P("@u",actor));
+            return target;
+        }
+
+        private static void CopyReleaseContent(OleDbConnection c, OleDbTransaction t, int source, int target, string user, bool nihracs, bool rollover=false)
         {
             NORMHelper.Exec(c, t,
                 "INSERT dbo.tblNORM_EntityLedger (ConfigurationReleaseId,FinancialYear,EntityCode,SourceCompanyCode,SourceLedger,ReportingStream,IsRequired,IsDeactivated) " +
-                "SELECT @target,FinancialYear,EntityCode,SourceCompanyCode,SourceLedger,ReportingStream,IsRequired,IsDeactivated " +
+                "SELECT @target,"+(rollover?"FinancialYear+1":"FinancialYear")+",EntityCode,SourceCompanyCode,SourceLedger,ReportingStream,IsRequired,IsDeactivated " +
                 "FROM dbo.tblNORM_EntityLedger WHERE ConfigurationReleaseId=@source",
                 NORMHelper.P("@target", target), NORMHelper.P("@source", source));
             NORMHelper.Exec(c, t,
                 "INSERT dbo.tblNORM_AccountMap (ConfigurationReleaseId,FinancialYear,EntityCode,GlCode,GlDescription,AccountType,StatementLine,NoteSubLine,CashFlowClass,MappingRationale,IsDeactivated) " +
-                "SELECT @target,FinancialYear,EntityCode,GlCode,GlDescription,AccountType,StatementLine,NoteSubLine,CashFlowClass,MappingRationale,IsDeactivated " +
+                "SELECT @target,"+(rollover?"FinancialYear+1":"FinancialYear")+",EntityCode,GlCode,GlDescription,AccountType,StatementLine,NoteSubLine,CashFlowClass,MappingRationale,IsDeactivated " +
                 "FROM dbo.tblNORM_AccountMap WHERE ConfigurationReleaseId=@source",
                 NORMHelper.P("@target", target), NORMHelper.P("@source", source));
             string hierarchyColumn = NORMStatementEngine.HasEmployeeHierarchy(c, t) ? ",ParentLineCode" : "";
             if (HasMappingDescriptions(c, t)) hierarchyColumn += ",MappingDescription";
             NORMHelper.Exec(c, t,
                 "INSERT dbo.tblNORM_StatementLine (ConfigurationReleaseId,FinancialYear,EntityCode,StatementCode,SeqNo,LineType,LineCode,LineLabel,NoteRef,NaturalSign,CalculationKind,FormulaSpec,IsClickable,IsDeactivated" + hierarchyColumn + ") " +
-                "SELECT @target,FinancialYear,EntityCode,StatementCode,SeqNo,LineType,LineCode,LineLabel,NoteRef,NaturalSign,CalculationKind,FormulaSpec,IsClickable,IsDeactivated" + hierarchyColumn + " " +
+                "SELECT @target,"+(rollover?"FinancialYear+1":"FinancialYear")+",EntityCode,StatementCode,SeqNo,LineType,LineCode,LineLabel,NoteRef,NaturalSign,CalculationKind,FormulaSpec,IsClickable,IsDeactivated" + hierarchyColumn + " " +
                 "FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@source",
                 NORMHelper.P("@target", target), NORMHelper.P("@source", source));
-            NORMHelper.Exec(c, t,
+            if(!rollover) NORMHelper.Exec(c, t,
                 "INSERT dbo.tblNORM_PublishedFigure (ConfigurationReleaseId,FinancialYear,EntityCode,StatementCode,LineCode,AmountCurrent,AmountPrior,SourceReference,IsDeactivated) " +
-                "SELECT @target,FinancialYear,EntityCode,StatementCode,LineCode,AmountCurrent,AmountPrior,SourceReference,IsDeactivated " +
+                "SELECT @target,"+(rollover?"FinancialYear+1":"FinancialYear")+",EntityCode,StatementCode,LineCode,AmountCurrent,AmountPrior,SourceReference,IsDeactivated " +
                 "FROM dbo.tblNORM_PublishedFigure WHERE ConfigurationReleaseId=@source",
                 NORMHelper.P("@target", target), NORMHelper.P("@source", source));
 
@@ -230,19 +258,19 @@ namespace CPlatform.NORM
                     "INSERT dbo.tblNORM_NarrativeTemplate (ConfigurationReleaseId,DisclosureCode,NarrativeType,TemplateText,IsDeactivated) " +
                     "SELECT @target,DisclosureCode,NarrativeType,TemplateText,IsDeactivated FROM dbo.tblNORM_NarrativeTemplate WHERE ConfigurationReleaseId=@source",
                     NORMHelper.P("@target", target), NORMHelper.P("@source", source));
-            if (TableExists(c, t, "tblNORM_NarrativeBlock"))
+            if (!rollover && TableExists(c, t, "tblNORM_NarrativeBlock"))
                 NORMNarrativeBlocks.CopySuccessor(c, t, source, target, user);
-            if (TableExists(c, t, "tblNORM_SourceFigure"))
+            if (!rollover && TableExists(c, t, "tblNORM_SourceFigure"))
                 NORMHelper.Exec(c, t,
                     "INSERT dbo.tblNORM_SourceFigure (ConfigurationReleaseId,FinancialYear,EntityCode,StatementCode,LineCode,FigureType,Amount,SourceReference,SourceUrl,IsDeactivated) " +
-                    "SELECT @target,FinancialYear,EntityCode,StatementCode,LineCode,FigureType,Amount,SourceReference,SourceUrl,IsDeactivated FROM dbo.tblNORM_SourceFigure WHERE ConfigurationReleaseId=@source",
+                    "SELECT @target,"+(rollover?"FinancialYear+1":"FinancialYear")+",EntityCode,StatementCode,LineCode,FigureType,Amount,SourceReference,SourceUrl,IsDeactivated FROM dbo.tblNORM_SourceFigure WHERE ConfigurationReleaseId=@source",
                     NORMHelper.P("@target", target), NORMHelper.P("@source", source));
         }
 
         public static byte[] BuildEditableWorkbook(int releaseId)
         {
             DataRow release = DraftRelease(releaseId);
-            Dictionary<string, string> hierarchy = IsNihracs(release) ? NORMStatementEngine.LoadHierarchyAccountTypes(releaseId) : null;
+            Dictionary<string, string> hierarchy = HasReportingHierarchy(release) ? NORMStatementEngine.LoadHierarchyAccountTypes(releaseId) : null;
             DataTable mappings = NORMHelper.Query(
                 "SELECT GlCode,GlDescription,AccountType,StatementLine,NoteSubLine,CashFlowClass " +
                 "FROM dbo.tblNORM_AccountMap WHERE ConfigurationReleaseId=@release AND IsDeactivated=0 ORDER BY GlCode",
@@ -463,7 +491,7 @@ namespace CPlatform.NORM
             if (!String.Equals(Path.GetExtension(fileName), ".xlsx", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("The mapping workbook must be an .xlsx file.");
             DataRow release = DraftRelease(releaseId);
             int parentId = NORMHelper.Int(release, "ParentConfigurationReleaseId");
-            Dictionary<string, string> hierarchy = IsNihracs(release) ? NORMStatementEngine.LoadHierarchyAccountTypes(releaseId) : null;
+            Dictionary<string, string> hierarchy = HasReportingHierarchy(release) ? NORMStatementEngine.LoadHierarchyAccountTypes(releaseId) : null;
             int importId = MappingSourceImportId(parentId, release);
             string hash = NORMCrypto.Sha256(content);
             Dictionary<string, DataRow> existing = NORMHelper.Query("SELECT * FROM dbo.tblNORM_AccountMap WHERE ConfigurationReleaseId=@release AND IsDeactivated=0", NORMHelper.P("@release", releaseId))
@@ -571,6 +599,7 @@ namespace CPlatform.NORM
                     if (current.Rows.Count != 1 || !Same(Text(current.Rows[0], "ContentHash"), Text(release, "ContentHash")))
                         throw new InvalidOperationException("The mapping draft changed during validation. Download a fresh workbook and try again.");
                     NORMHelper.RequireEntityAccess(Text(release, "EntityCode"), connection, transaction);
+                    NORMReconciliationReference.RequireOpen(connection, transaction,releaseId);
                     foreach (MappingRow item in rows.Where(x => x.Changed))
                         PersistMappingChange(connection, transaction, release, releaseId, item, hash, user);
                     NORMHelper.Exec(connection, transaction, "UPDATE dbo.tblNORM_ConfigurationRelease SET ContentHash=@hash,ReviewedBy=NULL,ReviewedUtc=NULL WHERE ConfigurationReleaseId=@release AND StatusCode='Draft'", NORMHelper.P("@hash", hash), NORMHelper.P("@release", releaseId));
@@ -620,7 +649,7 @@ namespace CPlatform.NORM
             Action<OleDbConnection, OleDbTransaction, DataRow, int, int> edit)
         {
             if (NORMDisclosureEvidence.FindNihracsDraftStatementRun(runId) != runId)
-                throw new DraftAccountingException("Open the current NIHRACS draft before editing.");
+                throw new DraftAccountingException("Open the current annual draft before editing.");
             using (var connection = NORMHelper.OpenConnection())
             using (var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted))
             {
@@ -628,24 +657,35 @@ namespace CPlatform.NORM
                     "SELECT c.* FROM dbo.tblNORM_ConfigurationRelease c WITH (UPDLOCK,HOLDLOCK) " +
                     "JOIN dbo.tblNORM_CalculationRun r ON r.ConfigurationReleaseId=c.ConfigurationReleaseId " +
                     "JOIN dbo.tblNORM_ValidationResult v ON v.CalculationRunId=r.CalculationRunId " +
-                    "WHERE c.ConfigurationReleaseId=@release AND c.EntityCode='NIHRACS' AND c.FinancialYear=2026 " +
+                    "WHERE c.ConfigurationReleaseId=@release " +
                     "AND c.StatusCode='Draft' AND c.IsDeactivated=0 AND r.CalculationRunId=@run AND r.StatusCode='Complete' AND r.IsDeactivated=0 " +
                     "AND v.CheckCode='DRAFT_MAPPING_REVIEW' AND v.DetailText=CONVERT(nvarchar(20)," + NORMStatementEngine.DraftRevisionSql + ")",
                     NORMHelper.P("@release", releaseId), NORMHelper.P("@run", runId));
                 if (draft.Rows.Count != 1) throw new DraftAccountingException("The draft changed. Reopen the current reconciliation.");
-                NORMHelper.RequireEntityAccess("NIHRACS", connection, transaction);
+                string entity = Text(draft.Rows[0],"EntityCode");
+                int fy = NORMHelper.Int(draft.Rows[0],"FinancialYear");
+                NORMHelper.RequireEntityAccess(entity, connection, transaction);
+                NORMReconciliationReference.RequireOpen(connection, transaction, releaseId);
+                if(prior && Convert.ToInt32(NORMHelper.Scalar(connection,transaction,"SELECT COUNT(*) FROM dbo.tblNORM_AnnualSet WHERE ConfigurationReleaseId=@r AND PreviousReleaseId IS NOT NULL", NORMHelper.P("@r",releaseId)))>0)
+                    throw new DraftAccountingException("The comparative is the approved prior reporting set.");
                 int periodRun = prior ? Convert.ToInt32(NORMHelper.Scalar(connection, transaction,
                     NORMStatementEngine.ComparativeRunSql, NORMHelper.P("@run", runId))) : runId;
                 DataTable source = NORMHelper.Query(connection, transaction,
                     "SELECT i.ImportId,i.FinancialYear FROM dbo.tblNORM_CalculationRun r " +
                     "JOIN dbo.tblNORM_Import i ON i.ImportId=r.ImportId WHERE r.CalculationRunId=@run " +
-                    "AND i.EntityCode='NIHRACS' AND i.FinancialYear=@year AND i.IsDeactivated=0",
-                    NORMHelper.P("@run", periodRun), NORMHelper.P("@year", prior ? 2025 : 2026));
+                    "AND i.EntityCode=@entity AND i.FinancialYear=@year AND i.IsDeactivated=0",
+                    NORMHelper.P("@run", periodRun), NORMHelper.P("@entity",entity), NORMHelper.P("@year", prior ? fy-1 : fy));
                 if (source.Rows.Count != 1) throw new DraftAccountingException("There is no retained calculation for that year.");
                 edit(connection, transaction, draft.Rows[0], NORMHelper.Int(source.Rows[0], "ImportId"),
                     NORMHelper.Int(source.Rows[0], "FinancialYear"));
                 transaction.Commit();
             }
+        }
+
+        public static void SaveReference(int runId, int releaseId, int year, string version, string source, string text)
+        {
+            EditAccountingDraft(runId, releaseId, false, (c,t,draft,import,fy) =>
+                NORMReconciliationReference.Save(c,t,releaseId,fy,year,version,source,text));
         }
 
         public static void SavePresentationAdjustment(int runId, int releaseId, bool prior, string line, int amount)
@@ -683,8 +723,11 @@ namespace CPlatform.NORM
             if (gl.Length == 0 || gl.Length > 20 || target.Length == 0 || target.Length > 120 || reason.Length < 5 || reason.Length > 500)
                 throw new DraftAccountingException("Choose an account and classification and enter a change reason of 5 to 500 characters.");
             var types = NORMStatementEngine.LoadHierarchyAccountTypes(releaseId);
-            string kind;
-            if (!types.TryGetValue(target, out kind)) throw new DraftAccountingException("Choose an active reporting detail classification.");
+            string kind = null;
+            bool keepFinancial = target == "~";
+            if (keepFinancial && (cashTarget == null || cashTarget == "~"))
+                throw new DraftAccountingException("Choose a cash-flow classification to change.");
+            if (!keepFinancial && !types.TryGetValue(target, out kind)) throw new DraftAccountingException("Choose an active reporting detail classification.");
             if (!String.IsNullOrEmpty(cashTarget) && cashTarget != "~" && !CashFlowOptions(releaseId).ContainsKey(cashTarget))
                 throw new DraftAccountingException("Choose an active cash-flow classification.");
             EditAccountingDraft(runId, releaseId, prior, (c, t, draft, import, year) =>
@@ -697,16 +740,17 @@ namespace CPlatform.NORM
                     "SELECT * FROM dbo.tblNORM_AccountMap WHERE ConfigurationReleaseId=@release AND GlCode=@gl AND IsDeactivated=0",
                     NORMHelper.P("@release", releaseId), NORMHelper.P("@gl", gl)).AsEnumerable().SingleOrDefault();
                 var item = new MappingRow { GlCode = gl, GlDescription = before == null ? Text(accounts.Rows[0], "GlText") : Text(before, "GlDescription"),
-                    Before = before, StatementLine = target, AccountType = kind,
+                    Before = before, StatementLine = keepFinancial ? Text(before, "StatementLine") : target,
+                    AccountType = keepFinancial ? Text(before, "AccountType") : kind,
                     CashFlowClass = cashTarget == null || cashTarget == "~" ? Text(before, "CashFlowClass") : cashTarget,
-                    NoteSubLine = "", Reason = reason };
+                    NoteSubLine = keepFinancial ? Text(before, "NoteSubLine") : "", Reason = reason };
                 if (before != null && !Different(before, item)) return;
                 string user = NORMHelper.CurrentUserId();
                 string hash = NORMCrypto.Sha256("Direct GL mapping|" + Text(draft, "ContentHash") + "|" + gl + "|" + target + "|" + item.CashFlowClass + "|" + reason);
                 PersistMappingChange(c, t, draft, releaseId, item, hash, user);
                 NORMHelper.Exec(c, t, "UPDATE dbo.tblNORM_ConfigurationRelease SET ContentHash=@hash,ReviewedBy=NULL,ReviewedUtc=NULL WHERE ConfigurationReleaseId=@release",
                     NORMHelper.P("@hash", hash), NORMHelper.P("@release", releaseId));
-                Audit(c, t, "MAPPING_ACCOUNT_CHANGED", releaseId, gl + " mapped directly to " + target + ". " + reason, user);
+                Audit(c, t, "MAPPING_ACCOUNT_CHANGED", releaseId, gl + " financial " + item.StatementLine + ", cash " + item.CashFlowClass + ". " + reason, user);
             });
         }
 
@@ -770,7 +814,7 @@ namespace CPlatform.NORM
             DataRow release = DraftRelease(releaseId);
             if (!NORMStatementEngine.HasEmployeeHierarchy(null, null) || !NORMStatementEngine.HasReportedAmounts())
                 return null;
-            if (IsNihracs(release))
+            if (HasReportingHierarchy(release))
             {
                 if (!NORMReportingFramework.HasHierarchyNoteSource(null, null)) return null;
                 return NORMHelper.Query("SELECT LineCode,LineLabel,IsDeactivated,StatementCode," + MappingDescriptionColumn(null, null) + " FROM dbo.tblNORM_StatementLine " +
@@ -803,7 +847,7 @@ namespace CPlatform.NORM
 
         public static DataTable NihracsCategoryParents(int releaseId)
         {
-            if (!IsNihracs(DraftRelease(releaseId)) || !NORMReportingFramework.HasHierarchyNoteSource(null, null)) return null;
+            if (!HasReportingHierarchy(DraftRelease(releaseId)) || !NORMReportingFramework.HasHierarchyNoteSource(null, null)) return null;
             return NORMHelper.Query(ReportingParentsSql + " ORDER BY s.StatementCode,s.SeqNo",
                 NORMHelper.P("@release", releaseId));
         }
@@ -825,21 +869,22 @@ namespace CPlatform.NORM
             {
                 try
                 {
-                    DataTable releases = NORMHelper.Query(c, t, "SELECT EntityCode,FinancialYear FROM dbo.tblNORM_ConfigurationRelease WITH (UPDLOCK,HOLDLOCK) " +
+                    DataTable releases = NORMHelper.Query(c, t, "SELECT ConfigurationReleaseId,EntityCode,FinancialYear FROM dbo.tblNORM_ConfigurationRelease WITH (UPDLOCK,HOLDLOCK) " +
                         "WHERE ConfigurationReleaseId=@release AND IsDeactivated=0 AND StatusCode='Draft'", NORMHelper.P("@release", releaseId));
                     if (releases.Rows.Count != 1)
                         throw new InvalidOperationException("Only a draft configuration release can be changed.");
                     string entity = Text(releases.Rows[0], "EntityCode");
                     NORMHelper.RequireEntityAccess(entity, c, t);
+                    NORMReconciliationReference.RequireOpen(c, t,releaseId);
                     if (!NORMStatementEngine.HasEmployeeHierarchy(c, t))
                         throw new InvalidOperationException("The Employee benefits pilot schema is required.");
-                    bool nihracs = IsNihracs(releases.Rows[0]);
+                    bool nihracs = HasReportingHierarchy(releases.Rows[0]);
                     string statement = "SOCI";
                     string lineType = nihracs ? NORMStatementEngine.HierarchyDetailType : NORMStatementEngine.EmployeeDetailType;
                     if (nihracs)
                     {
                         if (!NORMReportingFramework.HasHierarchyNoteSource(c, t))
-                            throw new InvalidOperationException("The NIHRACS reporting hierarchy schema is required.");
+                            throw new InvalidOperationException("The annual reporting hierarchy schema is required.");
                         DataTable parents = NORMHelper.Query(c, t, ReportingParentsSql + " AND s.LineCode=@parent",
                             NORMHelper.P("@release", releaseId), NORMHelper.P("@parent", parentCode));
                         if (parents.Rows.Count != 1)
@@ -895,7 +940,7 @@ namespace CPlatform.NORM
                         NORMHelper.Exec(c, t, "UPDATE dbo.tblNORM_StatementLine SET LineLabel=@label,IsDeactivated=@inactive WHERE StatementLineId=@line",
                             NORMHelper.P("@label", label), NORMHelper.P("@inactive", deactivate), NORMHelper.P("@line", NORMHelper.Int(existing, "StatementLineId")));
                         action = (deactivate ? "Deactivated " : inactive ? "Reactivated " : "Updated ") + Text(existing, "LineCode") +
-                            " (" + Text(existing, "LineLabel") + (deactivate ? ")" : " → " + label + ")");
+                            " (" + Text(existing, "LineLabel") + (deactivate ? ")" : " â†’ " + label + ")");
                     }
                     NORMHelper.Exec(c, t, "UPDATE dbo.tblNORM_ConfigurationRelease SET ContentHash=@hash,ReviewedBy=NULL,ReviewedUtc=NULL " +
                         "WHERE ConfigurationReleaseId=@release", NORMHelper.P("@hash", NORMCrypto.Sha256(Guid.NewGuid().ToString())),
@@ -916,12 +961,13 @@ namespace CPlatform.NORM
             using (OleDbConnection c = NORMHelper.OpenConnection())
             using (OleDbTransaction t = c.BeginTransaction(IsolationLevel.Serializable))
             {
-                DataTable releases = NORMHelper.Query(c, t, "SELECT EntityCode,FinancialYear FROM dbo.tblNORM_ConfigurationRelease WITH (UPDLOCK,HOLDLOCK) " +
+                DataTable releases = NORMHelper.Query(c, t, "SELECT ConfigurationReleaseId,EntityCode,FinancialYear FROM dbo.tblNORM_ConfigurationRelease WITH (UPDLOCK,HOLDLOCK) " +
                     "WHERE ConfigurationReleaseId=@release AND IsDeactivated=0 AND StatusCode='Draft'", NORMHelper.P("@release", releaseId));
                 if (releases.Rows.Count != 1) throw new InvalidOperationException("Only a draft configuration release can be changed.");
                 NORMHelper.RequireEntityAccess(Text(releases.Rows[0], "EntityCode"), c, t);
+                    NORMReconciliationReference.RequireOpen(c, t,releaseId);
 
-                bool nihracs = IsNihracs(releases.Rows[0]);
+                bool nihracs = HasReportingHierarchy(releases.Rows[0]);
                 string column = editMappingDescription ? "MappingDescription" : "LineLabel";
                 if (editMappingDescription && !HasMappingDescriptions(c, t))
                     throw new InvalidOperationException("Install the mapping descriptions schema before editing mapping descriptions.");
@@ -1008,11 +1054,11 @@ namespace CPlatform.NORM
             {
                 if (NORMStatementEngine.HasEmployeeHierarchy(null, null))
                 {
-                    hierarchy = IsNihracs(release) ? NORMStatementEngine.LoadHierarchyAccountTypes(releaseId) : null;
+                    hierarchy = HasReportingHierarchy(release) ? NORMStatementEngine.LoadHierarchyAccountTypes(releaseId) : null;
                     if (hierarchy != null)
                     {
                         if (!NORMReportingFramework.HasHierarchyNoteSource(null, null) || !NORMStatementEngine.HasReportedAmounts())
-                            result.Errors.Add("The NIHRACS reporting hierarchy schema is required.");
+                            result.Errors.Add("The annual reporting hierarchy schema is required.");
                         hierarchyEvent = ReportingHierarchyEvent;
                     }
                     else if (NORMStatementEngine.ValidateEmployeeHierarchy(releaseId) != null)
@@ -1064,7 +1110,16 @@ namespace CPlatform.NORM
             }
 
             int year = NORMHelper.Int(release, "FinancialYear");
-            int importId = MappingSourceImportId(NORMHelper.Int(release, "ParentConfigurationReleaseId"), release);
+            int importId = 0;
+            try { importId = MappingSourceImportId(NORMHelper.Int(release, "ParentConfigurationReleaseId"), release); }
+            catch (InvalidOperationException error)
+            {
+                if (hierarchy == null) throw;
+                result.Errors.Add(error.Message);
+            }
+            if (hierarchy != null)
+                mapped.UnionWith(NORMHelper.Query("SELECT GlCode FROM dbo.tblNORM_EquityAccount WHERE ConfigurationReleaseId=@r",
+                    NORMHelper.P("@r", NORMHelper.Int(release, "ConfigurationReleaseId"))).AsEnumerable().Select(row => Text(row, "GlCode")));
             var unmappedAccounts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             ValidateSourceMappings(result, mapped, unmappedAccounts, importId, hierarchy != null, year);
             if (hierarchy != null)
@@ -1120,12 +1175,14 @@ namespace CPlatform.NORM
         public static void Approve(int releaseId, bool warningsAcknowledged, string user)
         {
             if (!NORMHelper.HasAdminAccess()) throw new UnauthorizedAccessException("Administrator access is required to approve a mapping release.");
+            if(Convert.ToInt32(NORMHelper.Scalar("SELECT COUNT(*) FROM dbo.tblNORM_AnnualSet WHERE ConfigurationReleaseId=@id",NORMHelper.P("@id",releaseId)))!=0)
+                throw new DraftAccountingException("Use Submit and review for an annual reporting set.");
             DataRow release = DraftRelease(releaseId); NORMMappingValidation validation = Validate(releaseId);
             if (!validation.CanApprove) throw new InvalidOperationException("Resolve all mapping validation errors before approval.");
             if (validation.ChangedCount == 0 && !validation.HierarchyChanged) throw new InvalidOperationException("The draft contains no recorded mapping or Employee benefits category changes.");
             if (validation.Warnings.Count > 0 && !warningsAcknowledged) throw new InvalidOperationException("Acknowledge the mapping warnings before approval.");
             string contentHash = MappingHash(releaseId);
-            if (IsNihracs(release) && NORMStatementEngine.LoadHierarchyAccountTypes(releaseId) != null)
+            if (HasReportingHierarchy(release) && NORMStatementEngine.LoadHierarchyAccountTypes(releaseId) != null)
                 contentHash = NORMCrypto.Sha256(contentHash + "|" + NORMStatementEngine.ConfigurationFingerprint(releaseId));
             using (OleDbConnection connection = NORMHelper.OpenConnection())
             using (OleDbTransaction transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted))
@@ -1143,7 +1200,7 @@ namespace CPlatform.NORM
                         NORMHelper.P("@hash", contentHash), NORMHelper.P("@user", user), NORMHelper.P("@release", releaseId));
                     Audit(connection, transaction, "MAPPING_RELEASE_APPROVED", releaseId,
                         "Release " + NORMHelper.Str(release, "VersionCode") + " approved with " + validation.ChangedCount + " changed account(s)" +
-                        (validation.HierarchyChanged ? (IsNihracs(release) ? " and reporting category changes" : " and Employee benefits category changes") : "") +
+                        (validation.HierarchyChanged ? (HasReportingHierarchy(release) ? " and reporting category changes" : " and Employee benefits category changes") : "") +
                         "; content SHA-256 " + contentHash + ".", user);
                     transaction.Commit();
                 }
@@ -1155,7 +1212,7 @@ namespace CPlatform.NORM
         {
             DataRow release = Release(releaseId);
             if (!String.Equals(NORMHelper.Str(release, "StatusCode"), "Approved", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Approve the mapping release before recalculating.");
-            if (IsNihracs(release) && NORMStatementEngine.LoadHierarchyAccountTypes(releaseId) != null)
+            if (HasReportingHierarchy(release) && NORMStatementEngine.LoadHierarchyAccountTypes(releaseId) != null)
             {
                 string entity = Text(release, "EntityCode");
                 int year = NORMHelper.Int(release, "FinancialYear");
@@ -1204,18 +1261,19 @@ namespace CPlatform.NORM
             DataRow release = DraftRelease(releaseId);
             string entity = Text(release, "EntityCode");
             int year = NORMHelper.Int(release, "FinancialYear");
-            if (!IsNihracs(release) || !NORMReportingFramework.HasHierarchyNoteSource(null, null) ||
+            if (!HasReportingHierarchy(release) || !NORMReportingFramework.HasHierarchyNoteSource(null, null) ||
                 !NORMReportingFramework.UsesNihracsHierarchy(entity, year, releaseId))
-                throw new InvalidOperationException("Draft calculation review requires the NIHRACS reporting hierarchy.");
+                throw new InvalidOperationException("Draft calculation review requires the annual reporting hierarchy.");
             int importId = NORMImportService.FindCurrentAnnualDepartmentalImport(entity, year);
             int comparativeImport = NORMImportService.FindAnnualDepartmentalImport(entity, year, year - 1);
             int openingImport = NORMImportService.FindAnnualDepartmentalImport(entity, year, year - 2, cashFlowOpening: true);
             return NORMStatementEngine.RunAnnualDraftReview(importId, comparativeImport, releaseId, user, openingImport);
         }
 
-        private static bool IsNihracs(DataRow release)
+        private static bool HasReportingHierarchy(DataRow release)
         {
-            return Same(Text(release, "EntityCode"), "NIHRACS") && NORMHelper.Int(release, "FinancialYear") == 2026;
+            return NORMReportingFramework.UsesNihracsHierarchy(Text(release, "EntityCode"), NORMHelper.Int(release, "FinancialYear"),
+                NORMHelper.Int(release, "ConfigurationReleaseId"));
         }
 
         private static string MappingHash(int releaseId)

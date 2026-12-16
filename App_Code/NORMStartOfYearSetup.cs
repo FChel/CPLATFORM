@@ -159,7 +159,11 @@ public static class NORMStartOfYearSetup
                     NORMHelper.Int(current.Rows[0], "YearSetupId") != expectedSetupId || !expectedUpdatedUtc.HasValue ||
                     Convert.ToDateTime(current.Rows[0]["UpdatedUtc"]) != expectedUpdatedUtc.Value))
                     throw new InvalidOperationException("The current designation changed. Reload Year Setup before saving.");
-                RequireApprovedYear(entityCode, financialYear, connection, transaction);
+                // Initial annual mapping needs a designated year before a mapping release exists.
+                if (NORMAnnualSourceConfiguration.Load(entityCode, financialYear, connection, transaction) == null)
+                    RequireApprovedYear(entityCode, financialYear, connection, transaction);
+                else if (!NORMHelper.HasAdminAccess())
+                    throw new UnauthorizedAccessException("Only an administrator can designate an annual reporting year.");
                 string previous = current.Rows.Count == 0 ? "not designated" : Convert.ToString(current.Rows[0]["CurrentFinancialYear"]);
                 NORMHelper.Exec(connection, transaction,
                     "UPDATE dbo.tblNORM_YearSetup SET IsCurrent=0,UpdatedBy=@user,UpdatedUtc=SYSUTCDATETIME() " +

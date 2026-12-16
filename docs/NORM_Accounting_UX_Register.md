@@ -27,3 +27,28 @@ This register records the Owner's Reconciliation 03 identifiers alongside earlie
 | UI-05 | Consistent overall styling | Accounting work reuses existing NORM tables and controls. Wider styling work deferred. |
 
 Sources include the NORM BRD Compliance Assessment of 6 December 2026, the Increment 6 readiness record and the retained Accounting Reconciliation 01 and 02 review packages. The consulted local records did not contain an earlier register with these identifiers.
+
+## Accounting Reconciliation 04 · Owner findings, 16 December 2026
+
+These entries update the earlier dispositions for NIHRACS FY2026 Departmental drafts. Local verification covers synthetic draft calculations. Owner confirmation on the deployed data remains open.
+
+| ID | Owner finding | AR04 disposition |
+|---|---|---|
+| NAV-02 | Run 51 silently changed to Employee Pilot 28. | Workspace selector shows entity, year, stream, version, status and run. Explicit links retain the selected run and mapping release. Stale runs require reselection. |
+| NAV-03 / NAV-04 | Income comparison stopped at one statement. | Four linked comparisons and an exception list include supporting lines even when differences cancel. The two uses of 2.2A open separately. |
+| REF-01 | Green cash indicators gave false assurance. | Compare presented amounts separately for both years. Placement follows each amount. Highlight differences, flag incomplete calculations and show missing results. |
+| REF-02 | Reference origin and corrections were obscure. | External references and history shows sourced versions by release and period. Administrators record amendments in a new version. Keep calculation and reference independent. |
+| DRL-01 / DRL-04 / DRL-07 | Cash failure lacked a route to correction. | Trace the exact difference, opening and closing cash, activity and GLs. Allow cash classification changes while retaining financial mapping. |
+| DRL-03 / UI-01 / UI-03 | ERP label, monetary messages and excessive technical detail. | Identify the selected trial balance, group dollar figures, use explicit zeroes, collapse technical detail and show both periods together. |
+| UI-04 | Journal descriptions too small. | Use a resizable three-line field with the existing 240-character limit. Existing accounting actions recalculate the draft. |
+
+NAV-01, NAV-05 through NAV-08, UI-02, wider styling, other modules, controlled output and unrelated remaining items retain their earlier scope and dispositions. The Owner resolves accounting differences. No entry records acceptance of deployment.
+
+## Independent preparer exercise
+
+| Area | Status |
+|---|---|
+| Annual context | One approved company, ledger and stream per agency and year. Rollover links the prior approval. Check live navigation before handover. |
+| Comparisons | Current external answers optional. Approved prior runs and original budgets have separate sources. Missing and incomplete comparisons cannot certify agreement. |
+| Access | Windows and NORM roles retained. Entity and reporting grants need database support. Year and release restrictions are unavailable. Confirm external isolation separately. |
+| Establishment | Initial PRIMA inventory, equity configuration, new table definitions and statutory publication still need support outside the annual draft screens. |

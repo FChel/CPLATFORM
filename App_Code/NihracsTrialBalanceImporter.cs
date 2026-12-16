@@ -4,18 +4,24 @@ using System.Globalization;
 using System.IO;
 using OfficeOpenXml;
 
-/// <summary>NIHRACS consolidated annual trial balance. One population per worksheet.</summary>
+/// <summary>annual consolidated annual trial balance. One population per worksheet.</summary>
 public static class NihracsTrialBalanceImporter
 {
     public const string Profile = "NIHRACS-XLSX/1";
-    public const string Agency = "NIHRACS";
-    public const string Company = "NIHRA";
-    public const string Stream = "Departmental";
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
     private static readonly string[] Headings = { "Entity Code", "Account", "Centre", "Description", "Centre Desc" };
     private static readonly string[] ControlLabels = { "Totals", "Credits", "Debits", "Up / (Down)" };
 
-    public static List<NORMParsedImport> TryParse(byte[] content)
+    public static bool IsAnnual(byte[] content)
+    {
+        if (content.Length < 4 || content[0] != 0x50 || content[1] != 0x4b) return false;
+        using (var file = new ExcelPackage(new MemoryStream(content, false)))
+            foreach (var sheet in file.Workbook.Worksheets)
+                if (Text(sheet,1,1) == "Trial Balance" && Text(sheet,7,1) == Headings[0]) return true;
+        return false;
+    }
+
+    public static List<NORMParsedImport> TryParse(byte[] content, string agency = null)
     {
         if (content.Length < 4 || content[0] != 0x50 || content[1] != 0x4b || content[2] != 3 || content[3] != 4)
         { return null; }
@@ -25,7 +31,7 @@ public static class NihracsTrialBalanceImporter
             bool identified = false;
             foreach (ExcelWorksheet sheet in package.Workbook.Worksheets)
             {
-                identified |= Text(sheet, 3, 1) == Agency && Text(sheet, 7, 1) == Headings[0];
+                identified |= Text(sheet, 1, 1) == "Trial Balance" && Text(sheet, 7, 1) == Headings[0];
             }
             if (!identified) { return null; }
             List<NORMParsedImport> results = new List<NORMParsedImport>();
@@ -34,21 +40,22 @@ public static class NihracsTrialBalanceImporter
                 int year;
                 if (sheet.Name.Length != 4 || !Int32.TryParse(sheet.Name, NumberStyles.None, Invariant, out year) ||
                     year < 1900 || year > 2999)
-                { throw new InvalidDataException("Use a four-digit financial year as each NIHRACS worksheet name."); }
-                results.Add(ParseSheet(sheet, year));
+                { throw new InvalidDataException("Use a four-digit financial year as each annual worksheet name."); }
+                if (agency == null) agency = Text(sheet,3,1);
+                results.Add(ParseSheet(sheet, year, agency));
             }
             results.Sort((left, right) => left.FinancialYear.CompareTo(right.FinancialYear));
             return results;
         }
     }
 
-    private static NORMParsedImport ParseSheet(ExcelWorksheet sheet, int year)
+    private static NORMParsedImport ParseSheet(ExcelWorksheet sheet, int year, string agency)
     {
-        string caption = "NI Health & Residential Aged Care - Financial Year : " + year.ToString(Invariant);
+        string caption = "Financial Year : " + year.ToString(Invariant);
         if (Text(sheet, 1, 1) != "Trial Balance") { throw InvalidCell(sheet, 1, 1, "Expected the Trial Balance heading."); }
-        if (Text(sheet, 3, 1) != Agency) { throw InvalidCell(sheet, 3, 1, "Expected the NIHRACS report identity."); }
+        if (String.IsNullOrWhiteSpace(agency) || Text(sheet, 3, 1) != agency) { throw InvalidCell(sheet, 3, 1, "Expected the annual report identity."); }
         string heading = Text(sheet, 4, 1);
-        if (heading != caption && heading != caption + " Period 12")
+        if (heading == null || (!heading.EndsWith(caption,StringComparison.Ordinal) && !heading.EndsWith(caption + " Period 12",StringComparison.Ordinal)))
         { throw InvalidCell(sheet, 4, 1, "Expected the worksheet financial year in the annual report heading."); }
         if (sheet.Dimension == null || sheet.Dimension.End.Column != 7)
         { throw Invalid(sheet, 7, "Expected seven source columns."); }
@@ -64,7 +71,7 @@ public static class NihracsTrialBalanceImporter
             "Expected one Debit and one Credit heading."); }
 
         NORMParsedImport parsed = new NORMParsedImport {
-            ProfileVersion = Profile, FinancialYear = year, PeriodStart = 1, PeriodEnd = 12,
+            AnnualEntity = agency, ProfileVersion = Profile, FinancialYear = year, PeriodStart = 1, PeriodEnd = 12,
             CoverageStart = new DateTime(year - 1, 7, 1), CoverageEnd = new DateTime(year, 6, 30)
         };
         NORMImportFileContext counts = parsed.SourceFile;
@@ -84,8 +91,10 @@ public static class NihracsTrialBalanceImporter
             }
             string gl = Text(sheet, row, 2), centre = Text(sheet, row, 3);
             string description = Convert.ToString(sheet.Cells[row, 4].Value, Invariant);
-            if (Text(sheet, row, 1) != Company)
-            { throw InvalidCell(sheet, row, 1, "Expected a NIHRA detail row or a labelled control footer."); }
+            string company = Text(sheet,row,1);
+            if (String.IsNullOrWhiteSpace(company) || company.Length > 20 ||
+                (parsed.Rows.Count > 0 && parsed.Rows[0].SourceCompanyCode != company))
+            { throw InvalidCell(sheet, row, 1, "Expected a consistent company detail row or a labelled control footer."); }
             if (String.IsNullOrEmpty(gl) || gl.Length > 30)
             { throw InvalidCell(sheet, row, 2, "A GL account of up to 30 characters is required."); }
             if (centre != null && centre.Length > 30)
@@ -98,10 +107,10 @@ public static class NihracsTrialBalanceImporter
             debitTotal += debit;
             creditTotal += credit;
             parsed.Rows.Add(new NORMTrialBalanceRow {
-                SourceRowNo = row, SourceCompanyCode = Company, ReportingStream = Stream,
+                SourceRowNo = row, SourceCompanyCode = company,
                 GlAccount = gl, GlText = description, SourceCostCentre = centre,
                 SourceDebit = debit, SourceCredit = credit, AccumBalance = debit - credit,
-                RowHash = NORMCrypto.Sha256(sheet.Name + "|" + row + "|" + Company + "|" +
+                RowHash = NORMCrypto.Sha256(sheet.Name + "|" + row + "|" + company + "|" +
                     gl.Length + ":" + gl + "|" + (centre == null ? "-1:" : centre.Length + ":" + centre) + "|" +
                     description.Length + ":" + description + "|" + debit.ToString(Invariant) + "|" + credit.ToString(Invariant))
             });
@@ -173,11 +182,11 @@ public static class NihracsTrialBalanceImporter
 
     private static InvalidDataException Invalid(ExcelWorksheet sheet, int row, string reason)
     {
-        return new InvalidDataException("NIHRACS worksheet " + sheet.Name + ", row " + row + ". " + reason);
+        return new InvalidDataException("annual worksheet " + sheet.Name + ", row " + row + ". " + reason);
     }
 
     private static InvalidDataException InvalidCell(ExcelWorksheet sheet, int row, int column, string reason)
     {
-        return new InvalidDataException("NIHRACS worksheet " + sheet.Name + ", cell " + sheet.Cells[row, column].Address + ". " + reason);
+        return new InvalidDataException("annual worksheet " + sheet.Name + ", cell " + sheet.Cells[row, column].Address + ". " + reason);
     }
 }

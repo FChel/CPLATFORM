@@ -26,7 +26,8 @@ public static class NORMStatementEngine
         "JOIN dbo.tblNORM_CalculationRun p ON p.CalculationRunId=link.ActualValue " +
         "JOIN dbo.tblNORM_CalculationRun r ON r.CalculationRunId=link.CalculationRunId " +
         "WHERE r.CalculationRunId=@run AND link.CheckCode='" + ComparativeRunCheckCode +
-        "' AND p.ConfigurationReleaseId=r.ConfigurationReleaseId AND p.StatusCode='Complete' AND p.IsDeactivated=0";
+        "' AND (p.ConfigurationReleaseId=r.ConfigurationReleaseId OR EXISTS (SELECT 1 FROM dbo.tblNORM_AnnualSet s " +
+        "JOIN dbo.tblNORM_AnnualApproval a ON a.ConfigurationReleaseId=s.PreviousReleaseId WHERE s.ConfigurationReleaseId=r.ConfigurationReleaseId AND a.CalculationRunId=p.CalculationRunId)) AND p.StatusCode='Complete' AND p.IsDeactivated=0";
     internal const string DraftRevisionSql = "(SELECT ISNULL(MAX(a.AuditEventId),0) FROM dbo.tblNORM_AuditEvent a " +
         "WHERE a.EntityType='ConfigurationRelease' AND a.EntityId=CONVERT(varchar(60),c.ConfigurationReleaseId))";
 
@@ -170,12 +171,13 @@ public static class NORMStatementEngine
         int currentImport, int priorImport, Func<int> getOpeningImport)
     {
         if (runId <= 0 || priorRun <= 0 || runId == priorRun) return false;
+        bool rolled = ApprovedComparative(null,null,releaseId)==priorRun;
         DataTable runs = NORMHelper.Query(
             "SELECT r.CalculationRunId,r.ImportId,r.InputFingerprint,c.StatusCode FROM dbo.tblNORM_CalculationRun r " +
             "JOIN dbo.tblNORM_ConfigurationRelease c ON c.ConfigurationReleaseId=r.ConfigurationReleaseId " +
-            "WHERE r.CalculationRunId IN (@run,@prior) AND r.ConfigurationReleaseId=@release " +
+            "WHERE r.CalculationRunId IN (@run,@prior) AND (r.ConfigurationReleaseId=@release OR r.CalculationRunId=@approved) " +
             "AND r.StatusCode='Complete' AND r.IsDeactivated=0 AND c.IsDeactivated=0",
-            NORMHelper.P("@run", runId), NORMHelper.P("@prior", priorRun), NORMHelper.P("@release", releaseId));
+            NORMHelper.P("@run", runId), NORMHelper.P("@prior", priorRun), NORMHelper.P("@release", releaseId),NORMHelper.P("@approved",rolled?priorRun:0));
         if (runs.Rows.Count != 2) return false;
         DataRow current = NORMHelper.Int(runs.Rows[0], "CalculationRunId") == runId ? runs.Rows[0] : runs.Rows[1];
         DataRow prior = current == runs.Rows[0] ? runs.Rows[1] : runs.Rows[0];
@@ -186,8 +188,15 @@ public static class NORMStatementEngine
         ImportContext comparative = LoadContext(priorImport, releaseId, draft, true);
         if (context.DraftRevision != comparative.DraftRevision) return false;
         string fingerprint = RunFingerprint(context, comparative, draft ? (int?)getOpeningImport() : null);
+        if(rolled) return fingerprint==NORMHelper.Str(current,"InputFingerprint");
         return MatchesAnnualDisclosureFingerprints(fingerprint, NORMHelper.Str(current, "InputFingerprint"),
             NORMHelper.Str(prior, "InputFingerprint"));
+    }
+
+    private static int ApprovedComparative(OleDbConnection c, OleDbTransaction t, int release)
+    {
+        const string sql="SELECT a.CalculationRunId FROM dbo.tblNORM_AnnualSet s JOIN dbo.tblNORM_AnnualApproval a ON a.ConfigurationReleaseId=s.PreviousReleaseId WHERE s.ConfigurationReleaseId=@r";
+        return Convert.ToInt32(c==null ? NORMHelper.Scalar(sql,NORMHelper.P("@r",release)) : NORMHelper.Scalar(c,t,sql,NORMHelper.P("@r",release)));
     }
 
     internal static bool MatchesAnnualDisclosureFingerprints(string expected, string current, string prior)
@@ -229,7 +238,7 @@ public static class NORMStatementEngine
                 Dictionary<string, TemplateLine> templates = LoadTemplates(connection, transaction, context.ReleaseId);
                 bool hierarchy = IsHierarchy(templates, context.RetainedAnnualSource);
                 if (context.DraftRevision.HasValue && !hierarchy)
-                    throw new InvalidOperationException("Draft review requires a configured NIHRACS reporting hierarchy.");
+                    throw new InvalidOperationException("Draft review requires a configured annual reporting hierarchy.");
                 HashSet<string> employeeDetails = hierarchy ? null : EmployeeDetailCodes(templates);
                 if ((hierarchy || employeeDetails != null) && !HasReportedAmounts())
                     throw new InvalidOperationException("Install the reported amounts schema before calculating the reporting hierarchy.");
@@ -243,9 +252,12 @@ public static class NORMStatementEngine
                         entry.AccountType = "Expense";
                 }
                 bool requireCompleteMapping = comparative != null && !context.DraftRevision.HasValue;
-                int priorRun = 0;
+                int approved=hierarchy && comparative!=null ? ApprovedComparative(connection,transaction,context.ReleaseId) : 0;
+                int priorRun = approved;
                 if (comparative != null)
                 {
+                    if(approved==0)
+                    {
                     priorRun = InsertRun(connection, transaction, comparative, startedBy,
                         NORMCrypto.Sha256(inputFingerprint + "|comparative-period"));
                     AddValidation(connection, transaction, priorRun, ComparativePeriodCheckCode,
@@ -253,9 +265,12 @@ public static class NORMStatementEngine
                         "Component of calculation " + runId + ". Open the reporting-year calculation to review both periods.");
                     CalculatePeriod(connection, transaction, priorRun, comparative, startedBy, mappings, templates,
                         hierarchy, employeeDetails, true, requireCompleteMapping);
+                    }
+                    else if(Convert.ToInt32(NORMHelper.Scalar(connection,transaction,"SELECT ImportId FROM dbo.tblNORM_CalculationRun WHERE CalculationRunId=@id",NORMHelper.P("@id",approved)))!=comparative.ImportId)
+                        throw new InvalidOperationException("Comparative import does not match the approved reporting set.");
                     AddValidation(connection, transaction, runId, ComparativeRunCheckCode, "Calculated comparative",
                         "Information", "Pass", priorRun, null, null, "FY" + comparative.FinancialYear +
-                        " uses retained import " + comparative.ImportId + " and the reporting-year configuration.");
+                        " uses retained import " + comparative.ImportId + (approved==0?" and the reporting-year configuration.":" and the approved prior statement run."));
                 }
                 CalculatePeriod(connection, transaction, runId, context, startedBy, mappings, templates,
                     hierarchy, employeeDetails, false, requireCompleteMapping, comparative != null);
@@ -298,6 +313,10 @@ public static class NORMStatementEngine
         decimal income = 0m;
         decimal expense = 0m;
         decimal classifiedCashMovement = 0m;
+        var equityAccounts=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if(hierarchy) foreach(DataRow rule in NORMHelper.Query(connection,transaction,
+            "SELECT GlCode FROM dbo.tblNORM_EquityAccount WHERE ConfigurationReleaseId=@r",NORMHelper.P("@r",context.ReleaseId)).Rows)
+            equityAccounts.Add(NORMHelper.Str(rule,"GlCode"));
         var unmappedRows = new List<DataRow>();
         int unsafeCashClassCount = 0;
 
@@ -342,6 +361,7 @@ public static class NORMStatementEngine
                         unsafeCashClassCount++;
                 }
             }
+            else if(equityAccounts.Contains(gl)) { mappedAbs+=Math.Abs(sourceAmount); lineCode="Equity balances"; }
             else { unmappedRows.Add(row); }
 
             string key = statementCode + "|" + lineCode;
@@ -512,10 +532,10 @@ public static class NORMStatementEngine
         AddValidation(connection, transaction, runId, "SOFP_BALANCES", "Statement of financial position balances",
             hierarchy ? "Warning" : "Blocking", hierarchy ? "Warning" : Math.Abs(sofpDifference) <= 0.001m ? "Pass" : "Fail",
             sofpDifference, 0m, 0.001m, hierarchy
-                ? "Equity is outside the NIHRACS hierarchy scope. Full balance-sheet reconciliation remains outstanding."
+                ? "Equity is outside the annual hierarchy scope. Full balance-sheet reconciliation remains outstanding."
                 : "Assets less liabilities, equity and the current-year operating result in $'000.");
 
-        if (!isComparative)
+        if (!isComparative && !hierarchy)
         {
             decimal closingCash = 0m;
             LineAccumulation cashLine;
@@ -574,7 +594,7 @@ public static class NORMStatementEngine
             else { variance++; }
         }
         string replayResult = variance == 0 ? "Pass" : "Warning";
-        AddValidation(connection, transaction, runId, "FY2025_PUBLISHED_REPLAY", "FY2025 audited statement replay", "Information",
+        AddValidation(connection, transaction, runId, "FY2025_PUBLISHED_REPLAY", "Published statement replay", "Information",
             replayResult, tied, published.Count, 0m,
             tied.ToString() + " lines tie to the nearest $'000; " + close.ToString() +
             " are within 1%; " + variance.ToString() + " require accounting verification.");
@@ -626,7 +646,7 @@ public static class NORMStatementEngine
         TemplateLine net;
         if (!cashTemplates.TryGetValue("CF_CSH_NET", out net))
         {
-            foreach (int id in new[] { runId, priorRun })
+            foreach (int id in ApprovedComparative(connection,transaction,current.ReleaseId)>0 ? new[]{runId}:new[] { runId, priorRun })
                 AddValidation(connection, transaction, id, "CASH_FLOW_CONFIGURATION",
                     "Cash-flow reference configuration", "Blocking", "Fail", null, null, null,
                     "Cash flow is unavailable because the cash-flow hierarchy has no net activity total.");
@@ -648,7 +668,7 @@ public static class NORMStatementEngine
         DataTable openingRows = openingImport == 0 ? null : LoadCashSourceRows(connection, transaction, openingImport);
         CalculateCashFlowPeriod(connection, transaction, runId, current, comparative.ImportId,
             currentRows, priorRows, mappings, cashTemplates, cashDetails);
-        CalculateCashFlowPeriod(connection, transaction, priorRun, comparative, openingImport,
+        if(ApprovedComparative(connection,transaction,current.ReleaseId)==0) CalculateCashFlowPeriod(connection, transaction, priorRun, comparative, openingImport,
             priorRows, openingRows, mappings, cashTemplates, cashDetails);
     }
 
@@ -761,7 +781,7 @@ public static class NORMStatementEngine
             if (!mappings.TryGetValue(gl, out mapping) || String.IsNullOrWhiteSpace(mapping.CashFlowClass)) continue;
             decimal account;
             bool numeric = Decimal.TryParse(gl, NumberStyles.None, CultureInfo.InvariantCulture, out account);
-            if (preceding && numeric && account < 60000m) continue;
+            if (preceding && (mapping.AccountType=="Expense" || mapping.AccountType=="Income")) continue;
             TemplateLine template;
             if (!numeric || !templates.TryGetValue(mapping.CashFlowClass, out template) || template.CalculationKind != "Mapped")
             {
@@ -974,7 +994,7 @@ public static class NORMStatementEngine
             if (type == "ERP" && start == 11 && end == 12 && statementInput) { erp = true; }
         }
         bool valid = files.Rows.Count == 2 && roman && erp;
-        AddValidation(connection, transaction, runId, "FY2025_SOURCE_PERIODS", "FY2025 source periods are complete and non-overlapping", "Blocking",
+        AddValidation(connection, transaction, runId, "FY2025_SOURCE_PERIODS", "Annual source periods are complete and non-overlapping", "Blocking",
             valid ? "Pass" : "Fail", valid ? 12m : 0m, 12m, 0m,
             valid
                 ? "ROMAN periods 01-10 are retained as transition evidence; ERP periods 11-12 and its carried-forward opening position drive the statement calculation."
@@ -994,10 +1014,10 @@ public static class NORMStatementEngine
             "LEFT JOIN dbo.tblNORM_ReportingEntity e ON e.EntityCode=i.EntityCode AND e.FinancialYear=" +
             (comparativePeriod ? "c.FinancialYear" : "i.FinancialYear") + " AND e.IsDeactivated=0 " +
             "WHERE i.ImportId = @import AND i.IsDeactivated = 0 AND c.IsDeactivated = 0 " +
-            (draftReview ? "AND c.StatusCode='Draft' AND c.EntityCode='NIHRACS' AND c.FinancialYear=2026 " : "AND c.StatusCode='Approved' ") +
+            (draftReview ? "AND c.StatusCode='Draft' " : "AND c.StatusCode='Approved' ") +
             (annualRelease.HasValue ? "AND i.ConfigurationReleaseId IS NULL AND i.ParentImportId IS NULL AND i.IsTestBreak=0 AND i.StatusCode IN ('Imported','Calculated')" : ""),
             NORMHelper.P("@import", importId), NORMHelper.P("@release", annualRelease));
-        if (table.Rows.Count == 0) { throw new InvalidOperationException(draftReview ? "The retained import or NIHRACS draft was not found." : "The import or its approved configuration release was not found."); }
+        if (table.Rows.Count == 0) { throw new InvalidOperationException(draftReview ? "The retained import or annual draft was not found." : "The import or its approved configuration release was not found."); }
         DataRow row = table.Rows[0];
         ImportContext context = new ImportContext();
         context.ImportId = importId;

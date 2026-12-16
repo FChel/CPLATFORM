@@ -10,13 +10,13 @@
 <body class="norm-page norm-reporting-page">
 <form id="form1" runat="server">
     <header class="norm-topbar">
-        <a class="norm-brand" href="NORM_Workspace.aspx"><span class="norm-brand-mark">N</span><span><strong>NORM</strong><small>Government reporting platform</small></span></a>
+        <a class="norm-brand" href="NORM_Workspace.aspx<%= SelectedRunId > 0 ? "?run=" + SelectedRunId : "" %>"><span class="norm-brand-mark">N</span><span><strong>NORM</strong><small>Government reporting platform</small></span></a>
         <nav class="norm-top-actions" aria-label="NORM actions">
             <span class="norm-chip"><%= Server.HtmlEncode(RunLabel) %></span>
             <span class="norm-chip norm-env"><%= Server.HtmlEncode(CurrentEnvironment) %></span>
             <a href="../Default.aspx">FinHub</a>
-            <a href="NORM_Workspace.aspx">Preparer workspace</a>
-            <a href="NORM_ManualEntry.aspx">Manual Entry</a>
+            <a href="NORM_Workspace.aspx<%= SelectedRunId > 0 ? "?run=" + SelectedRunId : "" %>">Preparer workspace</a>
+            <a href="NORM_ManualEntry.aspx<%= SelectedRunId > 0 ? "?run=" + SelectedRunId : "" %>">Manual Entry</a>
             <a href="NORM_Statements.aspx<%= SelectedRunId > 0 ? "?run=" + SelectedRunId : "" %>">Financial statements</a>
             <% if (NarrativeMode) { %><a href="NORM_Mapping.aspx?release=<%= SelectedReleaseId %>">Mapping release</a><% } %>
             <a href="NORM_Help.aspx">Help</a>

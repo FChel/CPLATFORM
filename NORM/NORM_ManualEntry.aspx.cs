@@ -37,7 +37,11 @@ namespace CPlatform.NORM
             List<DataRow> runs = NORMManualEntry.Runs();
             int run;
             if (Request.QueryString["run"] == null)
-                run = runs.Count == 0 ? 0 : NORMHelper.Int(runs[0], "CalculationRunId");
+                {
+                object selectedRun=Session["NORM.ActiveRun."+NORMHelper.CurrentUserId()];
+                run=selectedRun is int && runs.Any(item=>NORMHelper.Int(item,"CalculationRunId")== (int)selectedRun) ? (int)selectedRun : 0;
+                if(run==0) { Notice="Select a reporting configuration in the Preparer workspace first."; return; }
+            }
             else if (!Int32.TryParse(Request.QueryString["run"], out run) ||
                 !runs.Any(item => NORMHelper.Int(item, "CalculationRunId") == run))
                 throw new UnauthorizedAccessException();

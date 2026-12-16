@@ -14,23 +14,26 @@ public static class NORMDisclosureEvidence
         " FROM dbo.tblNORM_CalculationRun r JOIN dbo.tblNORM_Import i ON i.ImportId=r.ImportId" +
         " JOIN dbo.tblNORM_ConfigurationRelease c ON c.ConfigurationReleaseId=r.ConfigurationReleaseId" +
         " WHERE r.StatusCode='Complete' AND r.IsDeactivated=0" +
-        " AND i.IsDeactivated=0 AND i.IsTestBreak=0 AND c.IsDeactivated=0 AND i.EntityCode='NIHRACS' AND i.FinancialYear=2026" +
-        " AND c.EntityCode=i.EntityCode AND c.FinancialYear=i.FinancialYear" +
-        " AND EXISTS (SELECT 1 FROM dbo.tblNORM_TrialBalanceRow t WHERE t.ImportId=i.ImportId AND t.IsDeactivated=0 AND t.ReportingStream='Departmental')" +
-        " AND NOT EXISTS (SELECT 1 FROM dbo.tblNORM_TrialBalanceRow t WHERE t.ImportId=i.ImportId AND t.IsDeactivated=0" +
-        " AND (t.ReportingStream IS NULL OR t.ReportingStream<>'Departmental'))";
+        " AND i.IsDeactivated=0 AND i.IsTestBreak=0 AND c.IsDeactivated=0 AND c.EntityCode=i.EntityCode AND c.FinancialYear=i.FinancialYear" +
+        " AND EXISTS (SELECT 1 FROM dbo.tblNORM_StatementLine h WHERE h.ConfigurationReleaseId=c.ConfigurationReleaseId AND h.LineType='hierarchy-detail' AND h.IsDeactivated=0)" +
+        " AND (SELECT COUNT(DISTINCT t.ReportingStream) FROM dbo.tblNORM_TrialBalanceRow t WHERE t.ImportId=i.ImportId AND t.IsDeactivated=0)=1" +
+        " AND NOT EXISTS (SELECT 1 FROM dbo.tblNORM_TrialBalanceRow t WHERE t.ImportId=i.ImportId AND t.IsDeactivated=0 AND t.ReportingStream IS NULL)";
     internal const string EligibleRun = EligibleScope + " AND r.CalculationRunId=@run AND r.ConfigurationReleaseId=@release";
 
     public static int FindNihracsDraftStatementRun(int? requestedRunId)
     {
-        if (!NORMHelper.CanPrepareEntity("NIHRACS")) return 0;
-        return Convert.ToInt32(NORMHelper.Scalar(
-            "SELECT TOP 1 r.CalculationRunId" + EligibleScope +
-            " AND c.StatusCode='Draft' AND NOT (" + NORMHelper.StandardRunPredicate + ")" +
-            " AND " + NORMHelper.AccessibleStatementRunPredicate +
-            " AND (@run IS NULL OR r.CalculationRunId=@requested)" +
-            " ORDER BY r.CalculationRunId DESC",
-            NORMHelper.P("@run", requestedRunId), NORMHelper.P("@requested", requestedRunId)));
+        var rows = NORMHelper.Query("SELECT r.CalculationRunId,i.EntityCode" + EligibleScope +
+            " AND c.StatusCode='Draft' AND NOT (" + NORMHelper.StandardRunPredicate + ") AND " + NORMHelper.AccessibleStatementRunPredicate +
+            " AND (@run IS NULL OR r.CalculationRunId=@requested) ORDER BY r.CalculationRunId DESC",
+            NORMHelper.P("@run", requestedRunId), NORMHelper.P("@requested", requestedRunId));
+        int match = 0;
+        foreach (DataRow row in rows.Rows)
+            if (NORMHelper.CanPrepareEntity(NORMHelper.Str(row,"EntityCode")))
+            {
+                if (match != 0) return 0;
+                match = NORMHelper.Int(row,"CalculationRunId");
+            }
+        return match;
     }
 
     public sealed class InputException : InvalidOperationException
@@ -69,12 +72,12 @@ public static class NORMDisclosureEvidence
         List<NORMReportingFramework.Disclosure> disclosures, List<NORMDisclosureCompleteness.Finding> findings,
         OleDbConnection connection, OleDbTransaction transaction)
     {
-        DataTable scope = NORMHelper.Query("SELECT c.StatusCode" + EligibleRun,
+        DataTable scope = NORMHelper.Query("SELECT c.StatusCode,c.EntityCode" + EligibleRun,
             NORMHelper.P("@run", run), NORMHelper.P("@release", release));
         if (scope.Rows.Count != 1) return;
 
         bool current = sourcesCurrent;
-        bool mayPrepare = NORMHelper.CanPrepareEntity(NORMNihracsDisclosureCatalogue.Entity, connection, transaction);
+        bool mayPrepare = NORMHelper.CanPrepareEntity(NORMHelper.Str(scope.Rows[0],"EntityCode"), connection, transaction);
         bool draft = NORMHelper.Str(scope.Rows[0], "StatusCode") == "Draft";
         bool mayRead = mayPrepare || transaction != null; // The reporting service already enforced the scoped grant.
         var history = mayRead ? ReadHistory(release) : new List<Record>();
@@ -85,6 +88,11 @@ public static class NORMDisclosureEvidence
                 NORMHelper.Int(row, "CalculationRunId") == run && NORMHelper.Str(row, "EvidenceHash") == schedule.ContextToken)
             .Select(row => NORMHelper.Long(row, "EvidenceId")).FirstOrDefault());
         var blocks = current ? NORMNarrativeBlocks.Load(release) : new List<NORMNarrativeBlocks.Block>();
+        if(findings.Any(x=>x.Check.Id=="AN-INVENTORY"))
+        {
+            var refs=NORMReconciliationReference.History(release);
+            snapshots["ReferenceVersion"]=refs.AsEnumerable().Select(x=>(long)NORMHelper.Int(x,"ReferenceId")).DefaultIfEmpty(0).Max();
+        }
         AttachPilot(run, prior, release, current, mayPrepare && draft, disclosures, findings, schedules, blocks, history, snapshots);
     }
 
@@ -94,18 +102,19 @@ public static class NORMDisclosureEvidence
         Dictionary<string, long> snapshots)
     {
         var ties = findings.Where(finding => finding.Check.Statement != null).ToList();
-        foreach (var finding in findings.Where(item => PilotChecks.Contains(item.Check.Id)))
+        foreach (var finding in findings.Where(item => PilotChecks.Contains(item.Check.Id) || item.Check.Id.StartsWith("AN-") || schedules.Any(x=>x.Code==item.Check.Id)))
         {
             var check = finding.Check;
             var inputs = new List<object> { "disclosure-preparation-v1", run, prior, release, check.Id, check.Title, check.OpenDetail };
+            if(check.Id=="CASH-SUPPORT" && snapshots.ContainsKey("ReferenceVersion")) inputs.Add(snapshots["ReferenceVersion"]);
             var note = disclosures.Find(item => item.Code == (check.Id == "GOING-CONCERN" ? "OVERVIEW" : check.Rule));
             if (note != null)
                 inputs.Add(new object[] { note.Code, note.NoteRef, note.Required, note.Guidance, note.RequiresNarrative,
                     note.Narrative, note.NarrativeStatus, note.Lines.Select(line => new object[] {
                         line.SourceLineCode, line.Label, line.Amount, line.Prior }).ToArray() });
-            var narrative = blocks.Where(block => check.Id == "GOING-CONCERN" ? block.Kind == "Overview" :
+            var narrative = blocks.Where(block => check.Id == "AN-INVENTORY" || (check.Id == "GOING-CONCERN" ? block.Kind == "Overview" :
                 (block.Kind == "Note" || block.Kind == "Schedule") && (block.Key == check.Rule ||
-                    disclosures.Any(item => item.Code == block.Key && item.NoteRef == check.Destination)));
+                    disclosures.Any(item => item.Code == block.Key && item.NoteRef == check.Destination))));
             inputs.Add(narrative.Select(block => new[] { block.Id, block.EditToken }).ToArray());
 
             var related = ties.Where(tie => tie.Check.Destination == check.Destination).ToList();
@@ -121,7 +130,7 @@ public static class NORMDisclosureEvidence
             {
                 automated = String.Join(" ", related.Select(NORMDisclosureCompleteness.OutstandingDetail));
             }
-            else if (check.Id == "KMP" || check.Id == "MATURITY")
+            else if (schedule!=null || check.Id == "KMP" || check.Id == "MATURITY")
             {
                 automated = "Manual Entry schedule has not been evaluated on the linked run pair.";
                 if (schedule != null)
@@ -143,7 +152,7 @@ public static class NORMDisclosureEvidence
             }
             else
             {
-                automated = "The prepared overview does not verify the funding evidence or going-concern conclusion.";
+                automated = check.Id!="GOING-CONCERN" ? check.OpenDetail : "The prepared overview does not verify the funding evidence or going-concern conclusion.";
             }
 
             string binding = current ? NORMCrypto.Sha256(Serialize(inputs)) : null;
@@ -159,6 +168,7 @@ public static class NORMDisclosureEvidence
             }
             finding.PilotEvidence = pilot;
             Record latest = pilot.History.FirstOrDefault();
+            if(!failed && latest!=null && latest.Current && latest.Evidence.Result=="Pass" && check.Id.StartsWith("AN-")) finding.Result="Pass";
             if (failed || (latest != null && latest.Current && latest.Evidence.Result == "Fail"))
                 finding.Result = "Fail";
             string recorded = latest == null ? "Supporting evidence or a preparer finding is outstanding."
@@ -190,9 +200,8 @@ public static class NORMDisclosureEvidence
 
     public static void RecordFinding(int run, int release, string checkId, string token, string result, string reference, string reason)
     {
-        NORMHelper.RequireEntityAccess(NORMNihracsDisclosureCatalogue.Entity);
         if (!NORMHelper.CanAccessStatementRun(run)) throw new UnauthorizedAccessException();
-        if (!PilotChecks.Contains(checkId) || (result != "Pass" && result != "Fail" && result != "Not Run"))
+        if (String.IsNullOrEmpty(checkId) || (result != "Pass" && result != "Fail" && result != "Not Run"))
             throw new InputException("Select a pilot check and a preparer result.");
         reference = (reference ?? "").Trim();
         reason = (reason ?? "").Trim();
@@ -202,7 +211,10 @@ public static class NORMDisclosureEvidence
         using (var connection = NORMHelper.OpenConnection())
         using (var transaction = connection.BeginTransaction(IsolationLevel.Serializable))
         {
-            NORMHelper.RequireEntityAccess(NORMNihracsDisclosureCatalogue.Entity, connection, transaction);
+            NORMHelper.RequireEntityAccess(Convert.ToString(NORMHelper.Scalar(connection, transaction,
+                "SELECT EntityCode FROM dbo.tblNORM_ConfigurationRelease WHERE ConfigurationReleaseId=@release",
+                NORMHelper.P("@release", release))), connection, transaction);
+            NORMReconciliationReference.RequireOpen(connection,transaction,release);
             int draft = Convert.ToInt32(NORMHelper.Scalar(connection, transaction, "SELECT COUNT(*)" + EligibleRun + " AND c.StatusCode='Draft' AND " +
                 NORMHelper.AccessibleStatementRunPredicate,
                 NORMHelper.P("@run", run), NORMHelper.P("@release", release)));
