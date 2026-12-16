@@ -61,6 +61,12 @@ try {
     $migration = Get-Content -Raw -LiteralPath "$root/sql/NORM_Stage3_I4_ManualEntry.sql"
     Invoke-FixtureSql $fixture $migration
     Invoke-FixtureSql $fixture $migration
+    # The linked Statements page reads the annual reference and accounting schema.
+    foreach ($item in 'NORM_Stage3_I3_NarrativeBlocks.sql','NORM_Stage3_I6_ReportingReview.sql',
+        'NORM_AccountingReconciliation03.sql','NORM_AccountingReconciliation04.sql') {
+        $ddl=Get-Content -LiteralPath "$root/sql/$item" -Raw
+        Invoke-FixtureSql $fixture ($ddl.Replace('DECLARE @ConfirmedDatabase sysname = NULL;', "DECLARE @ConfirmedDatabase sysname = N'$database';"))
+    }
     if ((Invoke-FixtureSql $fixture 'SELECT COUNT(*) FROM dbo.tblNORM_ManualSchedule' -Scalar) -ne 2) {
         throw 'Expected exactly two seeded definitions.'
     }
