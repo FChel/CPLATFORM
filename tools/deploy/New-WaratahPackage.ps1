@@ -13,13 +13,26 @@ $stage = Join-Path $output ([Guid]::NewGuid().ToString('N'))
 $source = Join-Path $stage 'source'
 $release = Join-Path $stage 'release'
 New-Item -ItemType Directory -Path $source,(Join-Path $release 'app') -Force | Out-Null
-& git archive --format=zip "--output=$stage/source.zip" $sha
+& git -c core.autocrlf=true archive --format=zip "--output=$stage/source.zip" $sha
 if ($LASTEXITCODE -ne 0) { throw 'git archive failed.' }
 Expand-Archive -LiteralPath "$stage/source.zip" -DestinationPath $source
+function Get-OrderedDeploymentFiles([string]$Root) {
+    # Archive spelling and case are significant. Never hash drive names, culture sort weights or a BOM.
+    # Underscore precedes dot and letters in the registered baseline. Only the key is transformed.
+    $order=[Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
+    $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach($item in Get-ChildItem -LiteralPath $Root -Recurse -File -Force){
+        $relative=$item.FullName.Substring($Root.Length+1).Replace('\','/')
+        if($relative -cnotmatch '^sql/.*\.sql$' -and !(Test-ApplicationPath $relative)){continue}
+        if($relative -cmatch '[^\x20-\x7e]' -or !$seen.Add($relative)){throw "Ambiguous release path $relative"}
+        $order.Add($relative.Replace([char]95,[char]1),$relative)
+    }
+    $order.Values
+}
 $files = @()
 $sqlLines = @()
-foreach ($file in Get-ChildItem -LiteralPath $source -Recurse -File | Sort-Object FullName) {
-    $relative = $file.FullName.Substring($source.Length + 1).Replace('\','/')
+foreach ($relative in Get-OrderedDeploymentFiles $source) {
+    $file = Get-Item -LiteralPath (Join-Path $source $relative) -Force
     $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($relative -cmatch '^sql/.*\.sql$') { $sqlLines += "$relative $hash" }
     if (-not (Test-ApplicationPath $relative)) { continue }
@@ -50,9 +63,10 @@ if (Test-Path -LiteralPath $zip) { throw "Output already exists: $zip" }
 # explicitly so the same manifest/archive validation works in PowerShell 5.1 and 7.
 $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
 try {
-    foreach ($file in Get-ChildItem -LiteralPath $release -Recurse -File | Sort-Object FullName) {
-        $name = $file.FullName.Substring($release.Length + 1).Replace('\','/')
-        $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, $name, [IO.Compression.CompressionLevel]::Optimal)
+    [string[]]$names = @('manifest.json') + @($files | ForEach-Object { "app/$($_.path)" })
+    [Array]::Sort($names,[StringComparer]::Ordinal)
+    foreach ($name in $names) {
+        $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $release $name), $name, [IO.Compression.CompressionLevel]::Optimal)
     }
 } finally { $archive.Dispose() }
 $result = @{ commit = $sha; sqlSha256 = $sqlHash; package = $zip; sha256 = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant(); files = $files.Count }
