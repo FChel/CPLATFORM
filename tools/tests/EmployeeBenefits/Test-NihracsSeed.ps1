@@ -105,7 +105,7 @@ FROM (VALUES
 ) v(ImportId,RowNo,GL,Amount);
 INSERT dbo.tblNORM_AccountMap (ConfigurationReleaseId,FinancialYear,EntityCode,GlCode,StatementLine,AccountType,CashFlowClass)
 VALUES (11,2026,'NIHRACS','70000','CSH_COH','Asset',NULL),
-       (11,2026,'NIHRACS','59999',NULL,NULL,'CF_OPA_REC_RAG'),
+       (11,2026,'NIHRACS','59999',NULL,'Income','CF_OPA_REC_RAG'),
        (11,2026,'NIHRACS','60000',NULL,NULL,'CF_OPA_USE_SUP'),
        (11,2026,'NIHRACS','60001',NULL,NULL,'CF_INV_REC_PPE'),
        (11,2026,'NIHRACS','60002',NULL,NULL,'CF_FIN_USE_LEL'),
