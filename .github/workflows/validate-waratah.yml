@@ -3,10 +3,11 @@ on:
   pull_request:
     branches: [uat]
   push:
-    branches: [uat, 'codex/waratah-deployment']
+    branches: [uat, 'codex/waratah-deployment', 'codex/norm-ar04-fingerprint-validation']
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   validate:
     name: WARATAH validation
@@ -34,6 +35,7 @@ jobs:
       - name: Compile and package tracked application files
         shell: powershell
         run: |
+          Write-Host "Windows builder $($PSVersionTable.PSVersion)"
           $candidate = (git rev-parse HEAD).Trim()
           $tree = (git rev-parse 'HEAD^{tree}').Trim()
           Write-Output "Candidate commit $candidate, tree $tree"
@@ -65,3 +67,25 @@ jobs:
       - name: Verify AWS request encoding and account checks
         shell: powershell
         run: ./tools/deploy/Test-DeploymentRequest.ps1
+      - name: Recheck the package with PowerShell 7
+        shell: pwsh
+        run: |
+          Write-Host "Cross builder $($PSVersionTable.PSVersion)"
+          $sha = (git rev-parse HEAD).Trim()
+          ./tools/deploy/New-WaratahPackage.ps1 -Commit $sha -OutputDirectory "$env:RUNNER_TEMP/waratah-cross"
+          ./tools/deploy/Compare-Archives.ps1 -Root $env:RUNNER_TEMP -Commit $sha
+      - name: Retain the exact Windows PowerShell package for Owner verification
+        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/norm-ar04-fingerprint-validation'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: waratah-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/waratah-validation/${{ github.sha }}.zip
+          if-no-files-found: error
+          retention-days: 1
+      - name: Exercise retrieval and rejection without deployment privileges
+        if: github.event_name == 'pull_request' && github.head_ref == 'codex/norm-ar04-fingerprint-validation' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: ./tools/deploy/Test-Hosted.ps1
