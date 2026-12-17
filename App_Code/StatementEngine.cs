@@ -737,7 +737,8 @@ public static class NORMStatementEngine
             if (unresolved.Count > 0)
                 AddValidation(connection, transaction, runId, "CASH_FLOW_CLASSIFICATION",
                     "Unresolved cash-flow classifications", "Blocking", "Fail", unresolved.Count, 0m, 0m,
-                    Truncate("Excluded GLs: " + String.Join(", ", unresolved.Values.OrderBy(value => value)) + ".", 2000));
+                    Truncate("Excluded GLs (" + unresolved.Count + "), classify or mark N/A: " +
+                        String.Join(", ", unresolved.Values.OrderBy(value => value).Select(x=>x.Replace(" (classify or mark N/A)",""))) + ".", 1000));
 
             LineAccumulation opening = CashBalance("CF_CSH_OPEN", preceding, mappings, cashDetails);
             if (opening != null) lines.Add("SCF|" + opening.LineCode, opening);

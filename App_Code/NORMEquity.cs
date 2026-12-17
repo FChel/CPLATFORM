@@ -102,9 +102,16 @@ public static class NORMEquity
 
     public static Period[] Calculate(int run,int comparative)
     {
-        var prior=Read(comparative,null);
+        // Rolled sets retain the approved comparative's own opening chain.
+        var prior=ReadComparative(comparative,new HashSet<int>());
         var current=Read(run,prior);
         return new[]{current,prior};
+    }
+    static Period ReadComparative(int run,HashSet<int> visited)
+    {
+        if(!visited.Add(run)) throw new InvalidOperationException("Circular annual comparative link.");
+        int prior=Convert.ToInt32(NORMHelper.Scalar("SELECT PriorRunId FROM dbo.tblNORM_AnnualApproval WHERE CalculationRunId=@id",NORMHelper.P("@id",run)));
+        return Read(run,prior>0 ? ReadComparative(prior,visited) : null);
     }
     static Period Read(int run,Period previous)
     {
@@ -165,6 +172,7 @@ public static class NORMEquity
             var tb=balance(code,p.Import,previous==null);
             v[code]=previous==null?tb:previous.Lines[component];
             if(previous!=null && tb.Sources.Count>0) v[component+"_TB"]=tb;
+            if(previous!=null && !v[code].Amount.HasValue) p.Issues.Add("Incomplete prior close for "+Accounts[code]);
         }
         bool classified=mapped("EQU_RES_OCI");
         bool reserve=mapped("EQU_RES") || classified;
