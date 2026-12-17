@@ -76,7 +76,7 @@ namespace CPlatform.NORM
                     Context.ApplicationInstance.CompleteRequest();
                     return;
                 }
-                LatestStatementsUrl = Server.HtmlAttributeEncode(url);
+                LatestStatementsUrl = Enc(url);
                 BuildSummary();
             }
             BuildRuns();
