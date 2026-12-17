@@ -8,6 +8,35 @@ namespace CPlatform.NORM
     {
         protected override bool RequiresAdministratorAccess { get { return true; } }
 
+        protected override void OnInit(EventArgs e)
+        {
+            Session["NORM.Admin.Session"]=true;
+            ViewStateUserKey=Session.SessionID+NORMHelper.CurrentUserId();
+            base.OnInit(e);
+        }
+        protected void ReadAccess(object sender,EventArgs e)
+        {
+            if(!NORMHelper.HasAdminAccess() || Subject.Items.Count==0 || Agency.Items.Count==0) return;
+            PrepareGrant.Checked=ReviewGrant.Checked=ApprovalGrant.Checked=false;
+            string summary="";
+            foreach(DataRow r in NORMHelper.Query("SELECT EntityCode,'' AS Scope,'Prepare' ActionCode FROM dbo.tblNORM_UserEntity WHERE AdminUserId=@u UNION ALL SELECT EntityCode,ReportingStream,ActionCode FROM dbo.tblNORM_ReportingGrant WHERE AdminUserId=@v",
+                NORMHelper.P("@u",int.Parse(Subject.SelectedValue)),NORMHelper.P("@v",int.Parse(Subject.SelectedValue))).Rows)
+            {
+                summary+=r["EntityCode"]+" "+r["Scope"]+" "+r["ActionCode"]+" · ";
+                if((string)r["EntityCode"]!=Agency.SelectedValue) continue;
+                if((string)r["ActionCode"]=="Prepare") PrepareGrant.Checked=true;
+                else if((string)r["Scope"]==Stream.SelectedValue)
+                    if((string)r["ActionCode"]=="Review") ReviewGrant.Checked=true; else ApprovalGrant.Checked=true;
+            }
+            Entitlements.Text=summary==""?"No explicit assignments":summary;
+        }
+        protected void SaveAccess(object sender,EventArgs e)
+        {
+            NORMHelper.SetAccess(int.Parse(Subject.SelectedValue),Agency.SelectedValue,Stream.SelectedValue,PrepareGrant.Checked,ReviewGrant.Checked,ApprovalGrant.Checked);
+            ReadAccess(null,null);
+            ShowMessage("Assignments saved.",true);
+        }
+
         protected void Page_Load(object sender, EventArgs e)
         {
             if (!IsPostBack) { BindUsers(); }
@@ -41,7 +70,7 @@ namespace CPlatform.NORM
         {
             string userId = (UserIdTextBox.Text ?? "").Trim();
             string displayName = (DisplayNameTextBox.Text ?? "").Trim();
-            string role = RoleDropDown.SelectedValue == "Administrator" ? "Administrator" : "Preparer";
+            string role = RoleDropDown.SelectedValue == "Administrator" ? "Administrator" : RoleDropDown.SelectedValue=="Reporting"?"Reporting":"Preparer";
             if (userId.Length == 0)
             {
                 ShowMessage("Enter a Windows user ID.", false);
@@ -52,6 +81,9 @@ namespace CPlatform.NORM
             object existing = NORMHelper.Scalar(
                 "SELECT AdminUserId FROM dbo.tblNORM_AdminUser WHERE LOWER(UserId) = LOWER(@user)",
                 NORMHelper.P("@user", userId));
+            if(existing!=null && role!="Administrator" && ActiveAdministratorCount()<=1 &&
+                Convert.ToInt32(NORMHelper.Scalar("SELECT COUNT(*) FROM dbo.tblNORM_AdminUser WHERE AdminUserId=@u AND RoleCode='Administrator' AND IsDeactivated=0",NORMHelper.P("@u",Convert.ToInt32(existing))))>0)
+            { ShowMessage("Keep an active administrator.",false); return; }
             if (existing == null)
             {
                 NORMHelper.Exec(
@@ -121,6 +153,13 @@ namespace CPlatform.NORM
 
         private void BindUsers()
         {
+            Subject.Items.Clear(); Agency.Items.Clear();
+            foreach(DataRow r in NORMHelper.Query("SELECT AdminUserId,UserId,RoleCode FROM dbo.tblNORM_AdminUser WHERE IsDeactivated=0 ORDER BY UserId").Rows)
+                Subject.Items.Add(new ListItem(r["UserId"]+" · "+r["RoleCode"],r["AdminUserId"].ToString()));
+            foreach(DataRow r in NORMHelper.Query("SELECT DISTINCT EntityCode FROM dbo.tblNORM_ReportingEntity WHERE IsDeactivated=0 ORDER BY EntityCode").Rows)
+                Agency.Items.Add(r["EntityCode"].ToString());
+            ReadAccess(null,null);
+
             UsersRepeater.DataSource = NORMHelper.Query(
                 "SELECT AdminUserId,UserId,COALESCE(NULLIF(DisplayName,''),UserId) AS DisplayName," +
                 "RoleCode,IsDeactivated,CreatedUtc FROM dbo.tblNORM_AdminUser " +

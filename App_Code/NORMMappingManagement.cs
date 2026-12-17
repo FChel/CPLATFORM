@@ -267,6 +267,14 @@ namespace CPlatform.NORM
                     NORMHelper.P("@target", target), NORMHelper.P("@source", source));
         }
 
+        private static string ConfigurationName(int id)
+        {
+            var rows=NORMHelper.Query("SELECT EntityCode,FinancialYear,VersionCode FROM dbo.tblNORM_ConfigurationRelease WHERE ConfigurationReleaseId=@r",NORMHelper.P("@r",id));
+            if(rows.Rows.Count==0 || !NORMHelper.CanPrepareEntity(Text(rows.Rows[0],"EntityCode"))) return "unknown or restricted configuration #"+id;
+            DataRow r=rows.Rows[0];
+            return Text(r,"EntityCode")+" FY"+r["FinancialYear"]+" "+r["VersionCode"]+" #"+id;
+        }
+
         public static byte[] BuildEditableWorkbook(int releaseId)
         {
             DataRow release = DraftRelease(releaseId);
@@ -277,6 +285,26 @@ namespace CPlatform.NORM
                 NORMHelper.P("@release", releaseId));
             if (hierarchy != null)
             {
+                int fy=NORMHelper.Int(release,"FinancialYear");
+                string entity=Text(release,"EntityCode");
+                int current=0,prior=0;
+                try { current=NORMImportService.FindCurrentAnnualDepartmentalImport(entity,fy); }
+                catch(InvalidOperationException) { if(mappings.Rows.Count==0) throw; }
+                try { prior=NORMImportService.FindAnnualDepartmentalImport(entity,fy,fy-1); }
+                catch(InvalidOperationException) { /* Comparative may still be pending. */ }
+                mappings.Columns.Add("Current",typeof(decimal));
+                mappings.Columns.Add("Prior",typeof(decimal));
+                var index=mappings.AsEnumerable().ToDictionary(r=>Text(r,"GlCode"),StringComparer.OrdinalIgnoreCase);
+                foreach(DataRow b in NORMHelper.Query("SELECT GlAccount,MAX(GlText) Caption,ImportId,SUM(AccumBalance) Balance FROM dbo.tblNORM_TrialBalanceRow b "+
+                    "WHERE ImportId IN (@i,@p) AND IsDeactivated=0 AND NOT EXISTS(SELECT 1 FROM dbo.tblNORM_EquityAccount q WHERE q.ConfigurationReleaseId=@r AND q.GlCode=b.GlAccount) GROUP BY GlAccount,ImportId ORDER BY GlAccount",
+                    NORMHelper.P("@i",current),NORMHelper.P("@p",prior),NORMHelper.P("@r",releaseId)).Rows)
+                {
+                    string gl=Text(b,"GlAccount");
+                    DataRow row;
+                    if(!index.TryGetValue(gl,out row)) index[gl]=row=mappings.Rows.Add(gl,Text(b,"Caption"));
+                    if(Text(row,"GlDescription")=="") row["GlDescription"]=b["Caption"];
+                    row[NORMHelper.Int(b,"ImportId")==current?"Current":"Prior"]=b["Balance"];
+                }
                 DataTable options = NORMHelper.Query(
                     "SELECT s.LineCode,s.LineLabel,p.LineLabel AS ParentLabel," +
                     (HasMappingDescriptions(null, null) ? "s.MappingDescription" : "NULL AS MappingDescription") +
@@ -320,7 +348,7 @@ namespace CPlatform.NORM
                 "WHERE ConfigurationReleaseId=@release AND IsDeactivated=0 AND LineCode IS NOT NULL AND ((" +
                 CashFlowReferenceDetail + ") OR (StatementCode='SCF' AND CalculationKind<>'Heading')) " +
                 "ORDER BY CASE WHEN StatementCode='SCFREF' THEN 0 ELSE 1 END,SeqNo", NORMHelper.P("@release", releaseId));
-            return lines.AsEnumerable()
+            var choices = lines.AsEnumerable()
                 .GroupBy(row => Text(row, "LineCode"), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group =>
                 {
@@ -328,6 +356,8 @@ namespace CPlatform.NORM
                     string description = Text(row, "MappingDescription");
                     return description.Length == 0 ? Text(row, "LineLabel") : description;
                 }, StringComparer.OrdinalIgnoreCase);
+            choices["N/A"] = "Not applicable to cash flow";
+            return choices;
         }
 
         private static byte[] BuildWorkbook(int releaseId, DataTable mappings, DataTable lines, DataTable typeLines,
@@ -363,6 +393,8 @@ namespace CPlatform.NORM
                     if (detailed)
                     {
                         sheet.Cells[row, 3].Value = DisplayOption(Text(source, "StatementLine"), reporting);
+                        if(!source.IsNull("Current")) sheet.Cells[row,6].Value=source["Current"];
+                        if(!source.IsNull("Prior")) sheet.Cells[row,7].Value=source["Prior"];
                         sheet.Cells[row, 4].Value = DisplayOption(Text(source, "CashFlowClass"), cashOptions);
                     }
                     else
@@ -379,6 +411,10 @@ namespace CPlatform.NORM
 
                 if (detailed)
                 {
+                    sheet.Cells[HeaderRow,6].Value="Current A$";
+                    sheet.Cells[HeaderRow,7].Value="Comparative A$";
+                    sheet.Column(6).Width=sheet.Column(7).Width=23;
+                    sheet.Cells[HeaderRow+1,6,last,7].Style.Numberformat.Format="#,##0.00;(#,##0.00);0.00";
                     sheet.Column(1).Width = 18; sheet.Column(2).Width = 34; sheet.Column(3).Width = 62;
                     sheet.Column(4).Width = 48; sheet.Column(5).Width = 42;
                     ExcelWorksheet lists = package.Workbook.Worksheets.Add("Reference lists");
@@ -530,7 +566,7 @@ namespace CPlatform.NORM
                 int workbookRelease;
                 if (!Int32.TryParse(legacy ? Cell(sheet, 2, 2) : Cell(metadata, 1, 1), out workbookRelease) ||
                     (workbookRelease != releaseId && (legacy || workbookRelease != 0 || !firstMapping)))
-                    throw new InvalidOperationException("This workbook belongs to a different configuration release. Download a fresh workbook for this draft.");
+                    throw new DraftAccountingException("Expected "+ConfigurationName(releaseId)+". Supplied "+ConfigurationName(workbookRelease)+". Download the expected draft workbook and transfer edits.");
                 if (legacy ? format != "3" : !compact && format != WorkbookFormat)
                     throw new InvalidOperationException("This mapping workbook layout does not apply to the selected draft. Download a fresh workbook.");
                 string[] headers = compact ? HierarchyWorkbookHeaders : WorkbookHeaders;
@@ -557,6 +593,7 @@ namespace CPlatform.NORM
                         CashFlowClass = compact ? ClassificationKey(Cell(sheet, rowNumber, 4)) : Cell(sheet, rowNumber, mappingColumn + 3),
                         Reason = Cell(sheet, rowNumber, compact ? 5 : mappingColumn + 4)
                     };
+                    if(compact && before==null && item.StatementLine=="" && item.CashFlowClass=="") continue;
                     string expectedType;
                     if (hierarchy != null)
                         item.AccountType = hierarchy.TryGetValue(item.StatementLine, out expectedType) ? expectedType : "";
@@ -635,7 +672,7 @@ namespace CPlatform.NORM
 
         public sealed class DraftAccountingException : InvalidOperationException
         {
-            internal DraftAccountingException(string message) : base(message) {}
+            public DraftAccountingException(string message) : base(message) {}
         }
 
         public sealed class DraftJournalLine
@@ -688,8 +725,49 @@ namespace CPlatform.NORM
                 NORMReconciliationReference.Save(c,t,releaseId,fy,year,version,source,text));
         }
 
+        public static int OpeningImport(int release)
+        {
+            DataRow row=DraftRelease(release);
+            int fy=NORMHelper.Int(row,"FinancialYear");
+            string entity=Text(row,"EntityCode");
+            NORMHelper.RequireEntityAccess(entity);
+            return NORMImportService.FindAnnualDepartmentalImport(entity,fy,fy-2,cashFlowOpening:true);
+        }
+
+        public static void AdoptCash(int run,int release,string source)
+        {
+            int prior=NORMStatementEngine.ComparativeRunId(run);
+            EditAccountingDraft(run,release,true,(c,t,draft,import,year)=>NORMReconciliationReference.Adopt(c,t,release,prior,year,source));
+        }
+
+        public sealed class CashEntry { public string Category; public decimal Effect; }
+
+        public static void SaveCash(int run,int release,bool prior,int id,string reason,bool nonCash,CashEntry[] entries,bool remove)
+        {
+            EditAccountingDraft(run,release,prior,(c,t,draft,import,year)=>{
+                if(id<0 || (remove && id==0)) throw new DraftAccountingException("Choose a journal.");
+                if(id>0 && NORMHelper.Exec(c,t,"UPDATE dbo.tblNORM_DraftCash SET Active=0 WHERE JournalId=@id AND ConfigurationReleaseId=@r AND FinancialYear=@y AND Active=1",
+                    NORMHelper.P("@id",id),NORMHelper.P("@r",release),NORMHelper.P("@y",year))!=1)
+                    throw new DraftAccountingException("Refresh the journal list.");
+                string user=NORMHelper.CurrentUserId();
+                if(!remove)
+                {
+                    var valid=new HashSet<string>(NORMHelper.Query(c,t,"SELECT LineCode FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@r AND IsDeactivated=0 AND "+CashFlowReferenceDetail,NORMHelper.P("@r",release)).AsEnumerable().Select(r=>Text(r,"LineCode")));
+                    if(String.IsNullOrWhiteSpace(reason)||reason.Trim().Length<5||reason.Length>500||entries==null||entries.Length>100||entries.Length<(nonCash?1:2)||
+                        entries.Any(e=>e==null||!valid.Contains(e.Category)||e.Effect==0||Decimal.Round(e.Effect,2)!=e.Effect||Math.Abs(e.Effect)>=1e17m)||
+                        (!nonCash && (entries.Sum(e=>e.Effect)!=0 || entries.Select(e=>e.Category).Distinct().Count()<2)))
+                        throw new DraftAccountingException("Explain the adjustment and use signed dollars and cents. Reclassifications must balance across categories.");
+                    NORMHelper.Exec(c,t,"INSERT dbo.tblNORM_DraftCash(ConfigurationReleaseId,FinancialYear,Description,NonCash,Actor,Entries) VALUES(@r,@y,@d,@n,@a,@e)",
+                        NORMHelper.P("@r",release),NORMHelper.P("@y",year),NORMHelper.P("@d",reason),NORMHelper.P("@n",nonCash),NORMHelper.P("@a",user),
+                        NORMHelper.P("@e",new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(entries)));
+                }
+                Audit(c,t,"DRAFT_CASH_CHANGED",release,"FY"+year+" previous journal "+id,user);
+            });
+        }
+
         public static void SavePresentationAdjustment(int runId, int releaseId, bool prior, string line, int amount)
         {
+            if(amount < -1 || amount > 1) throw new DraftAccountingException("Replace with +1 or -1 A$000, or zero to remove.");
             EditAccountingDraft(runId, releaseId, prior, (c, t, draft, import, year) =>
             {
                 if (!NORMStatementEngine.HasDraftAccounting(c, t)) throw new DraftAccountingException("Draft accounting storage is unavailable.");

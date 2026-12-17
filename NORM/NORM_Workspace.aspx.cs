@@ -128,8 +128,7 @@ namespace CPlatform.NORM
         private void BuildAuditTrail(int runId)
         {
             DataTable table = NORMHelper.Query("SELECT TOP 8 EventCode,DetailText,PerformedBy,PerformedUtc FROM dbo.tblNORM_AuditEvent " +
-                "WHERE (EntityType='CalculationRun' AND EntityId=@run) OR EventCode IN ('IMPORT_COMPLETED','REPORTING_PROFILE_UPDATED'," +
-                "'YEAR_SETUP_UPDATED','YEAR_SETUP_DOCUMENT_UPLOADED') ORDER BY AuditEventId DESC", NORMHelper.P("@run", runId.ToString(CultureInfo.InvariantCulture)));
+                "WHERE (EntityType='CalculationRun' AND EntityId=@run) ORDER BY AuditEventId DESC", NORMHelper.P("@run", runId.ToString(CultureInfo.InvariantCulture)));
             StringBuilder html = new StringBuilder("<div class=\"norm-audit-list\">");
             for (int i = 0; i < table.Rows.Count; i++)
             {
@@ -164,7 +163,7 @@ namespace CPlatform.NORM
         private void BuildRuns()
         {
             DataTable table = NORMHelper.Query(
-                "SELECT TOP 30 r.CalculationRunId,r.StatusCode,r.CompletedUtc,r.StartedBy,r.FailureDetail,i.ImportId,i.SourceFileName," +
+                "SELECT TOP 30 i.EntityCode,r.CalculationRunId,r.StatusCode,r.CompletedUtc,r.StartedBy,r.FailureDetail,i.ImportId,i.SourceFileName," +
                 "i.SourceType,i.[RowCount] AS [RowCount],i.NetBalance,i.IsTestBreak,c.VersionCode," +
                 "SUM(CASE WHEN v.ResultCode = 'Fail' THEN 1 ELSE 0 END) AS Failed," +
                 "SUM(CASE WHEN v.ResultCode = 'Warning' THEN 1 ELSE 0 END) AS Warnings " +
@@ -172,13 +171,14 @@ namespace CPlatform.NORM
                 "INNER JOIN dbo.tblNORM_ConfigurationRelease c ON c.ConfigurationReleaseId = r.ConfigurationReleaseId " +
                 "LEFT JOIN dbo.tblNORM_ValidationResult v ON v.CalculationRunId = r.CalculationRunId " +
                 "WHERE r.IsDeactivated = 0 AND i.IsDeactivated = 0 AND " + NORMHelper.StandardRunPredicate + " " +
-                "GROUP BY r.CalculationRunId,r.StatusCode,r.CompletedUtc,r.StartedBy,r.FailureDetail,i.ImportId,i.SourceFileName,i.SourceType," +
+                "GROUP BY i.EntityCode,r.CalculationRunId,r.StatusCode,r.CompletedUtc,r.StartedBy,r.FailureDetail,i.ImportId,i.SourceFileName,i.SourceType," +
                 "i.[RowCount],i.NetBalance,i.IsTestBreak,c.VersionCode ORDER BY r.CalculationRunId DESC");
             if (table.Rows.Count == 0) { RunsHtml = "<div class=\"norm-empty\">No calculation runs yet.</div>"; return; }
             StringBuilder html = new StringBuilder("<div class=\"norm-run-list\">");
             for (int i = 0; i < table.Rows.Count; i++)
             {
                 DataRow row = table.Rows[i];
+                if(!NORMHelper.CanPrepareEntity(NORMHelper.Str(row,"EntityCode"))) continue;
                 bool test = Convert.ToBoolean(row["IsTestBreak"]);
                 string runStatus = NORMHelper.Str(row, "StatusCode");
                 bool complete = String.Equals(runStatus, "Complete", StringComparison.OrdinalIgnoreCase);
@@ -223,7 +223,7 @@ namespace CPlatform.NORM
                 if(!NORMHelper.CanPrepareEntity(NORMHelper.Str(row,"EntityCode"))) continue;
                 html.Append("<article><div><span class=\"norm-chip\">").Append(Enc(NORMHelper.Str(row, "StatusCode"))).Append("</span><strong>FY")
                     .Append(NORMHelper.Int(row, "FinancialYear")).Append(" ").Append(Enc(NORMHelper.Str(row, "EntityCode"))).Append(" ")
-                    .Append(Enc(NORMHelper.Str(row, "VersionCode"))).Append("</strong></div><p>").Append(Enc(NORMHelper.Str(row, "ReleaseLabel")))
+                    .Append(Enc(NORMHelper.Str(row, "VersionCode"))).Append("</strong></div><p>").Append(Enc(NORMHelper.Str(row,"EntityCode")+" annual reporting FY"+row["FinancialYear"]))
                     .Append("</p><small>").Append(NORMHelper.Int(row, "MappingCount").ToString("N0")).Append(" account mappings · ")
                     .Append(NORMHelper.Int(row, "LineCount").ToString("N0")).Append(" statement template rows</small></article>");
             }

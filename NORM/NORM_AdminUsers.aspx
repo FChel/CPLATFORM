@@ -37,6 +37,7 @@
                     <label for="RoleDropDown">Role</label>
                     <asp:DropDownList ID="RoleDropDown" runat="server">
                         <asp:ListItem Value="Preparer">Preparer</asp:ListItem>
+                        <asp:ListItem Value="Reporting">Reporting only</asp:ListItem>
                         <asp:ListItem Value="Administrator">Administrator</asp:ListItem>
                     </asp:DropDownList>
                 </div>
@@ -85,6 +86,18 @@
                     </tbody>
                 </table>
             </div>
+        </section>
+        <section class="norm-panel">
+            <h2>Entity access and reporting permissions</h2>
+            <p>Administrators have global preparation access. Give independent preparers only the required entity. Reporting permissions are separate for each stream.</p>
+            <label>User <asp:DropDownList runat="server" ID="Subject" AutoPostBack="true" OnSelectedIndexChanged="ReadAccess" /></label>
+            <label>Entity <asp:DropDownList runat="server" ID="Agency" AutoPostBack="true" OnSelectedIndexChanged="ReadAccess" /></label>
+            <label>Stream <asp:DropDownList runat="server" ID="Stream" AutoPostBack="true" OnSelectedIndexChanged="ReadAccess"><asp:ListItem>Departmental</asp:ListItem><asp:ListItem>Administered</asp:ListItem></asp:DropDownList></label>
+            <p><asp:CheckBox runat="server" ID="PrepareGrant" Text="Prepare (both streams)" />
+            <asp:CheckBox runat="server" ID="ReviewGrant" Text="Review" />
+            <asp:CheckBox runat="server" ID="ApprovalGrant" Text="Approve" /></p>
+            <asp:Button runat="server" Text="Save access" OnClick="SaveAccess" />
+            <p><asp:Literal runat="server" ID="Entitlements" Mode="Encode" /></p>
         </section>
     </main>
 </form>

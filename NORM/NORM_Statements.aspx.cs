@@ -54,6 +54,17 @@ namespace CPlatform.NORM
             string action = Request.Form["accountingAction"];
             try
             {
+                if(action=="preview" || action=="template")
+                {
+                    ReferenceBook(release,action=="preview");
+                    return;
+                }
+                if(action=="adopt")
+                {
+                    NORMMappingManagement.AdoptCash(selectedRunId,release,Request.Form["reason"]);
+                    AccountingMessage="Published comparative cash adopted.";
+                    return;
+                }
                 if (action == "reference")
                 {
                     int year;
@@ -62,7 +73,15 @@ namespace CPlatform.NORM
                     AccountingMessage = "Reference saved. Calculated figures are unchanged.";
                     return;
                 }
-                if (action == "rounding")
+                if(action=="cash" || action=="removeCash")
+                {
+                    int id;
+                    string json=Request.Form["accountingEntries"]??"[]";
+                    if(!Int32.TryParse(Request.Form["accountingJournalId"],out id)||json.Length>24000) throw new NORMMappingManagement.DraftAccountingException("Check journal and line count.");
+                    NORMMappingManagement.SaveCash(selectedRunId,release,prior,id,Request.Form["reason"],Request.Form["nonCash"]=="1",
+                        new JavaScriptSerializer().Deserialize<NORMMappingManagement.CashEntry[]>(json),action=="removeCash");
+                }
+                else if (action == "rounding")
                 {
                     int amount;
                     if (!Int32.TryParse(Request.Form["accountingAmount"], NumberStyles.Integer, CultureInfo.InvariantCulture, out amount))
@@ -101,6 +120,68 @@ namespace CPlatform.NORM
             string fragment = Request.Form["accountingReturn"] ?? "";
             if (!System.Text.RegularExpressions.Regex.IsMatch(fragment, "^(note-[a-z0-9-]{1,12}|sofp|soce|scf|soci)$")) fragment = "soci";
             Response.Redirect("NORM_Statements.aspx?reconcile=soci&run=" + updated.ToString(CultureInfo.InvariantCulture) + "#" + fragment, true);
+        }
+
+        private object preview;
+        private void ReferenceBook(int release,bool upload)
+        {
+            if(!NORMHelper.HasAdminAccess() || !NORMHelper.CanAccessStatementRun(selectedRunId))
+                throw new UnauthorizedAccessException();
+            var context=NORMHelper.Query("SELECT EntityCode,FinancialYear FROM dbo.tblNORM_ConfigurationRelease WHERE ConfigurationReleaseId=@r",NORMHelper.P("@r",release)).Rows[0];
+            int fy=NORMHelper.Int(context,"FinancialYear");
+            string heading=context["EntityCode"]+" #"+release+" FY"+fy+" A$000";
+            var labels=new Dictionary<string,string>();
+            foreach(DataRow r in NORMHelper.Query("SELECT LineCode,LineLabel FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@r AND IsDeactivated=0 AND LineCode IS NOT NULL ORDER BY StatementCode,SeqNo",NORMHelper.P("@r",release)).Rows)
+                labels[NORMHelper.Str(r,"LineCode")]=NORMHelper.Str(r,"LineLabel");
+            labels["CF_CSH_OPEN"]="Opening cash";
+            labels["CF_CSH_CLOSE"]="Closing cash";
+            labels["CF_CSH_CHANGE"]="Movement in cash";
+            foreach(var code in NORMReconciliationReference.EquityCodes) if(!labels.ContainsKey(code)) labels[code]=code.Replace('_',' ');
+            if(!upload)
+            {
+                using(var book=new OfficeOpenXml.ExcelPackage())
+                {
+                    var sheet=book.Workbook.Worksheets.Add("References");
+                    sheet.Cells[1,1].Value=heading;
+                    sheet.Cells[1,2].Value="Description";
+                    sheet.Cells[1,3].Value=fy;
+                    sheet.Cells[1,4].Value=fy-1;
+                    int i=1;
+                    foreach(var pair in labels){sheet.Cells[++i,1].Value=pair.Key;sheet.Cells[i,2].Value=pair.Value;}
+                    sheet.Column(1).Width=42;sheet.Column(2).Width=65;sheet.Column(3).Width=sheet.Column(4).Width=17;
+                    sheet.View.FreezePanes(2,3);
+                    Response.Clear();
+                    Response.ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+                    Response.AddHeader("Content-Disposition","attachment; filename=References-"+release+".xlsx");
+                    Response.BinaryWrite(book.GetAsByteArray());
+                    Response.End();
+                }
+                return;
+            }
+            var file=Request.Files["book"];
+            if(file==null || file.ContentLength>2000000 || !file.FileName.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase))
+                throw new NORMMappingManagement.DraftAccountingException("Use the reference .xlsx template up to 2 MB.");
+            using(var book=new OfficeOpenXml.ExcelPackage(new System.IO.MemoryStream(new System.IO.BinaryReader(file.InputStream).ReadBytes(file.ContentLength))))
+            {
+                var sheet=book.Workbook.Worksheets["References"];
+                if(sheet==null || sheet.Dimension==null || sheet.Dimension.End.Row>5000 || sheet.Cells[1,1].Text!=heading ||
+                    sheet.Cells[1,3].Text!=fy.ToString() || sheet.Cells[1,4].Text!=(fy-1).ToString())
+                    throw new NORMMappingManagement.DraftAccountingException("Download the template for "+heading+" and check both years.");
+                var rows=new List<object>();
+                for(int i=2;i<=sheet.Dimension.End.Row;i++)
+                {
+                    string code=sheet.Cells[i,1].Text.Trim();
+                    string label;
+                    bool matched=labels.TryGetValue(code,out label);
+                    for(int j=3;j<=4;j++)
+                    {
+                        var cell=sheet.Cells[i,j];
+                        if(!String.IsNullOrEmpty(cell.Formula)) throw new NORMMappingManagement.DraftAccountingException("Paste values only. Check row "+i+".");
+                        if(cell.Value!=null) rows.Add(new {year=fy+3-j,code,label,matched,value=Convert.ToString(cell.Value,CultureInfo.InvariantCulture)});
+                    }
+                }
+                preview=rows;
+            }
         }
 
         private int ResolveRunId()
@@ -183,6 +264,11 @@ namespace CPlatform.NORM
             }
             int comparativeRun = hierarchy ? NORMStatementEngine.ComparativeRunId(runId) : 0;
             meta["comparativeRun"] = comparativeRun;
+            if(EligibleDraft) {
+                payload["preview"]=preview;
+                var adoption=NORMReconciliationReference.Adoption(releaseId,comparativeRun);
+                if(adoption.Rows.Count>0) payload["adopted"]=adoption.Rows[0]["SourceLocation"];
+            }
             Dictionary<long, List<Dictionary<string, object>>> lineage = LoadLineage(runId);
             if (comparativeRun > 0)
             {
@@ -207,7 +293,7 @@ namespace CPlatform.NORM
             meta["yearCurrent"] = fy;
             meta["yearPrior"] = fy - 1;
             meta["release"] = NORMHelper.Str(context, "VersionCode");
-            meta["releaseLabel"] = NORMHelper.Str(context, "ReleaseLabel");
+            meta["releaseLabel"] = EligibleDraft ? context["EntityName"]+" FY"+fy : NORMHelper.Str(context,"ReleaseLabel");
             meta["file"] = NORMHelper.Str(context, "SourceFileName");
             meta["fileHash"] = NORMHelper.Str(context, "SourceFileHash");
             meta["sourceType"] = NORMHelper.Str(context, "SourceType");
@@ -295,12 +381,13 @@ namespace CPlatform.NORM
             if (String.IsNullOrEmpty(token)) Session[key] = token = Guid.NewGuid().ToString("N");
             bool installed = NORMStatementEngine.HasDraftAccounting(null, null);
             var accounts = NORMHelper.Query(
-                "SELECT b.ImportId,b.GlAccount,MAX(b.GlText) GlText,m.StatementLine,m.CashFlowClass " +
+                "SELECT b.ImportId,b.GlAccount,MAX(b.GlText) GlText,SUM(b.AccumBalance) Balance,m.AccountType,m.StatementLine,m.CashFlowClass " +
                 "FROM dbo.tblNORM_TrialBalanceRow b LEFT JOIN dbo.tblNORM_AccountMap m ON m.GlCode=b.GlAccount " +
                 "AND m.ConfigurationReleaseId=@release AND m.IsDeactivated=0 WHERE b.ImportId IN (@current,@prior) " +
-                "AND b.IsDeactivated=0 GROUP BY b.ImportId,b.GlAccount,m.StatementLine,m.CashFlowClass ORDER BY b.GlAccount",
-                NORMHelper.P("@release", releaseId), NORMHelper.P("@current", importId), NORMHelper.P("@prior", priorImport))
+                "AND b.IsDeactivated=0 AND NOT EXISTS(SELECT 1 FROM dbo.tblNORM_EquityAccount q WHERE q.ConfigurationReleaseId=@eq AND q.GlCode=b.GlAccount) GROUP BY b.ImportId,b.GlAccount,m.AccountType,m.StatementLine,m.CashFlowClass ORDER BY b.GlAccount",
+                NORMHelper.P("@release", releaseId), NORMHelper.P("@current", importId), NORMHelper.P("@prior", priorImport),NORMHelper.P("@eq",releaseId))
                 .AsEnumerable().Select(row => new {
+                    balance=NORMHelper.Dec(row,"Balance"), kind=NORMHelper.Str(row,"AccountType"),
                     prior = NORMHelper.Int(row, "ImportId") == priorImport,
                     gl = NORMHelper.Str(row, "GlAccount"), label = NORMHelper.Str(row, "GlText"),
                     line = NORMHelper.Str(row, "StatementLine"), cash = NORMHelper.Str(row, "CashFlowClass")
@@ -323,7 +410,16 @@ namespace CPlatform.NORM
                 }).ToList() : null;
             var cashOptions = NORMMappingManagement.CashFlowOptions(releaseId).Select(entry =>
                 new { code = entry.Key, label = entry.Value }).ToList();
-            return new { token, installed, accounts, options, cashOptions, journals, hasPrior = priorImport > 0 };
+            int opening=NORMMappingManagement.OpeningImport(releaseId);
+            var balances=opening==0?null:NORMHelper.Query("SELECT GlAccount,SUM(AccumBalance) Balance FROM dbo.tblNORM_TrialBalanceRow WHERE ImportId=@i AND IsDeactivated=0 GROUP BY GlAccount",NORMHelper.P("@i",opening)).AsEnumerable()
+                .ToDictionary(r=>NORMHelper.Str(r,"GlAccount"),r=>NORMHelper.Dec(r,"Balance"));
+            var cashBooks=NORMReconciliationReference.CashJournals(releaseId).AsEnumerable().Select(r=>new {
+                id=r["JournalId"],year=r["FinancialYear"],description=r["Description"],nonCash=r["NonCash"],entries=r["Entries"] }).ToList();
+            var exceptions=NORMHelper.Query("SELECT a.FinancialYear,LineLabel,AmountThousands FROM dbo.tblNORM_PresentationAdjustment a JOIN dbo.tblNORM_StatementLine l ON l.StatementLineId=a.StatementLineId WHERE a.ConfigurationReleaseId=@r AND ABS(a.AmountThousands)>1",NORMHelper.P("@r",releaseId)).AsEnumerable()
+                .Select(r=>"FY"+r["FinancialYear"]+" "+r["LineLabel"]+" "+r["AmountThousands"]+" A$000").ToArray();
+            var tree=NORMHelper.Query("SELECT LineCode,ParentLineCode FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@r AND IsDeactivated=0 AND LineCode IS NOT NULL",NORMHelper.P("@r",releaseId)).AsEnumerable()
+                .GroupBy(r=>NORMHelper.Str(r,"LineCode")).ToDictionary(g=>g.Key,g=>NORMHelper.Str(g.First(),"ParentLineCode"));
+            return new { token, installed, accounts, options, cashOptions, journals,cashBooks,balances,exceptions,tree, hasPrior = priorImport > 0 };
         }
 
         private Dictionary<string, object> AdministeredStatementPayload(NORMAdministeredStatements.Statement source)
