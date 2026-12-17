@@ -1,4 +1,4 @@
-<%@ Page Language="C#" AutoEventWireup="true" CodeFile="NORM_YearSetup.aspx.cs" Inherits="CPlatform.NORM.NORM_YearSetup" %>
+﻿<%@ Page Language="C#" AutoEventWireup="true" CodeFile="NORM_YearSetup.aspx.cs" Inherits="CPlatform.NORM.NORM_YearSetup" %>
 <!doctype html>
 <html lang="en-AU">
 <head runat="server">

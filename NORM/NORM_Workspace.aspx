@@ -1,4 +1,4 @@
-<%@ Page Language="C#" AutoEventWireup="true" CodeFile="NORM_Workspace.aspx.cs" Inherits="CPlatform.NORM.NORM_Workspace" %>
+﻿<%@ Page Language="C#" AutoEventWireup="true" CodeFile="NORM_Workspace.aspx.cs" Inherits="CPlatform.NORM.NORM_Workspace" %>
 <!doctype html>
 <html lang="en-AU">
 <head runat="server">

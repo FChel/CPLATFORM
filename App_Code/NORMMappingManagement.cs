@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.OleDb;
@@ -1018,7 +1018,7 @@ namespace CPlatform.NORM
                         NORMHelper.Exec(c, t, "UPDATE dbo.tblNORM_StatementLine SET LineLabel=@label,IsDeactivated=@inactive WHERE StatementLineId=@line",
                             NORMHelper.P("@label", label), NORMHelper.P("@inactive", deactivate), NORMHelper.P("@line", NORMHelper.Int(existing, "StatementLineId")));
                         action = (deactivate ? "Deactivated " : inactive ? "Reactivated " : "Updated ") + Text(existing, "LineCode") +
-                            " (" + Text(existing, "LineLabel") + (deactivate ? ")" : " â†’ " + label + ")");
+                            " (" + Text(existing, "LineLabel") + (deactivate ? ")" : " → " + label + ")");
                     }
                     NORMHelper.Exec(c, t, "UPDATE dbo.tblNORM_ConfigurationRelease SET ContentHash=@hash,ReviewedBy=NULL,ReviewedUtc=NULL " +
                         "WHERE ConfigurationReleaseId=@release", NORMHelper.P("@hash", NORMCrypto.Sha256(Guid.NewGuid().ToString())),
