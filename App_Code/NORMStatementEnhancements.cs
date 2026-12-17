@@ -50,7 +50,7 @@ public static class NORMStatementEnhancements
         NORMHelper.Exec(
             "IF OBJECT_ID('dbo.tblNORM_SourceFigure','U') IS NOT NULL " +
             "INSERT dbo.tblNORM_BudgetFigure (CalculationRunId,StatementCode,LineCode,OriginalBudget,SourceSystem,SourceReference,StatusCode,UpdatedBy) " +
-            "SELECT @run,f.StatementCode,f.LineCode,f.Amount,N'Published Defence financial statements',f.SourceReference,'Loaded',@user " +
+            "SELECT @run,f.StatementCode,f.LineCode,f.Amount,N'Published financial statements',f.SourceReference,'Loaded',@user " +
             "FROM dbo.tblNORM_SourceFigure f WHERE f.ConfigurationReleaseId=@release AND f.FigureType='OriginalBudget' AND f.IsDeactivated=0 " +
             "AND NOT EXISTS (SELECT 1 FROM dbo.tblNORM_BudgetFigure b WHERE b.CalculationRunId=@run " +
             "AND b.StatementCode=f.StatementCode AND b.LineCode=f.LineCode)",

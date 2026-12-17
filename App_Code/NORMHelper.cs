@@ -451,6 +451,18 @@ public static class NORMHelper
         return new OleDbParameter(name, value);
     }
 
+    /// <summary>Display label for a stored source-type code; stored codes are unchanged.</summary>
+    public static string SourceTypeLabel(string code)
+    {
+        switch ((code ?? "").Trim().ToUpperInvariant())
+        {
+            case "ERP": return "Trial balance";
+            case "ROMAN": return "Prior-system trial balance";
+            case "ROMAN+ERP": return "Two-file system migration";
+            default: return code;
+        }
+    }
+
     public static string Str(DataRow row, string column)
     {
         return row.IsNull(column) ? null : Convert.ToString(row[column]);

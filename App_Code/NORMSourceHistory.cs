@@ -125,13 +125,13 @@ public static class NORMSourceHistory
                 current = new NORMSourceVersion { Scope = new NORMSourceScope { Entity=scope.Entity,FinancialYear=scope.FinancialYear,Company=scope.Company,Ledger=scope.Ledger,
                     ReportingStream=scope.ReportingStream,ImportId=id,SourceFileName=NORMHelper.Str(row,"SourceFileName"),ImportedUtc=(DateTime)row["ImportedUtc"] },
                     ReleaseId=NORMHelper.Int(row,"ConfigurationReleaseId"),ConfigurationVersion=NORMHelper.Str(row,"VersionCode"),AcceptedBy=NORMHelper.Str(row,"ImportedBy"),
-                    SourceType=NORMHelper.Str(row,"SourceType"),Profile=Profile(NORMHelper.Str(row,"ProfileEvidence")),ReplacementEvidence=NORMHelper.Str(row,"ReplacementEvidence") };
+                    SourceType=NORMHelper.SourceTypeLabel(NORMHelper.Str(row,"SourceType")),Profile=Profile(NORMHelper.Str(row,"ProfileEvidence")),ReplacementEvidence=NORMHelper.Str(row,"ReplacementEvidence") };
                 if (table.Columns.Contains("AnnualApprovalHash")) { current.AnnualApprovalHash = NORMHelper.Str(row,"AnnualApprovalHash"); }
                 versions.Add(current);
             }
             if (!row.IsNull("ImportFileId"))
             { current.Files.Add(new NORMSourceFileEvidence { FileId=NORMHelper.Int(row,"ImportFileId"),FileName=NORMHelper.Str(row,"EvidenceFileName"),Hash=NORMHelper.Str(row,"SourceFileHash"),
-                SourceType=NORMHelper.Str(row,"FileSourceType"),CoverageStart=row.IsNull("CoverageStart") ? (DateTime?)null : (DateTime)row["CoverageStart"],
+                SourceType=NORMHelper.SourceTypeLabel(NORMHelper.Str(row,"FileSourceType")),CoverageStart=row.IsNull("CoverageStart") ? (DateTime?)null : (DateTime)row["CoverageStart"],
                 CoverageEnd=row.IsNull("CoverageEnd") ? (DateTime?)null : (DateTime)row["CoverageEnd"],IsFullYear=row.IsNull("IsFullYear") ? (bool?)null : Convert.ToBoolean(row["IsFullYear"]),
                 PeriodStart=row.IsNull("PeriodStart") ? (int?)null : NORMHelper.Int(row,"PeriodStart"),PeriodEnd=row.IsNull("PeriodEnd") ? (int?)null : NORMHelper.Int(row,"PeriodEnd") }); }
         }

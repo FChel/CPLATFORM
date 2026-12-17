@@ -544,7 +544,7 @@ namespace CPlatform.NORM
                 html.Append("<tr><td><small>").Append(Enc(NORMHelper.Str(row, "StatementCode"))).Append("</small><strong>")
                     .Append(Enc(NORMHelper.Str(row, "LineCode"))).Append("</strong></td><td><input type=\"number\" step=\"0.001\" name=\"budgetAmount_")
                     .Append(id).Append("\" value=\"").Append(NumberValue(row, "OriginalBudget")).Append("\"></td><td><input name=\"budgetSystem_")
-                    .Append(id).Append("\" value=\"").Append(Enc(NORMHelper.Str(row, "SourceSystem"))).Append("\" placeholder=\"ERP / budget system\"></td><td><input name=\"budgetReference_")
+                    .Append(id).Append("\" value=\"").Append(Enc(NORMHelper.Str(row, "SourceSystem"))).Append("\" placeholder=\"Finance / budget system\"></td><td><input name=\"budgetReference_")
                     .Append(id).Append("\" value=\"").Append(Enc(NORMHelper.Str(row, "SourceReference"))).Append("\" placeholder=\"Approved budget report or extract\"></td><td><select name=\"budgetStatus_")
                     .Append(id).Append("\">").Append(BudgetStatusOptions(NORMHelper.Str(row, "StatusCode"))).Append("</select></td></tr>");
             }

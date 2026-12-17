@@ -248,7 +248,7 @@ namespace CPlatform.NORM
             html.Append("</dl><p>").Append(preview.CanAccept ? "Source validation passed. This upload has not been accepted." : "Source validation failed. Acceptance is disabled.").Append("</p>");
             html.Append("<ul><li>Content layout recognised. Identity, coverage and population validation: ")
                 .Append(preview.Errors.Count == 0 ? "Pass" : "Fail; see errors below").Append("</li>");
-            if (preview.Layout == "Defence ERP") { html.Append("<li>Detail reconciles to company and grand-total controls: Pass</li>"); }
+            if (preview.Layout == "Multi-company trial balance") { html.Append("<li>Detail reconciles to company and grand-total controls: Pass</li>"); }
             html.Append("<li>Exact-zero balance: ").Append(!preview.TotalsAvailable ? "Not run" : preview.Net == 0m ? "Pass" : "Fail").Append("</li>");
             html.Append("<li>Lossless decimal storage: ").Append(preview.PrecisionValid ? "Pass" : "Fail").Append("</li></ul>");
             foreach (string error in preview.Errors) { html.Append("<p>").Append(HttpUtility.HtmlEncode(error)).Append("</p>"); }

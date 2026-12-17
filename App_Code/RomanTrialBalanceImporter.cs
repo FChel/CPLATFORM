@@ -50,17 +50,17 @@ public static class RomanTrialBalanceImporter
                     int reportingYear = Int32.Parse(periodMatch.Groups[4].Value, CultureInfo.InvariantCulture);
                     if (carryYear != reportingYear || reportingYear != expectedFinancialYear)
                     {
-                        throw new InvalidDataException("The ROMAN trial balance is for FY" + reportingYear.ToString() +
+                        throw new InvalidDataException("The prior-system trial balance is for FY" + reportingYear.ToString() +
                             " but the selected configuration is FY" + expectedFinancialYear.ToString() + ".");
                     }
                     if (periodStart < 1 || periodEnd > 16 || periodStart > periodEnd)
                     {
-                        throw new InvalidDataException("The ROMAN trial balance contains an invalid reporting-period range.");
+                        throw new InvalidDataException("The prior-system trial balance contains an invalid reporting-period range.");
                     }
                     if (parsed.FinancialYear != 0 &&
                         (parsed.FinancialYear != reportingYear || parsed.PeriodStart != periodStart || parsed.PeriodEnd != periodEnd))
                     {
-                        throw new InvalidDataException("The ROMAN trial balance contains conflicting reporting-period headers.");
+                        throw new InvalidDataException("The prior-system trial balance contains conflicting reporting-period headers.");
                     }
                     parsed.FinancialYear = reportingYear;
                     parsed.PeriodStart = periodStart;
@@ -73,7 +73,7 @@ public static class RomanTrialBalanceImporter
                 MatchCollection amounts = NumberPattern.Matches(match.Groups[4].Value);
                 if (amounts.Count == 0)
                 {
-                    throw new InvalidDataException("ROMAN row " + rowNo.ToString() + " does not contain an accumulated balance.");
+                    throw new InvalidDataException("Prior-system row " + rowNo.ToString() + " does not contain an accumulated balance.");
                 }
                 decimal accumulated = ParseAccountingDecimal(amounts[amounts.Count - 1].Value);
                 NORMTrialBalanceRow item = new NORMTrialBalanceRow();
@@ -89,11 +89,11 @@ public static class RomanTrialBalanceImporter
         }
         if (parsed.Rows.Count == 0)
         {
-            throw new InvalidDataException("No ROMAN rows matched the configured source ledgers.");
+            throw new InvalidDataException("No prior-system rows matched the configured source ledgers.");
         }
         if (parsed.FinancialYear == 0)
         {
-            throw new InvalidDataException("The ROMAN trial balance does not identify its financial year and reporting periods.");
+            throw new InvalidDataException("The prior-system trial balance does not identify its financial year and reporting periods.");
         }
         return parsed;
     }

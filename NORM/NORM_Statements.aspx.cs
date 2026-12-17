@@ -2279,7 +2279,7 @@ namespace CPlatform.NORM
                 Dictionary<string, object> item = new Dictionary<string, object>();
                 int fileId = NORMHelper.Int(source, "ImportFileId");
                 item["id"] = fileId;
-                item["type"] = NORMHelper.Str(source, "SourceType");
+                item["type"] = NORMHelper.SourceTypeLabel(NORMHelper.Str(source, "SourceType"));
                 item["file"] = NORMHelper.Str(source, "SourceFileName");
                 item["hash"] = NORMHelper.Str(source, "SourceFileHash");
                 item["bytes"] = NORMHelper.Long(source, "SourceFileBytes");

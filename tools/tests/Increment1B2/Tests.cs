@@ -132,7 +132,7 @@ public static class Tests
             original = File.ReadAllBytes(args[0]);
             Test("Defence preview: 984 rows, identity, exact totals, unmapped warning, zero writes", delegate {
                 NORMImportPreview p = Inspect(original);
-                Assert(p.CanAccept && p.Layout == "Defence ERP" && p.Entity == "DEPT" && p.FinancialYear == 2026 && p.Companies == "1000" && p.Ledgers == "0L" && p.PeriodStart == 1 && p.PeriodEnd == 12, "Wrong preview identity");
+                Assert(p.CanAccept && p.Layout == "Multi-company trial balance" && p.Entity == "DEPT" && p.FinancialYear == 2026 && p.Companies == "1000" && p.Ledgers == "0L" && p.PeriodStart == 1 && p.PeriodEnd == 12, "Wrong preview identity");
                 Assert(p.RowCount == 984 && p.UnmappedAccounts == 983 && p.Debit == 268992152391.65m && p.Credit == p.Debit && p.Net == 0, "Wrong preview controls");
                 Assert(NORMHelper.Opens == 0 && p.PrecisionValid, "Preview opened reporting transaction"); NoAcceptance();
             });
@@ -300,7 +300,7 @@ public static class Tests
                 NORM_Import page = new NORM_Import(); page.StageForTest(Inspect(original), true); NORMHelper.FailCalculation = true; page.ConfirmForTest();
                 Assert(AcceptedRows() == 984 && page.ResultForTest.Contains("Source accepted") && page.ResultForTest.Contains("calculation failed") && page.ErrorForTest == "", "Accepted source misreported as rejected");
             });
-            Test("legacy ERP auto recognition and confirmed acceptance", delegate { NORMImportPreview p = Inspect(Legacy(true)); Assert(p.Layout == "Legacy ERP", "Legacy layout lost"); NORMImportService.Confirm(p, "isolated-test"); Assert(AcceptedRows() == 2, "Legacy acceptance lost"); });
+            Test("single-company trial balance auto recognition and confirmed acceptance", delegate { NORMImportPreview p = Inspect(Legacy(true)); Assert(p.Layout == "Single-company trial balance", "Legacy layout lost"); NORMImportService.Confirm(p, "isolated-test"); Assert(AcceptedRows() == 2, "Legacy acceptance lost"); });
             Test("ROMAN without identifiable company rejected", delegate { Fails(delegate { Inspect(Roman()); }); });
             Test("ordinary full FY2025 is eligible while ROMAN remains excluded from governed inspection", delegate {
                 year = 2025; NORMImportPreview erp = Inspect(Legacy(true));

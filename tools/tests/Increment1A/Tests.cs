@@ -120,7 +120,7 @@ public static class Tests
                 }
                 throw new Exception("Service accepted Defence layout");
             });
-            Test("nonworkbook content rejected clearly", delegate { Reject(new byte[] { 1, 2, 3 }, "Unsupported ERP content"); });
+            Test("nonworkbook content rejected clearly", delegate { Reject(new byte[] { 1, 2, 3 }, "Unsupported trial balance content"); });
             Test("empty content rejected clearly", delegate { Reject(new byte[0], "non-empty"); });
             Test("no filename or extension needed", delegate { Assert(Inspect((byte[])original.Clone()).Rows.Count == 984, "Content detection failed"); });
             Test("partial-year period remains partial", delegate {
@@ -165,8 +165,8 @@ public static class Tests
             Test("different source ledger rejected", delegate { Reject(Change(delegate(ExcelPackage p) { p.Workbook.Worksheets[1].Cells[11,2].Value = "2L"; p.Workbook.Worksheets[1].Cells[22,2].Value = "2L"; }), "identity is missing"); });
             Test("missing description rejected", delegate { Reject(Change(delegate(ExcelPackage p) { p.Workbook.Worksheets[1].Cells[28,4].Value = null; }), "incomplete"); });
             Test("missing account rejected", delegate { Reject(Change(delegate(ExcelPackage p) { p.Workbook.Worksheets[1].Cells[28,3].Value = null; }), "incomplete"); });
-            Test("missing amount rejected", delegate { Reject(Change(delegate(ExcelPackage p) { p.Workbook.Worksheets[1].Cells[28,8].Value = null; }), "invalid Defence ERP amount"); });
-            Test("malformed numeric data rejected", delegate { Reject(Change(delegate(ExcelPackage p) { p.Workbook.Worksheets[1].Cells[28,6].Value = "not an amount"; }), "invalid Defence ERP amount"); });
+            Test("missing amount rejected", delegate { Reject(Change(delegate(ExcelPackage p) { p.Workbook.Worksheets[1].Cells[28,8].Value = null; }), "invalid multi-company trial balance amount"); });
+            Test("malformed numeric data rejected", delegate { Reject(Change(delegate(ExcelPackage p) { p.Workbook.Worksheets[1].Cells[28,6].Value = "not an amount"; }), "invalid multi-company trial balance amount"); });
             Test("unexpected company row rejected", delegate { Reject(Change(delegate(ExcelPackage p) { p.Workbook.Worksheets[1].Cells[28,1].Value = "2000"; }), "incomplete"); });
             Test("duplicate account rejected", delegate { Reject(Change(delegate(ExcelPackage p) { p.Workbook.Worksheets[1].Cells[29,3].Value = "DCOA/100000"; }), "Duplicate"); });
             Test("missing subtotal rejected", delegate { Reject(Change(delegate(ExcelPackage p) { for (int c = 1; c <= 8; c++) { p.Workbook.Worksheets[1].Cells[1012,c].Value = null; } }), "misplaced grand total"); });

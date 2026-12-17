@@ -34,7 +34,7 @@ public static class NORMTextTrialBalanceImporter
         {
             if (text.StartsWith("\"Company : \",", StringComparison.Ordinal)) { return Csv(text, expectedYear); }
             if (text.Contains("Icon Water Limited Ledger") && text.Contains("Trial Balance - Total Currency")) { return Fixed(text, expectedYear); }
-            throw new InvalidDataException("Unsupported source layout. Expected Defence XLSX, ActewAGL FinStats CSV or Icon Water fixed-width text.");
+            throw new InvalidDataException("Unsupported source layout. Expected an XLSX trial balance workbook, a CSV trial balance or a fixed-width text trial balance.");
         }
         catch (OverflowException) { throw new InvalidDataException("Source amounts or totals exceed the supported decimal range."); }
     }

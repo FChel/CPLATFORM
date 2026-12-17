@@ -282,7 +282,7 @@ public static class NORMImportService
             NORMTextTrialBalanceImporter.Parse(bytes, year);
         bool defence = workbook && parsed.Rows[0].SourceCompanyCode != null;
         bool text = !workbook;
-        string layout = text ? (parsed.ProfileVersion == NORMTextTrialBalanceImporter.CsvProfile ? "ActewAGL FinStats CSV" : "Icon Water fixed-width text") : defence ? "Defence ERP" : "Legacy ERP";
+        string layout = text ? (parsed.ProfileVersion == NORMTextTrialBalanceImporter.CsvProfile ? "CSV trial balance" : "Fixed-width text trial balance") : defence ? "Multi-company trial balance" : "Single-company trial balance";
         if (workbook) { parsed.ProfileVersion = defence ? "DEFENCE-ERP/1" : "LEGACY-ERP/1"; }
         // Existing SQL constrains the storage source category to ERP/ROMAN.
         // ERP remains the TB source category; exact native format/version is
@@ -1461,7 +1461,7 @@ public static class NORMImportService
     {
         DataRow release = LoadApprovedRelease(configurationReleaseId);
         int year = NORMHelper.Int(release, "FinancialYear");
-        ValidateContent(content, "Defence trial balance");
+        ValidateContent(content, "multi-company trial balance");
         DataTable permitted = NORMHelper.Query(
             "SELECT SourceCompanyCode,SourceLedger,ReportingStream FROM dbo.tblNORM_EntityLedger " +
             "WHERE ConfigurationReleaseId=@release AND IsDeactivated=0",
@@ -1472,7 +1472,7 @@ public static class NORMImportService
         NORMParsedImport parsed = ErpTrialBalanceImporter.ParseForInspection(content, companies, year);
         foreach (NORMTrialBalanceRow row in parsed.Rows)
         {
-            if (row.SourceCompanyCode == null) { throw new InvalidDataException("A Defence ERP source is required."); }
+            if (row.SourceCompanyCode == null) { throw new InvalidDataException("A multi-company trial balance source is required."); }
             ResolvePopulation(row, permitted);
             row.GlAccount = ErpTrialBalanceImporter.ExtractGl(row.GlAccount);
         }
@@ -1480,7 +1480,7 @@ public static class NORMImportService
         NORMImportSource source = BuildSource(content, fileName, "ERP", parsed, true);
         return CommitImport(release, "ERP", source.FileName, hash, parsed,
             new List<NORMImportSource> { source }, importedBy,
-            "Defence ERP; Company=" + parsed.Rows[0].SourceCompanyCode + ";Ledger=" + parsed.Rows[0].SourceLedger +
+            "Multi-company trial balance; Company=" + parsed.Rows[0].SourceCompanyCode + ";Ledger=" + parsed.Rows[0].SourceLedger +
             ";Stream=" + parsed.Rows[0].ReportingStream + ";Periods=" + PeriodLabel(parsed) + ";Units=AUD;AccountKey=DCOA suffix; full identifiers retained in source evidence.");
     }
 
@@ -1491,7 +1491,7 @@ public static class NORMImportService
         int financialYear = NORMHelper.Int(release, "FinancialYear");
         if (financialYear == 2025)
         {
-            throw new InvalidOperationException("FY2025 requires the controlled ROMAN periods 01-10 and ERP periods 11-12 source pair.");
+            throw new InvalidOperationException("FY2025 requires the controlled prior-system periods 01-10 and new-system periods 11-12 source pair.");
         }
         string entityCode = NORMHelper.Str(release, "EntityCode");
         List<string> ledgers = LoadLedgers(financialYear, entityCode);
@@ -1501,7 +1501,7 @@ public static class NORMImportService
         NORMParsedImport parsed;
         if (normalisedType == "ERP") { parsed = ErpTrialBalanceImporter.Parse(content, ledgers, financialYear); }
         else if (normalisedType == "ROMAN") { parsed = RomanTrialBalanceImporter.Parse(content, ledgers, financialYear); }
-        else { throw new InvalidDataException("Select ERP or ROMAN as the source format."); }
+        else { throw new InvalidDataException("Select the new-system or prior-system source format."); }
 
         string fileHash = NORMCrypto.Sha256(content);
         NORMImportSource source = new NORMImportSource();
@@ -1524,10 +1524,10 @@ public static class NORMImportService
         int financialYear = NORMHelper.Int(release, "FinancialYear");
         if (financialYear != 2025)
         {
-            throw new InvalidOperationException("The two-file ROMAN/ERP transition is available only for FY2025.");
+            throw new InvalidOperationException("The two-file system migration transition is available only for FY2025.");
         }
-        ValidateContent(romanContent, "ROMAN trial balance");
-        ValidateContent(erpContent, "ERP trial balance");
+        ValidateContent(romanContent, "prior-system trial balance");
+        ValidateContent(erpContent, "new-system trial balance");
         string entityCode = NORMHelper.Str(release, "EntityCode");
         List<string> ledgers = LoadLedgers(financialYear, entityCode);
         NORMParsedImport roman = RomanTrialBalanceImporter.Parse(romanContent, ledgers, financialYear);
@@ -1535,21 +1535,21 @@ public static class NORMImportService
 
         if (roman.PeriodStart != 1 || roman.PeriodEnd != 10)
         {
-            throw new InvalidDataException("The FY2025 ROMAN file must identify reporting periods 01-10; this file identifies " +
+            throw new InvalidDataException("The FY2025 prior-system file must identify reporting periods 01-10; this file identifies " +
                 PeriodLabel(roman) + ".");
         }
         if (erp.PeriodStart != 11 || erp.PeriodEnd != 12)
         {
-            throw new InvalidDataException("The FY2025 ERP file must identify reporting periods 11-12; this file identifies " +
+            throw new InvalidDataException("The FY2025 new-system file must identify reporting periods 11-12; this file identifies " +
                 PeriodLabel(erp) + ".");
         }
         if (roman.PeriodEnd >= erp.PeriodStart)
         {
-            throw new InvalidDataException("The ROMAN and ERP reporting periods overlap. No period may be supplied by both files.");
+            throw new InvalidDataException("The prior-system and new-system reporting periods overlap. No period may be supplied by both files.");
         }
         if (roman.PeriodEnd + 1 != erp.PeriodStart)
         {
-            throw new InvalidDataException("There is a gap between the ROMAN and ERP reporting periods.");
+            throw new InvalidDataException("There is a gap between the prior-system and new-system reporting periods.");
         }
 
         NORMImportSource romanSource = BuildSource(romanContent, romanFileName, "ROMAN", roman, false);
@@ -1561,8 +1561,8 @@ public static class NORMImportService
             erpSource.FileHash + "|11-12");
         string combinedName = CombinedFileName(romanSource.FileName, erpSource.FileName);
         return CommitImport(release, "ROMAN+ERP", combinedName, combinedHash, erp, sources, importedBy,
-            "FY2025 transition pair validated with no overlap: ROMAN periods 01-10 and ERP periods 11-12. " +
-            "ERP ending balances are the statement input because their starting balances carry the migrated ROMAN year-to-date position.");
+            "FY2025 transition pair validated with no overlap: prior-system periods 01-10 and new-system periods 11-12. " +
+            "New-system ending balances are the statement input because their starting balances carry the migrated prior-system year-to-date position.");
     }
 
     private static NORMImportOutcome CommitImport(DataRow release, string sourceType, string sourceFileName,

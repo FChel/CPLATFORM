@@ -997,8 +997,8 @@ public static class NORMStatementEngine
         AddValidation(connection, transaction, runId, "FY2025_SOURCE_PERIODS", "Annual source periods are complete and non-overlapping", "Blocking",
             valid ? "Pass" : "Fail", valid ? 12m : 0m, 12m, 0m,
             valid
-                ? "ROMAN periods 01-10 are retained as transition evidence; ERP periods 11-12 and its carried-forward opening position drive the statement calculation."
-                : "Expected exactly ROMAN periods 01-10 as transition evidence and ERP periods 11-12 as statement input.");
+                ? "Prior-system periods 01-10 are retained as transition evidence; new-system periods 11-12 and their carried-forward opening position drive the statement calculation."
+                : "Expected exactly prior-system periods 01-10 as transition evidence and new-system periods 11-12 as statement input.");
     }
 
     private static ImportContext LoadContext(int importId, int? annualRelease = null, bool draftReview = false, bool comparativePeriod = false)

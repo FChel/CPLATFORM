@@ -27,9 +27,9 @@ public static class ErpTrialBalanceImporter
     private static NORMParsedImport ParseForInspectionCore(byte[] content, IList<string> allowedCompanyCodes,
         int? expectedFinancialYear)
     {
-        if (content == null || content.Length == 0) { throw new InvalidDataException("Choose a non-empty ERP workbook."); }
+        if (content == null || content.Length == 0) { throw new InvalidDataException("Choose a non-empty trial balance workbook."); }
         if (content.Length < 4 || content[0] != 0x50 || content[1] != 0x4b || content[2] != 0x03 || content[3] != 0x04)
-        { throw new InvalidDataException("Unsupported ERP content: expected an XLSX workbook."); }
+        { throw new InvalidDataException("Unsupported trial balance content: expected an XLSX workbook."); }
         string legacyStream;
         using (MemoryStream stream = new MemoryStream(content, false))
         using (ExcelPackage package = new ExcelPackage(stream))
@@ -58,17 +58,17 @@ public static class ErpTrialBalanceImporter
                     selected = sheet; header = row; defence = isDefence; matches++;
                 }
             }
-            if (matches > 1) { throw new InvalidDataException("Ambiguous ERP workbook: more than one supported layout or data header."); }
+            if (matches > 1) { throw new InvalidDataException("Ambiguous trial balance workbook: more than one supported layout or data header."); }
             if (matches == 0 || (defenceMetadata && !defence))
             {
-                throw new InvalidDataException("Unsupported or malformed ERP layout; no unambiguous supported report signature.");
+                throw new InvalidDataException("Unsupported or malformed trial balance layout; no unambiguous supported report signature.");
             }
             if (defence) { return ParseDefence(selected, header, allowedCompanyCodes, expectedFinancialYear); }
             // The legacy parser reads worksheet one. Do not detect another sheet and
             // then accidentally parse a different population through that entry point.
             if (selected != package.Workbook.Worksheets[1])
             {
-                throw new InvalidDataException("The legacy ERP data must be on the first worksheet.");
+                throw new InvalidDataException("The single-company trial balance data must be on the first worksheet.");
             }
             legacyStream = ReadReportingStream(selected, header);
             if (!expectedFinancialYear.HasValue)
@@ -76,7 +76,7 @@ public static class ErpTrialBalanceImporter
         }
         NORMParsedImport legacy = ParseLegacy(content, null, expectedFinancialYear.Value, true);
         foreach (NORMTrialBalanceRow row in legacy.Rows) { row.ReportingStream = legacyStream; }
-        legacy.Warnings.Add("Legacy ERP inspection preserves the historical company-in-SourceLedger contract; actual ledger identity is not established.");
+        legacy.Warnings.Add("Single-company trial balance inspection preserves the historical company-in-SourceLedger contract; actual ledger identity is not established.");
         return legacy;
     }
 
@@ -115,26 +115,26 @@ public static class ErpTrialBalanceImporter
         NORMParsedImport parsed = new NORMParsedImport();
         int year;
         if (!Int32.TryParse(Text(FindMetadataValue(sheet, header, "Funds of Flow Ledger Fiscal Year")), out year))
-        { throw new InvalidDataException("The Defence ERP fiscal year is missing or invalid."); }
+        { throw new InvalidDataException("The multi-company trial balance fiscal year is missing or invalid."); }
         object legacyYear = FindMetadataValue(sheet, header, "Fiscal Year");
         if (legacyYear != null && !Same(Text(legacyYear), year.ToString(CultureInfo.InvariantCulture)))
-        { throw new InvalidDataException("The ERP workbook contains conflicting fiscal-year labels."); }
+        { throw new InvalidDataException("The trial balance workbook contains conflicting fiscal-year labels."); }
         if (expectedFinancialYear.HasValue && year != expectedFinancialYear.Value)
-        { throw new InvalidDataException("The Defence ERP financial year does not match the expected financial year."); }
+        { throw new InvalidDataException("The multi-company trial balance financial year does not match the expected financial year."); }
         ReadPeriodRange(sheet, header, year, parsed);
         ValidateDefenceUnits(sheet, header);
         string company = Text(FindMetadataValue(sheet, header, "Company Code"));
         string ledger = Text(FindMetadataValue(sheet, header, "Ledger")) ?? "";
         string sourceLedger = Text(FindMetadataValue(sheet, header, "Source Ledger")) ?? "";
         if (!IsCompanyCode(company) || (ledger.Length != 0 && sourceLedger.Length != 0 && !Same(ledger, sourceLedger)))
-        { throw new InvalidDataException("The Defence ERP company or consistent Ledger/Source Ledger identity is missing."); }
+        { throw new InvalidDataException("The multi-company trial balance company or consistent Ledger/Source Ledger identity is missing."); }
         ledger = ledger.Length != 0 ? ledger : sourceLedger.Length != 0 ? sourceLedger : null;
         string stream = ReadReportingStream(sheet, header);
         if (ledger != null && ledger.Length > 20)
         { throw new InvalidDataException("The source ledger exceeds the supported identity length."); }
         if (expectedFinancialYear.HasValue &&
             (allowedCompanyCodes == null || allowedCompanyCodes.Count == 0 || !Contains(allowedCompanyCodes, company)))
-        { throw new InvalidDataException("The Defence ERP company is not authorised for inspection."); }
+        { throw new InvalidDataException("The multi-company trial balance company is not authorised for inspection."); }
 
         decimal[] detail = new decimal[4];
         decimal[] subtotal = null;
@@ -170,11 +170,11 @@ public static class ErpTrialBalanceImporter
             if (subtotal != null || grandTotal != null || !Same(rowCompany, company) ||
                 String.IsNullOrWhiteSpace(account) || !account.StartsWith("DCOA/", StringComparison.Ordinal) ||
                 !IsDigits(account.Substring(5)) || String.IsNullOrWhiteSpace(description))
-            { throw new InvalidDataException("Unrecognised or incomplete Defence ERP detail row " + row.ToString() + "."); }
-            if (!accounts.Add(account)) { throw new InvalidDataException("Duplicate Defence ERP account " + account + "."); }
+            { throw new InvalidDataException("Unrecognised or incomplete multi-company trial balance detail row " + row.ToString() + "."); }
+            if (!accounts.Add(account)) { throw new InvalidDataException("Duplicate multi-company trial balance account " + account + "."); }
             decimal[] amounts = ReadAmounts(sheet, row);
             if (amounts[0] + amounts[1] + amounts[2] != amounts[3])
-            { throw new InvalidDataException("Defence ERP movements do not reconcile exactly at row " + row.ToString() + "."); }
+            { throw new InvalidDataException("Multi-company trial balance movements do not reconcile exactly at row " + row.ToString() + "."); }
             for (int index = 0; index < 4; index++) { detail[index] += amounts[index]; }
             NORMTrialBalanceRow item = new NORMTrialBalanceRow();
             item.SourceRowNo = row;
@@ -193,13 +193,13 @@ public static class ErpTrialBalanceImporter
             parsed.Rows.Add(item);
         }
         if (parsed.Rows.Count == 0 || subtotal == null || grandTotal == null)
-        { throw new InvalidDataException("Defence ERP account detail, company subtotal and grand total are required."); }
+        { throw new InvalidDataException("Multi-company trial balance account detail, company subtotal and grand total are required."); }
         for (int index = 0; index < 4; index++)
         {
             if (detail[index] != subtotal[index] || detail[index] != grandTotal[index])
-            { throw new InvalidDataException("Defence ERP report controls disagree with extracted detail in column " + (index + 5).ToString() + "."); }
+            { throw new InvalidDataException("Multi-company trial balance report controls disagree with extracted detail in column " + (index + 5).ToString() + "."); }
         }
-        if (detail[3] != 0m) { throw new InvalidDataException("The Defence ERP trial balance must sum to exactly zero."); }
+        if (detail[3] != 0m) { throw new InvalidDataException("The multi-company trial balance must sum to exactly zero."); }
         CountReportRows(sheet, parsed, 2, header);
         return parsed;
     }
@@ -210,7 +210,7 @@ public static class ErpTrialBalanceImporter
         for (int index = 0; index < 4; index++)
         {
             if (!TryDecimal(sheet.Cells[row, index + 5].Value, out amounts[index]))
-            { throw new InvalidDataException("Missing or invalid Defence ERP amount at row " + row.ToString() + ", column " + (index + 5).ToString() + "."); }
+            { throw new InvalidDataException("Missing or invalid multi-company trial balance amount at row " + row.ToString() + ", column " + (index + 5).ToString() + "."); }
         }
         return amounts;
     }
@@ -226,12 +226,12 @@ public static class ErpTrialBalanceImporter
             if (Same(label, "Currency") || Same(label, "Currency Code") || Same(label, "Company Code Currency") ||
                 Same(label, "Display Currency"))
             {
-                if (!Same(value, "AUD")) { throw new InvalidDataException("The Defence ERP import supports Australian dollars (AUD) only."); }
+                if (!Same(value, "AUD")) { throw new InvalidDataException("The multi-company trial balance import supports Australian dollars (AUD) only."); }
             }
             if (Same(label, "Units") || Same(label, "Unit") || Same(label, "Scale") || Same(label, "Scaling Factor"))
             {
                 if (!Same(value, "AUD") && !Same(value, "Dollars") && !Same(value, "$") && !Same(value, "1"))
-                { throw new InvalidDataException("The Defence ERP import requires unscaled dollar units; thousands or other scales are unsupported."); }
+                { throw new InvalidDataException("The multi-company trial balance import requires unscaled dollar units; thousands or other scales are unsupported."); }
             }
         }
     }
@@ -267,7 +267,7 @@ public static class ErpTrialBalanceImporter
             {
                 if (HasDefenceMetadata(candidate))
                 {
-                    throw new InvalidDataException("The Defence ERP layout is available for parsing inspection only through this route. Inspect the file and explicitly confirm acceptance.");
+                    throw new InvalidDataException("The multi-company trial balance layout is available for parsing inspection only through this route. Inspect the file and explicitly confirm acceptance.");
                 }
                 if (strictInspection && candidate != sheet && candidate.Dimension != null)
                 {
@@ -298,7 +298,7 @@ public static class ErpTrialBalanceImporter
                         { financialDetail |= TryDecimal(sheet.Cells[row, column].Value, out amount); }
                     }
                     if (financialDetail)
-                    { throw new InvalidDataException("Financial detail before the legacy ERP header at row " + row + " cannot be excluded as metadata."); }
+                    { throw new InvalidDataException("Financial detail before the single-company trial balance header at row " + row + " cannot be excluded as metadata."); }
                 }
             }
 
@@ -308,7 +308,7 @@ public static class ErpTrialBalanceImporter
                 if (!IsCompanyCode(ledger))
                 {
                     if (strictInspection && !BlankReportRow(sheet, rowNo))
-                    { throw new InvalidDataException("Unsupported nonblank legacy ERP record at row " + rowNo + ". No financial detail or undocumented subtotal/control may be skipped."); }
+                    { throw new InvalidDataException("Unsupported nonblank single-company trial balance record at row " + rowNo + ". No financial detail or undocumented subtotal/control may be skipped."); }
                     continue;
                 }
                 if (allowedLedgers != null && allowedLedgers.Count > 0 && !Contains(allowedLedgers, ledger)) { continue; }
@@ -317,7 +317,7 @@ public static class ErpTrialBalanceImporter
                     for (int column = 9; column <= sheet.Dimension.End.Column; column++)
                     {
                         if (!String.IsNullOrWhiteSpace(Text(sheet.Cells[rowNo, column].Value)))
-                        { throw new InvalidDataException("Unsupported legacy ERP detail field at row " + rowNo + ", column " + column + "."); }
+                        { throw new InvalidDataException("Unsupported single-company trial balance detail field at row " + rowNo + ", column " + column + "."); }
                     }
                 }
 
@@ -395,7 +395,7 @@ public static class ErpTrialBalanceImporter
         {
             if (controlRows > 0 && row < headerRow && IsCompanyCode(Text(sheet.Cells[row, 1].Value)) &&
                 !String.IsNullOrWhiteSpace(Text(sheet.Cells[row, 3].Value)))
-            { throw new InvalidDataException("Financial detail before the recognised ERP report header cannot be excluded as metadata."); }
+            { throw new InvalidDataException("Financial detail before the recognised trial balance report header cannot be excluded as metadata."); }
             if (BlankReportRow(sheet, row)) { counts.BlankRowCount++; }
             else if (row <= headerRow) { counts.MetadataRowCount++; }
         }
@@ -410,13 +410,13 @@ public static class ErpTrialBalanceImporter
         DateTime to;
         if (!TryDate(fromValue, out from) || !TryDate(toValue, out to))
         {
-            throw new InvalidDataException("The ERP trial balance does not contain valid posting-date boundaries.");
+            throw new InvalidDataException("The trial balance does not contain valid posting-date boundaries.");
         }
         int periodStart = FiscalPeriod(from, financialYear);
         int periodEnd = FiscalPeriod(to, financialYear);
         if (periodStart == 0 || periodEnd == 0 || periodStart > periodEnd || from > to)
         {
-            throw new InvalidDataException("The ERP posting-date range does not fall within FY" +
+            throw new InvalidDataException("The trial balance posting-date range does not fall within FY" +
                 financialYear.ToString() + ".");
         }
         parsed.FinancialYear = financialYear;
@@ -443,7 +443,7 @@ public static class ErpTrialBalanceImporter
             object value = sheet.Cells[row, 2].Value;
             if (found != null && !Same(Text(found), Text(value)))
             {
-                throw new InvalidDataException("The ERP trial balance contains conflicting " + label + " values.");
+                throw new InvalidDataException("The trial balance contains conflicting " + label + " values.");
             }
             found = value;
         }

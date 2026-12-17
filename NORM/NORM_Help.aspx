@@ -50,10 +50,10 @@
             </article>
 
             <article class="norm-help-card">
-                <span class="norm-kicker">FY2025 exception</span>
-                <h2>ROMAN periods 01–10 + ERP periods 11–12</h2>
-                <p>FY2025 is the one controlled two-file transition year. Both originals are required, independently fingerprinted and checked for the expected period ranges with no overlap or gap.</p>
-                <p>ERP ending balances drive the FY2025 statements because the ERP opening position already carries the migrated ROMAN year-to-date balance. Adding ROMAN again would double count periods 01–10. Before and after FY2025, the normal process is one trial-balance file.</p>
+                <span class="norm-kicker">Optional: system migration year</span>
+                <h2>Two trial balances in a migration year</h2>
+                <p>Most entities load one trial balance a year. Where an entity changes finance system part-way through a year, NORM accepts a controlled two-file transition: the prior system for periods 01–10 and the new system for periods 11–12. Both originals are required, independently fingerprinted and checked for the expected period ranges with no overlap or gap.</p>
+                <p>The new system&rsquo;s ending balances drive the statements because its opening position already carries the year-to-date balance migrated from the prior system. Adding the prior-system file again would double count periods 01–10. In every other year the normal process is one trial-balance file.</p>
                 <h3>What reviewers can retrieve</h3>
                 <p>Preparer-authorised users can download each exact retained original from the statement header. Every retrieval is logged against the source-file record.</p>
             </article>
@@ -72,7 +72,7 @@
                 <h2>From statement to source</h2>
                 <p>Select any current-year statement amount to open its frozen derivation. The drawer shows the mapping snapshot, note and cash-flow classification, original source amount and the contribution presented in $'000.</p>
                 <h3>SAP G/L account jump</h3>
-                <p>Where the row is ERP-backed and SAP is configured, the G/L account opens SAP Fiori “Display Line Items in General Ledger” for the company code, account and fiscal year. This is the closest useful live jump for a trial-balance aggregate.</p>
+                <p>Where the row is backed by an SAP trial balance and SAP is configured, the G/L account opens SAP Fiori “Display Line Items in General Ledger” for the company code, account and fiscal year. This is the closest useful live jump for a trial-balance aggregate.</p>
                 <div class="norm-help-callout"><strong>Live investigation versus frozen proof</strong><p>SAP line items may change with permissions or later postings. The retained upload, SHA-256 fingerprint and persisted NORM lineage are the evidence for the calculation run.</p></div>
             </article>
 

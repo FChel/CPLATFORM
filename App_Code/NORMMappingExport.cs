@@ -106,7 +106,7 @@ namespace CPlatform.NORM
             package.Workbook.Properties.Title = "NORM trial balance account mapping - run " + NORMHelper.Int(run, "CalculationRunId").ToString();
             package.Workbook.Properties.Subject = "Frozen trial balance account balances and financial-statement mappings";
             package.Workbook.Properties.Author = NORMHelper.CurrentUserId() ?? "unknown";
-            package.Workbook.Properties.Company = "Defence Finance Group";
+            package.Workbook.Properties.Company = "NORM";
 
             ExcelWorksheet sheet = package.Workbook.Worksheets.Add("Account mapping");
             sheet.Cells[1, 1].Value = "NORM account mapping";

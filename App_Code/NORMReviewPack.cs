@@ -70,7 +70,7 @@ namespace CPlatform.NORM
                 package.Workbook.Properties.Title = "NORM review pack - run " + runId.ToString();
                 package.Workbook.Properties.Subject = "Frozen financial-statement calculation evidence";
                 package.Workbook.Properties.Author = NORMHelper.CurrentUserId();
-                package.Workbook.Properties.Company = "Defence Finance Group";
+                package.Workbook.Properties.Company = "NORM";
                 AddSummary(package, run);
                 AddSourceFiles(package, NORMHelper.Int(run, "ImportId"));
                 AddAssurance(package, runId);
@@ -108,7 +108,7 @@ namespace CPlatform.NORM
             AddFact(sheet, ref row, "Financial year", NORMHelper.Int(run, "FinancialYear"));
             AddFact(sheet, ref row, "Reporting entity", NORMHelper.Str(run, "EntityCode"));
             AddFact(sheet, ref row, "Configuration", NORMHelper.Str(run, "VersionCode") + " - " + NORMHelper.Str(run, "ReleaseLabel"));
-            AddFact(sheet, ref row, "Source format", NORMHelper.Str(run, "SourceType"));
+            AddFact(sheet, ref row, "Source format", NORMHelper.SourceTypeLabel(NORMHelper.Str(run, "SourceType")));
             AddFact(sheet, ref row, "Source file", NORMHelper.Str(run, "SourceFileName"));
             AddFact(sheet, ref row, "Source rows", NORMHelper.Int(run, "RowCount"));
             AddFact(sheet, ref row, "Total debits ($)", NORMHelper.Dec(run, "TotalDebit"));
@@ -148,7 +148,7 @@ namespace CPlatform.NORM
             {
                 DataRow source = table.Rows[i];
                 int row = headerRow + 1 + i;
-                sheet.Cells[row, 1].Value = NORMHelper.Str(source, "SourceType");
+                sheet.Cells[row, 1].Value = NORMHelper.SourceTypeLabel(NORMHelper.Str(source, "SourceType"));
                 sheet.Cells[row, 2].Value = NORMHelper.Str(source, "SourceFileName");
                 if (!source.IsNull("PeriodStart")) { sheet.Cells[row, 3].Value = NORMHelper.Int(source, "PeriodStart"); }
                 if (!source.IsNull("PeriodEnd")) { sheet.Cells[row, 4].Value = NORMHelper.Int(source, "PeriodEnd"); }
