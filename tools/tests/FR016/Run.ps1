@@ -23,6 +23,9 @@ foreach ($suite in @('Service', 'Engine')) {
     $source = if ($suite -eq 'Service') { 'NORMImportService.cs' } else { 'StatementEngine.cs' }
     $options = @('/target:exe', "/out:$exe") + @($common) + @((Join-Path $output $source))
     if ($suite -eq 'Service') { $options += @('/define:SERVICE', (Join-Path $output 'NORMAnnualSourceConfiguration.cs')) }
+    if ($suite -eq 'Engine') {
+        $options += @('/r:System.Web.Extensions.dll','/r:System.Data.DataSetExtensions.dll',(Join-Path $PSScriptRoot 'CashEntry.cs'))
+    }
     & $compiler @options
     if ($LASTEXITCODE -ne 0) { throw "$suite compilation failed" }
     & $exe

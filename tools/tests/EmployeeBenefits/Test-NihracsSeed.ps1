@@ -197,6 +197,7 @@ try {
     $fixture.Open()
     Invoke-SeedTestSql $fixture 'SET ANSI_NULLS ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET ARITHABORT ON; SET CONCAT_NULL_YIELDS_NULL ON; SET QUOTED_IDENTIFIER ON; SET NUMERIC_ROUNDABORT OFF;'
     Invoke-SeedTestSql $fixture (Get-Content -LiteralPath (Join-Path $sqlRoot 'NORM_01_ProofEngine_Schema.sql') -Raw)
+    Invoke-SeedTestSql $fixture (Get-Content -LiteralPath "$PSScriptRoot/../CashFixture.sql" -Raw)
     Invoke-SeedTestSql $fixture @'
 SET IDENTITY_INSERT dbo.tblNORM_ConfigurationRelease ON;
 INSERT dbo.tblNORM_ConfigurationRelease

@@ -60,6 +60,7 @@ try {
     # Include the AR03 result column in both complete preservation snapshots.
     $accounting=Get-Content -LiteralPath "$root/sql/NORM_AccountingReconciliation03.sql" -Raw
     Invoke-FixtureSql $fixture ($accounting.Replace('DECLARE @ConfirmedDatabase sysname = NULL;', "DECLARE @ConfirmedDatabase sysname = N'$database';"))
+    Invoke-FixtureSql $fixture (Get-Content -LiteralPath "$PSScriptRoot/../CashFixture.sql" -Raw)
     $before = Get-ProtectedEvidence $fixture
     $migration = Get-Content -Raw -LiteralPath "$root/sql/NORM_Stage3_I4_ManualEntry.sql"
     Invoke-FixtureSql $fixture $migration

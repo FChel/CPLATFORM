@@ -51,6 +51,7 @@ try {
     $fixture.Open()
     Invoke-FixtureSql $fixture 'SET ANSI_NULLS ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET ARITHABORT ON; SET CONCAT_NULL_YIELDS_NULL ON; SET QUOTED_IDENTIFIER ON; SET NUMERIC_ROUNDABORT OFF;'
     Invoke-FixtureSql $fixture (Get-Content -LiteralPath (Join-Path $root 'sql/NORM_01_ProofEngine_Schema.sql') -Raw)
+    Invoke-FixtureSql $fixture (Get-Content -LiteralPath "$PSScriptRoot/../CashFixture.sql" -Raw)
     Invoke-FixtureSql $fixture @'
 SET IDENTITY_INSERT dbo.tblNORM_ConfigurationRelease ON;
 INSERT dbo.tblNORM_ConfigurationRelease (ConfigurationReleaseId,FinancialYear,EntityCode,VersionCode,ReleaseLabel,StatusCode,CreatedBy)
