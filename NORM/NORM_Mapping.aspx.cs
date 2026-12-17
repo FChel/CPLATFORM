@@ -289,6 +289,7 @@ namespace CPlatform.NORM
         {
             try { action(); if (!MessagePanel.Visible) Show(title, success, true); }
             catch (System.Threading.ThreadAbortException) { throw; }
+            catch (NORMMappingManagement.DraftAccountingException error) { Show("Check the workbook",error.Message,false); BindSelectedRelease(); }
             catch (Exception error) { Show("Action could not be completed", NORMErrorHandling.UserMessage(error, System.Web.HttpContext.Current, "Mapping"), false); BindSelectedRelease(); }
         }
         private void Show(string title, string text, bool success) { MessagePanel.Visible = true; MessagePanel.CssClass = "norm-alert " + (success ? "norm-alert-success" : "norm-alert-error"); MessageTitle.Text = Enc(title); MessageText.Text = "<span>" + Enc(text) + "</span>"; }

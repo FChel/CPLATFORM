@@ -26,7 +26,8 @@
   function reportedNumber(item, exact) { return number(item.reported == null ? exact : item.reported); }
   function decimal(value, places) {
     if (value === null || value === undefined) { return "–"; }
-    return Number(value).toLocaleString("en-AU", { minimumFractionDigits: places, maximumFractionDigits: places });
+    var text = Math.abs(Number(value)).toLocaleString("en-AU", { minimumFractionDigits: places, maximumFractionDigits: places });
+    return value < 0 ? "(" + text + ")" : text;
   }
   function pad2(value) { return Number(value) < 10 ? "0" + Number(value) : String(value); }
   function statusClass(value) { return String(value || "Mapped").toLowerCase(); }
@@ -73,6 +74,7 @@
     byId("metaRun").textContent = "#" + data.meta.runId;
     byId("metaFingerprint").textContent = "Fingerprint " + String(data.meta.fingerprint || "").slice(0, 12);
     byId("testBanner").hidden = !data.meta.isTestBreak;
+    if (data.adopted) data.validations=data.validations.filter(function(i){return !(i.year===data.meta.yearPrior && i.code==="CASH_FLOW_SOURCE");});
     if (data.baseline) prepareComparisons();
     configureRunActions();
     applyRoute();
@@ -191,15 +193,32 @@
 
   function indicator(value, expected, incomplete) {
     if (viewMode !== "preparation") return "";
-    var unknown = value == null || expected == null || (incomplete && value === expected);
+    var unknown = value == null || expected == null || incomplete;
     var state = unknown ? "unknown" : value === expected ? "tied" : "variance";
-    var title = incomplete && unknown ? "Incomplete calculation" : unknown ? "No comparison" :
+    var title = (incomplete || value==null) && unknown ? "Incomplete calculation" : unknown ? "No comparison" :
       state === "tied" ? "Tied to published baseline" : "Difference " + number(value - expected);
     return '<span role="img" class="norm-status ' + state + '" title="' + title + '" aria-label="' + title + '"></span>';
   }
 
   function prepareComparisons() {
     var issues = [];
+    (data.validations||[]).filter(function(v){return /^UNMAPPED_/.test(v.code) && v.result!=="Pass";}).forEach(function(v){
+      issues.push("<li>"+esc(v.detail)+"</li>");
+    });
+    if (accounting) {
+      accounting.exceptions.forEach(function(x){issues.push("<li>Review rounding · "+esc(x)+"</li>");});
+      var missing = candidates(true).filter(function(a){return a.movement!==0;});
+      if(missing.length) issues.push('<li><a href="#scf">Cash classifications to check · '+missing.length+'</a></li>');
+
+    }
+    var incomplete=[new Set(),new Set()];
+    reconciliationNotes.forEach(function(n){n.rows.forEach(function(r){
+      [r.current,r.prior].forEach(function(v,i){
+        if(v && v.reported!=null) return;
+        var k=r.code;
+        while(k && !incomplete[i].has(k)){incomplete[i].add(k);k=accounting && accounting.tree[k];}
+      });
+    });});
     (data.validations || []).forEach(function (item) {
       item.detail = String(item.detail || "").replace(/AUD: (-?\d+\.\d{2,})/g, function (_, amount) {
         var digits = amount.split(".")[1].replace(/0+$/, "").length;
@@ -212,8 +231,8 @@
     function check(target, label, pair, current, prior, partial) {
       var differences = [current, prior].map(function (value, i) {
         var year = i ? data.meta.yearPrior : data.meta.yearCurrent;
-        if (partial && partial[i] && value === 0) return "FY" + year + " incomplete";
-        if (value == null) return "FY" + year + " unavailable";
+        if (partial && partial[i]) return "FY" + year + " incomplete";
+        if (value == null) return "FY" + year + " missing source";
         var delta = pair && pair[i] != null ? value - pair[i] : null;
         return delta || (partial && partial[i]) ? "FY" + year + (delta ? " " + number(delta) : "") +
           (partial && partial[i] ? " incomplete" : "") : "";
@@ -223,18 +242,14 @@
     statements.forEach(function (statement) {
       if (!/^(SOCI|SOFP|SCF|SOCE)$/.test(statement.code)) return;
       statement.rows.forEach(function (row) {
-        if (!row.code) return;
+        if (!row.code) {row.partial=[false,false];return;}
         row.reference = data.baseline[row.code] || [];
         row.partial = [data.meta.yearCurrent, data.meta.yearPrior].map(function (year) {
-          return statement.code === "SCF" && cashFlowIssues().some(function (issue) {
+          if(incomplete[year===data.meta.yearPrior?1:0].has(row.code)) return true;
+          return statement.code === "SCF" && row.code!=="CF_CSH_CLOSE" && cashFlowIssues().some(function (issue) {
             return issue.year === year && /_(CLASSIFICATION|CONFIGURATION|SOURCE)$/.test(issue.code);
           });
         });
-        // An empty template row can carry a default zero without any GL evidence.
-        if (row.type === "line" || row.type === "total") {
-          if ((!row.sources || !row.sources.length) && row.reported === 0) row.partial[0] = true;
-          if ((!row.priorSources || !row.priorSources.length) && row.prior === 0) row.partial[1] = true;
-        }
         if (statement.code === "SCF" && /_USE(_|$)/.test(row.code)) {
           // The engine stores signed outflows. The published face shows payment magnitudes.
           ["reported","prior","computed","priorComputed"].forEach(function (key) {
@@ -246,7 +261,12 @@
         }
         row.presented = row.computed == null ? null : reconciliationAmount(row.reported);
         if (row.priorComputed == null) row.prior = null;
-        if (row.reference.length) check(statement.code.toLowerCase(), statement.code + " · " + row.label, row.reference, row.presented, row.prior, row.partial);
+        if(statement.code==="SCF" && data.adopted){
+          row.calculatedPrior=row.prior;
+          row.prior=row.code==="CF_CSH_CHANGE"?data.baseline.CF_CSH_NET[1]:row.code==="CF_CSH_RECON"?0:row.reference[1];
+          row.partial[1]=false;
+        }
+        if ((row.reference.length || row.partial.some(Boolean)) && !(statement.code==="SCF" && !row.reference.length && row.code!=="CF_CSH_NET")) check(statement.code.toLowerCase(), statement.code + " · " + row.label, row.reference, row.presented, row.prior, row.partial);
       });
     });
     var position = statements.find(function (s) { return s.code === "SOFP"; });
@@ -258,31 +278,172 @@
     }
     reconciliationNotes.forEach(function (note) {
       note.rows.forEach(function (line) {
-        line.partial = [line.current, line.prior].map(function (period) {
-          return !!period && period.reported === 0 && !period.manual && !(period.sources || []).length;
-        });
-        if (line.reference && line.type !== "total") check(noteId(note.note), note.note + " · " + line.label, line.reference,
+        line.partial = incomplete.map(function(set){return set.has(line.code);});
+        if (line.reference || line.partial.some(Boolean)) check(noteId(note.note), note.note + " · " + line.label, line.reference,
           line.current && line.current.reported, line.prior && line.prior.reported, line.partial);
       });
     });
     if (!byId("reviewLinks")) return;
-    byId("reviewLinks").innerHTML = (data.meta.approvedPrior ? '<p>Comparative from approved run #'+esc(data.meta.approvedPrior)+'.</p>' : '') + '<details><summary>Differences and unavailable lines (' + issues.length +
+    byId("reviewLinks").innerHTML = (data.meta.approvedPrior ? '<p>Comparative from approved run #'+esc(data.meta.approvedPrior)+'.</p>' : '') + '<details><summary>Outstanding reconciliation items (' + issues.length +
       ')</summary><ol>' + issues.join("") + '</ol></details>' +
       '<details><summary>External references and history</summary><p>Optional. Each version replaces only the listed lines. Payments are positive. A$000.</p>' +
       (data.canReference ? '<label>Year <select id="refYear"><option>'+data.meta.yearCurrent+'</option><option>'+data.meta.yearPrior+'</option></select></label> '+
         '<label>New version <input id="refVersion" required maxlength="100"></label> <label>Source and page <input id="refSource" required minlength="5" maxlength="500"></label>'+
         '<p>Paste two columns from Excel, line code and signed whole thousands. Use the same code to correct a figure.</p><textarea rows="6" cols="55" id="refLines"></textarea> <button type="button" id="saveReference">Save version</button>'+
         '<details><summary>Line codes</summary>'+statements.concat(reconciliationNotes).map(function(s){return (s.rows||[]).filter(function(r){return !!r.code;}).map(function(r){return esc(r.code)+" · "+esc(r.label);}).join("<br>");}).join("<br>")+'</details>' : '')+
-      '<ol>'+(data.referenceHistory||[]).map(function(h){return '<li>'+esc([h.year,h.version,h.source,h.code,number(h.value),h.actor,h.recorded].join(" · "))+'</li>';}).join("")+'</ol></details>';
+      referenceHistory()+'</details>';
+    referenceTools();
     if(byId("saveReference")) byId("saveReference").onclick=function(){
       postAccounting("reference",{referenceYear:byId("refYear").value,version:byId("refVersion").value,reason:byId("refSource").value,figures:byId("refLines").value});
     };
   }
 
+  function referenceHistory(){
+    var groups=new Map(),labels=new Map();
+    statements.concat(reconciliationNotes).forEach(function(s){(s.rows||[]).forEach(function(r){if(r.code)labels.set(r.code,r.label);});});
+    (data.referenceHistory||[]).forEach(function(h){
+      var key=h.year+" · "+h.version;
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(h);
+    });
+    var order=Array.from(labels.keys());
+    return Array.from(groups.values()).reverse().map(function(group){
+      var h=group[0];
+      return '<details><summary>'+esc("FY"+h.year+" · "+h.version+" · "+h.source+" · "+group.length+" figures")+'</summary><small>'+esc(h.actor+" · "+h.recorded)+'</small><table>'+
+        group.sort(function(a,b){return order.indexOf(a.code)-order.indexOf(b.code);}).map(function(x){
+          return '<tr><td>'+esc(labels.get(x.code)||x.code)+'</td><td class="norm-amount">'+number(x.value)+'</td></tr>';
+        }).join("")+'</table></details>';
+    }).join("");
+  }
+
+  function referenceTools(){
+    if(!byId("refYear"))return;
+    var host=byId("refYear").closest("details");
+    if(location.hash==="#references")host.open=true;
+    host.querySelector("summary").insertAdjacentHTML("afterend",'<p><button type="button" id="template">Download reference workbook</button> Fill either or both years with whole A$000. Leave unused answers blank.</p><input type="file" accept=".xlsx" name="book" id="referenceFile"><button type="button" id="preview">Preview workbook</button><div id="matches"></div>');
+    byId("template").onclick=function(){postAccounting("template",{});};
+    byId("preview").onclick=function(){if(byId("referenceFile").files.length)postAccounting("preview",{});};
+    if(data.preview){
+      host.open=true;
+      byId("matches").innerHTML='<p>Check the matches below. Edit the figures in the text area before saving each year separately. Unmatched rows are excluded.</p><details open><summary>Matches ('+data.preview.length+')</summary><div style="max-height:16rem;overflow:auto">'+data.preview.map(function(r){
+        return '<div>'+esc("FY"+r.year+" · "+(r.matched?r.label:"UNMATCHED "+r.code)+" · "+r.value)+'</div>';
+      }).join("")+'</div></details>';
+      byId("refYear").onchange=function(){
+        byId("refLines").value=data.preview.filter(function(r){return r.matched && String(r.year)===byId("refYear").value;}).map(function(r){return r.code+"\t"+r.value;}).join("\n");
+      };
+      if(data.preview.length)byId("refYear").value=data.preview[0].year;
+      byId("refYear").onchange();
+    }
+    document.addEventListener("click",function(e){
+      var b=e.target.closest("[data-correct]");
+      if(!b)return;
+      var i=Number(b.dataset.period),code=b.dataset.code,old=(data.baseline[code]||[])[i];
+      host.open=true;
+      byId("refYear").value=i?data.meta.yearPrior:data.meta.yearCurrent;
+      byId("refLines").value=code+"\t"+(old==null?"":old);
+      byId("refLines").focus();
+    });
+  }
+
+  function candidates(cash){
+    var groups=new Map();
+    accounting.accounts.forEach(function(a){
+      if(cash ? a.cash || accounting.tree[a.line]==="Cash and cash equivalents" : a.line) return;
+      if(!groups.has(a.gl))groups.set(a.gl,{gl:a.gl,label:a.label,kind:a.kind,current:0,previous:0,prior:true});
+      var g=groups.get(a.gl);
+      if(a.prior)g.previous=a.balance;else{g.current=a.balance;g.prior=false;}
+      g.previousMovement=/^(Income|Expense)$/.test(g.kind)?g.previous:accounting.balances?g.previous-(accounting.balances[a.gl]||0):null;
+      g.movement=Math.round((g.current-(/^(Income|Expense)$/.test(g.kind)?0:g.previous))*100)/100;
+    });
+    return Array.from(groups.values());
+  }
+
+  function allocationTable(row){
+    if(!accounting)return "";
+    var cash=/^CF_/.test(row.code);
+    var direct=(cash?accounting.cashOptions:accounting.options).some(function(o){return o.code===row.code;});
+    var all=candidates(cash);
+    function table(zero){
+      return '<table class="norm-source-table"><thead><tr><th>Account</th><th>FY'+data.meta.yearCurrent+' A$</th><th>FY'+data.meta.yearPrior+' A$</th><th>Current activity / change A$</th><th>Prior activity / change A$</th><th></th></tr></thead><tbody>'+
+        all.filter(function(a){return zero===(cash?a.movement===0&&!a.previousMovement:!a.current&&!a.previous);}).map(function(a){
+          return '<tr><td>'+esc(a.gl+" "+a.label)+'</td><td class="norm-amount">'+decimal(a.current,2)+'</td><td class="norm-amount">'+decimal(a.previous,2)+'</td><td class="norm-amount">'+decimal(a.movement,2)+'</td><td class="norm-amount">'+(a.previousMovement==null?'<span title="Opening balance or financial type missing">—</span>':decimal(a.previousMovement,2))+'</td><td>'+
+            (direct && !(a.prior&&data.meta.approvedPrior)?'<button type="button" data-allocate="'+esc(a.gl)+'" data-prior="'+(a.prior?1:0)+'">Allocate to this line</button>':'')+'</td></tr>';
+        }).join("")+'</tbody></table>';
+    }
+    var missing=cash && row.comparative && (data.adopted || cashFlowIssues().some(function(i){return i.year===data.meta.yearPrior && i.code==="CASH_FLOW_SOURCE";}));
+    return (missing?'<p>Partial calculation · income and expenses use annual activity. Opening balances missing for these movements</p>'+accounting.accounts.filter(function(a){
+      return a.prior && a.cash && a.cash!=="N/A" && !/^(Income|Expense)$/.test(a.kind);
+    }).map(function(a){return '<p>'+esc(a.cash+" · "+a.gl+" "+a.label+" · closing A$ "+decimal(a.balance,2))+'</p>';}).join(""):"")+
+      '<details class="norm-accounting-controls" open><summary>Missing '+(cash?"cash flow":"financial")+' classifications ('+all.length+')</summary>'+
+      (cash?'<p>Debit balances positive. Income and expenses show annual activity. Balance sheet movement is closing less opening. Use Map or remap for N/A.</p>':'')+
+      table(false)+'<details><summary>Zero balances or movements</summary>'+table(true)+'</details></details>';
+  }
+
+  function cashPanel(){
+    var priorMissing=cashFlowIssues().some(function(i){return i.code==="CASH_FLOW_SOURCE" && i.year===data.meta.yearPrior;});
+    return (priorMissing?'<p>Comparative activity is partial. Income and expense contributions alone do not establish receipts and payments.</p>'+
+      (data.canReference?'<button type="button" id="adopt">Adopt published comparative cash figures</button>':''):'')+
+      '<details class="norm-accounting-controls" id="cashBook"><summary>Draft cash flow journals · '+accounting.cashBooks.length+'</summary>'+
+      '<p>Enter signed A$ including cents. Positive increases net cash, negative decreases it. Payments appear as positive magnitudes on the face.</p>'+
+      '<select id="cashYear"><option>'+data.meta.yearCurrent+'</option>'+(data.meta.approvedPrior?'':'<option>'+data.meta.yearPrior+'</option>')+'</select> <select id="cashPick"></select><div id="cashFields"></div></details>';
+  }
+
+  function bindCash(){
+    if(byId("adopt")) byId("adopt").onclick=function(){
+      var source=prompt("Identify the independently published source and page for FY"+data.meta.yearPrior);
+      if(source && confirm("As baseline Owner I confirm these published comparative figures for the reporting set.")) postAccounting("adopt",{reason:source});
+    };
+    var year=byId("cashYear"),pick=byId("cashPick");
+    function list(){
+      pick.innerHTML='<option value="0">New cash journal</option>'+accounting.cashBooks.filter(function(j){return String(j.year)===year.value;}).map(function(j){
+        return '<option value="'+j.id+'">'+esc("#"+j.id+" "+j.description)+'</option>';
+      }).join("");
+      edit();
+    }
+    function edit(){
+      var j=accounting.cashBooks.find(function(x){return x.id===Number(pick.value);});
+      byId("cashFields").innerHTML='<label class="journal-description">Reason and non-cash explanation<textarea id="cashReason" rows="4" maxlength="500">'+esc(j?j.description:"")+'</textarea></label><label><input type="checkbox" id="nonCash" '+(j&&j.nonCash?'checked':'')+'>Explained non-cash adjustment (otherwise balance to zero)</label><div id="effects"></div><button type="button" id="moreCash">Add line</button><button type="button" id="saveCash">Save and recalculate</button>'+(j?'<button type="button" id="removeCash">Remove journal</button>':'');
+      function add(entry){
+        byId("effects").insertAdjacentHTML("beforeend",'<div><select aria-label="Cash flow category">'+accounting.cashOptions.filter(function(o){return /^CF_/.test(o.code);}).map(function(o){
+          return '<option value="'+esc(o.code)+'" '+(o.code===entry.Category?'selected':'')+'>'+esc(o.label)+'</option>';
+        }).join("")+'</select> <label>Effect A$<input type="number" step="0.01" value="'+(entry.Effect==null?"":Number(entry.Effect).toFixed(2))+'"></label> <button type="button">Delete line</button></div>');
+        var line=byId("effects").lastElementChild;
+        line.querySelector("button").onclick=function(){line.remove();};
+      }
+      (j?JSON.parse(j.entries):[{},{}]).forEach(add);
+      byId("moreCash").onclick=function(){add({});};
+      function save(remove){
+        var entries=Array.from(byId("effects").children).map(function(l){return {Category:l.querySelector("select").value,Effect:l.querySelector("input").value};}).filter(function(e){return e.Effect!=="";});
+        postAccounting(remove?"removeCash":"cash",{accountingPrior:Number(year.value)===data.meta.yearPrior?1:0,accountingJournalId:pick.value,
+          nonCash:byId("nonCash").checked?1:0,reason:byId("cashReason").value,accountingEntries:JSON.stringify(entries)});
+      }
+      byId("saveCash").onclick=function(){save(false);};
+      if(j)byId("removeCash").onclick=function(){if(confirm("Remove this cash journal?"))save(true);};
+    }
+    year.onchange=list;pick.onchange=edit;list();
+  }
+
+  document.addEventListener("dblclick",function(e){
+    var b=e.target.closest("[data-round]");
+    if(!b)return;
+    var i=Number(b.dataset.period),r=activeReconciliationNote().rows.find(function(r){return r.code===b.dataset.code;});
+    var v=i?r.prior:r.current,proposed=v.manual+r.reference[i]-v.reported;
+    if(Math.abs(proposed)<=1 && confirm(r.label+" FY"+(i?data.meta.yearPrior:data.meta.yearCurrent)+" (A$000)\nCurrent "+number(v.reported)+" · reference "+number(r.reference[i])+"\nReplace adjustment "+number(v.manual)+" with "+number(proposed)+"?"))
+      postAccounting("rounding",{accountingPrior:i,accountingLine:r.code,accountingAmount:proposed});
+  });
+
   function reconciliationCells(shown, reference, code, column) {
+    var note=activeReconciliationNote();
+    var row=note && note.rows.find(function(r){return r.code===code;});
+    var value=row && row[column?"prior":"current"];
+    var attrs=' data-code="'+esc(code)+'" data-period="'+column+'"';
+    var proposed=value && value.manual+reference-shown;
+    var shortcut=value && value.canRound && !row.partial[column] && reference!=null && shown!=null &&
+      Math.abs(reference-shown)===1 && Math.abs(proposed)<=1 && !(column && data.meta.approvedPrior);
+    var edit=data.canReference ? '<button type="button" class="norm-figure" data-correct'+attrs+' title="Correct reference">'+(reference==null?'—':number(reference))+'</button>' : (reference==null?'—':number(reference));
     var difference = shown == null || reference == null ? null : shown - reference;
-    return '<td class="norm-amount">' + (reference == null ? 'N/A' : number(reference)) + '</td>' +
-      '<td class="norm-amount' + (difference ? ' norm-difference' : '') + '">' +
+    return '<td class="norm-amount">' + edit + '</td>' +
+      '<td class="norm-amount' + (difference ? ' norm-difference' : '') + '"' + (shortcut?' data-round'+attrs+' title="Double-click to confirm rounding" style="cursor:pointer"':'')+'>' +
       (difference == null ? 'N/A' : number(difference)) + '</td>';
   }
 
@@ -305,7 +466,14 @@
     var form = document.createElement("form");
     form.method = "post";
     form.action = "NORM_Statements.aspx?reconcile=soci&run=" + encodeURIComponent(data.meta.runId);
-    if (action === "reference") form.action += window.location.hash;
+    form.action += window.location.hash;
+    if(action==="preview"){
+      form.enctype="multipart/form-data";
+      var upload=byId("referenceFile");
+      upload.name="book";
+      form.appendChild(upload);
+    }
+    if(action!=="template") sessionStorage.setItem("normRestore",JSON.stringify({hash:location.hash,y:window.scrollY,code:values.accountingLine||values.accountingTarget}));
     values.accountingAction = action;
     values.accountingToken = accounting.token;
     values.accountingReturn = window.location.hash.slice(1);
@@ -332,7 +500,7 @@
     return '<details class="norm-accounting-controls" id="draftJournals"><summary>Draft accounting journals</summary>' +
       '<p>Enter non-cash journal lines in dollars and cents. Debit and credit totals must match.</p>' +
       '<label>Financial year<select id="journalYear"><option value="0">FY' + esc(data.meta.yearCurrent) + '</option>' +
-      (accounting.hasPrior ? '<option value="1">FY' + esc(data.meta.yearPrior) + '</option>' : '') + '</select></label>' +
+      (accounting.hasPrior && !data.meta.approvedPrior ? '<option value="1">FY' + esc(data.meta.yearPrior) + '</option>' : '') + '</select></label>' +
       '<label>Journal<select id="journalSelect"></select></label><div id="journalFields"></div></details>';
   }
 
@@ -367,8 +535,8 @@
         group.className = "norm-journal-line";
         group.innerHTML = '<label>Account<select>' + accountOptions(options, entry.gl) +
           '</select></label><label>Debit ($)<input type="number" step="0.01" min="0" data-side="debit" value="' +
-          esc(entry.signed > 0 ? entry.signed : '') + '"></label><label>Credit ($)<input type="number" step="0.01" min="0" data-side="credit" value="' +
-          esc(entry.signed < 0 ? -entry.signed : '') + '"></label><button type="button">Remove line</button>';
+          esc(entry.signed > 0 ? entry.signed.toFixed(2) : '') + '"></label><label>Credit ($)<input type="number" step="0.01" min="0" data-side="credit" value="' +
+          esc(entry.signed < 0 ? (-entry.signed).toFixed(2) : '') + '"></label><button type="button">Remove line</button>';
         group.querySelector("button").onclick = function () { group.remove(); };
         byId("journalLines").appendChild(group);
       }
@@ -418,8 +586,8 @@
         return '<td class="norm-amount">' + (value ?
           '<button type="button" class="norm-figure" data-note-row="' + index + '" data-period="' + period +
           '" aria-label="' + esc(line.label + ', FY' + year + ', trace NORM amount ' + number(value.reported)) + '">' +
-          (line.partial[column] ? "Incomplete" : number(value.reported)) + '</button>' +
-          indicator(line.partial[column] ? null : value.reported, line.reference && line.reference[column], line.partial[column]) : 'Unavailable') + '</td>' +
+          number(value.reported) + '</button>' +
+          indicator(line.partial[column] ? null : value.reported, line.reference && line.reference[column], line.partial[column]) : '0'+indicator(null,null,true)) + '</td>' +
           reconciliationCells(value && !line.partial[column] ? value.reported : null, line.reference && line.reference[column], line.code, column);
       }).join('');
       return section + '<tr class="norm-financial-row ' + esc(line.type) + '" data-line-code="' +
@@ -440,7 +608,7 @@
         ' · <a href="#note-2-3b">Contract liabilities and financial position</a>' : '') + '</p>' +
       '<p>Amounts in A$ thousands. Difference is NORM less the external reference. ' +
       'Select a NORM amount to see its underlying value, presentation rounding and accounts.</p></header>' +
-      (note.note === "1.2C" ? journalPanel() : '') +
+      journalPanel() +
       '<div class="norm-table-scroll"><table class="norm-financial-table norm-reconcile-table norm-note-reconcile">' +
       '<thead>' + reconciliationColumns("Note line", false) + '</thead><tbody>' + rows + '</tbody></table></div>' +
       '<footer class="norm-document-foot">' + (note.note === "2.3B" ?
@@ -491,14 +659,13 @@
       var current = row.resultId ? reconciliationAmount(row.reported == null ? row.computed : row.reported) : null;
       var comparative = reconciliationAmount(row.prior);
       if (data.baseline && row.reference) current = row.presented;
-      var currentText = data.baseline && row.reference ? (current == null ? "Unavailable" : number(current)) : reportedNumber(row, row.computed);
+      var currentText = data.baseline && row.reference ? (current == null ? "0" : number(current)) : reportedNumber(row, row.computed);
       var priorText = number(reconciliation ? comparative : row.prior);
-      if (row.reference && comparative == null) priorText = "Unavailable";
-      if (row.partial && row.partial[0] && current === 0) currentText = "Incomplete";
-      if (row.partial && row.partial[1] && comparative === 0) priorText = "Incomplete";
+      if (row.reference && comparative == null) priorText = "0";
       var expected = row.reference || [row.published == null ? null : reconciliationAmount(row.published)];
       var marker = indicator(row.partial && row.partial[0] && current === 0 ? null : current, expected[0], row.partial && row.partial[0]);
       var priorMarker = row.reference ? indicator(row.partial[1] && comparative === 0 ? null : comparative, expected[1], row.partial[1]) : "";
+      if(data.adopted && statement.code==="SCF") priorMarker='<span class="norm-status unknown" role="img" title="Adopted published comparative · no independent calculated tie"></span>';
       var amount = clickable
         ? '<button type="button" class="norm-figure" data-row="' + index + '"><span>' + currentText + '</span></button>'
         : '<span class="norm-figure-static">' + currentText + '</span>';
@@ -519,9 +686,9 @@
         }
         return '<tr class="norm-financial-row ' + esc(row.type) + '"><th scope="row">' + esc(row.label) +
           '</th><td class="norm-note">' + noteLink + '</td><td class="norm-amount">' +
-          (current == null ? 'Unavailable' : amount + marker) + '</td>' + reconciliationCells(row.partial[0] && current === 0 ? null : current, reference[0], row.code, 0) +
-          '<td class="norm-amount norm-prior">' + (row.prior == null ? 'Unavailable' : priorAmount + priorMarker) + '</td>' +
-          reconciliationCells(row.partial[1] && comparative === 0 ? null : comparative, reference[1], row.code, 1) + '</tr>';
+          (amount + marker) + '</td>' + reconciliationCells(row.partial[0] ? null : current, reference[0], row.code, 0) +
+          '<td class="norm-amount norm-prior">' + (priorAmount + priorMarker) + '</td>' +
+          reconciliationCells(row.partial[1] || (data.adopted && statement.code==="SCF") ? null : comparative, reference[1], row.code, 1) + '</tr>';
       }
       return '<tr class="norm-financial-row ' + esc(row.type) + (statement.administered ? ' administered' : '') + '"><th scope="row">' + esc(row.label) + cashWorking +
         '</th><td class="norm-note">' + note + '</td><td class="norm-amount">' + amount + marker +
@@ -551,7 +718,8 @@
         '<p>Green agrees · red differs · grey has no complete comparison.</p>' +
         '<details><summary>Source and calculation evidence</summary>' + renderSourceEvidence() + '</details>' : renderSourceEvidence()) + '</header>' +
       narrativeBlocks("Statement", statement.code === "SCF" ? "CASH" : statement.code, "Before") +
-      (reconciliation ? journalPanel() : '') +
+      (statement.code==="SCF" && data.adopted ? '<p><strong>FY'+priorYear+' published comparative adopted</strong> · '+esc(data.adopted)+'</p>' : '') +
+      (reconciliation ? (statement.code==="SCF"?cashPanel():"")+journalPanel() : '') +
       '<div class="norm-table-scroll"><table class="norm-financial-table' + (reconciliation ? ' norm-reconcile-table' : '') +
       '"><thead>' + tableHead + '</thead><tbody>' + rows + '</tbody></table></div>' +
       narrativeBlocks("Statement", statement.code === "SCF" ? "CASH" : statement.code, "After") +
@@ -578,6 +746,7 @@
     });
     bindNoteJumps();
     bindJournals();
+    if(byId("cashBook")) bindCash();
   }
 
   function inspectFace(row, prior, button) {
@@ -590,6 +759,18 @@
       return;
     }
     var bridge = "";
+    if(/^CF_/.test(row.code) && prior && data.adopted){
+      bridge="<p>Published comparative · "+esc(data.adopted)+". Underlying calculation only (partial A$000) "+number(row.calculatedPrior)+".</p>";
+    }
+    if(/^CF_/.test(row.code) && accounting){
+      accounting.cashBooks.filter(function(j){return j.year===(prior?data.meta.yearPrior:data.meta.yearCurrent);}).forEach(function(j){
+        JSON.parse(j.entries).forEach(function(e){
+          var key=e.Category;
+          while(key && key!==row.code) key=accounting.tree[key];
+          if(key)bridge+='<p>'+esc("Cash journal #"+j.id+" · "+j.description+" · "+e.Category+" · signed cash effect A$ "+decimal(e.Effect,2))+'</p>';
+        });
+      });
+    }
     if (/^EQU_/.test(row.code)) {
       bridge = '<p>Equity uses the configured equity classifications and the retained operating result. ' +
         'Check opening balances and capital against the source and review the deficit in Income.</p>';
@@ -860,7 +1041,7 @@
   }
 
   function cashFlowIssues() {
-    return publicationIssues().filter(function (item) { return item.code.indexOf("CASH_FLOW_") === 0; });
+    return publicationIssues().filter(function (item) { return item.code.indexOf("CASH_FLOW_") === 0 && !(data.adopted && item.year===data.meta.yearPrior && item.code==="CASH_FLOW_SOURCE"); });
   }
 
   function printHeader(statement) {
@@ -1078,6 +1259,7 @@
 
   function openAccountingTrace(row) {
     var rounded = row.noteRounding;
+    if(row.comparative && data.meta.approvedPrior) rounded.canRound=false;
     var sources = row.sources || [];
     var working = (accounting ? accounting.accounts : []).filter(function (entry) { return entry.prior === row.comparative; });
     function aud(value) { return value == null ? 'Unavailable' : decimal(value * 1000, 2); }
@@ -1110,7 +1292,7 @@
     var gls = Object.create(null);
     sources.concat(zero, unmapped.sources || []).forEach(function (source) { gls[source.gl] = source; });
     var editable = working.filter(function (account) { return /^CF_/.test(row.code) || account.gl in gls; });
-    var editors = accounting && editable.length ?
+    var editors = accounting && editable.length && !(row.comparative && data.meta.approvedPrior) ?
       '<details class="norm-accounting-controls"><summary>Map or remap an account</summary>' +
       '<label>Account<select id="directMapGl">' + accountOptions(editable) + '</select></label><p id="directMappingState"></p>' +
       '<label>Financial classification<select id="directMapTarget"><option value="">Choose classification</option><option value="~">Keep financial mapping</option>' +
@@ -1125,7 +1307,7 @@
     var roundingEdit = accounting && accounting.installed && rounded.canRound ?
       '<details class="norm-accounting-controls"><summary>Presentation rounding adjustment</summary>' +
       '<p>A positive adjustment increases the displayed amount. Underlying accounts and journals retain their original amounts.</p>' +
-      '<label>Adjustment (A$000)<input id="manualRounding" type="number" step="1" value="' + esc(rounded.manual || 0) + '"></label>' +
+      '<label>Adjustment (A$000)<input id="manualRounding" min="-1" max="1" type="number" step="1" value="' + esc(rounded.manual || 0) + '"></label>' +
       '<button type="button" id="saveRounding">Save adjustment and recalculate</button>' +
       '<button type="button" id="removeRounding">Remove adjustment</button><p role="alert" id="roundingError"></p></details>' : '';
     byId("traceDrawer").innerHTML = '<header class="norm-trace-head"><button type="button" id="closeTrace" aria-label="Close derivation">×</button>' +
@@ -1133,12 +1315,11 @@
       '</span><h2>' + esc(row.label) + '</h2><div class="norm-trace-comparison">' +
       tile("Reported (A$000)", displayed(row.reported)) + tile("Reference (A$000)", displayed(rounded.reference)) +
       tile("Underlying amount ($)", aud(row.computed)) + (rounded.effect == null ? "" : tile("Natural rounding ($)", aud(rounded.effect))) +
-      (rounded.manual ? tile("Manual rounding ($)", aud(rounded.manual)) : '') + '</div></header>' +
+      (rounded.manual ? tile("Manual rounding (A$000)", number(rounded.manual)) : '') + '</div></header>' +
       '<div class="norm-trace-body">' + (row.bridge || '') + '<section class="norm-trace-section"><h3>Contributing accounts</h3>' +
       table(sources.filter(function (source) { return net[source.gl] !== 0; })) + '</section>' +
       '<details class="norm-accounting-controls"><summary>Zero contributions</summary>' + table(zero) + '</details>' +
-      '<details class="norm-accounting-controls"><summary>Unmapped accounts for this Departmental year</summary>' +
-      table(unmapped.sources || []) + '</details>' + roundingEdit + editors +
+      allocationTable(row) + roundingEdit + editors +
       '<details class="norm-accounting-controls"><summary>Technical details</summary><p>Run #' + esc(row.runId) +
       ' · Configuration ' + esc(data.meta.release) + '</p><p>Source fingerprint: ' + esc(row.comparative ? data.meta.priorFileHash : data.meta.fileHash) +
       '<br>Input fingerprint: ' + esc(row.comparative ? data.meta.priorFingerprint : data.meta.fingerprint) + '</p><ul>' + sources.map(function (source) {
@@ -1146,8 +1327,16 @@
           'Company ' + esc(source.company || '–') + ', ledger ' + esc(source.ledger || '–') + ', import #' + esc(source.importId) +
           ', source row ' + esc(source.row)) + ' · mapping #' + esc(source.mappingId || '–') + ' ' + esc(source.mapping) + '</li>';
       }).join('') + '</ul></details></div>';
+    byId("traceDrawer").querySelectorAll("[data-allocate]").forEach(function(button){
+      button.onclick=function(){
+        var reason=prompt("Allocate "+button.dataset.allocate+" to "+row.label+" · enter the reason to confirm");
+        if(!reason) return;
+        var cash=/^CF_/.test(row.code);
+        postAccounting("map",{accountingPrior:button.dataset.prior,accountingGl:button.dataset.allocate,accountingTarget:cash?"~":row.code,accountingCash:cash?row.code:"~",accountingReason:reason});
+      };
+    });
     function saveRounding(value) {
-      if (!/^-?\d+$/.test(value)) { byId("roundingError").textContent = "Enter a whole number in A$ thousands."; return; }
+      if (!/^-?[01]$/.test(value)) { byId("roundingError").textContent = "Enter +1, -1 or 0 to remove."; return; }
       postAccounting("rounding", { accountingPrior: row.comparative ? 1 : 0, accountingLine: row.code, accountingAmount: value });
     }
     if (roundingEdit) {
@@ -1205,4 +1394,12 @@
   }
 
   initialise();
+  if(accounting){
+    var restore=JSON.parse(sessionStorage.getItem("normRestore")||"null");
+    sessionStorage.removeItem("normRestore");
+    if(restore && restore.hash===location.hash && !data.preview) window.addEventListener("load",function(){
+      window.scrollTo(0,restore.y);
+      document.querySelectorAll("[data-line-code]").forEach(function(r){if(r.dataset.lineCode===restore.code) r.style.outline="2px solid #408466";});
+    });
+  }
 }());

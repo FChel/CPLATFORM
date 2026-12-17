@@ -328,7 +328,7 @@ public static class NORMErrorHandling
 
     public static string UserMessage(Exception error, HttpContext context, string operation)
     {
-        bool denied = error is UnauthorizedAccessException;
+        bool denied = error is UnauthorizedAccessException || (error is HttpException && ((HttpException)error).GetHttpCode()==403);
         var attempt = NarrativeAttempt(context);
         if (attempt != null)
         {

@@ -24,6 +24,7 @@
         <asp:Panel ID="ErrorPanel" runat="server" CssClass="norm-alert norm-alert-error" Visible="false"><strong>Setup could not be saved</strong><asp:Literal ID="ErrorText" runat="server" /></asp:Panel>
         <asp:Panel ID="InstallPanel" runat="server" CssClass="norm-reporting-install" Visible="false"><strong>Start-of-year database objects are not installed.</strong><p>Run <code>sql/NORM_08_StartOfFinancialYearSetup.sql</code>, then reload this page.</p></asp:Panel>
 
+        <% if (ReferenceRun > 0) { %><p><a class="norm-button" href="NORM_Statements.aspx?reconcile=soci&amp;run=<%= ReferenceRun %>#references">Establish external references from Excel</a></p><% } %>
         <section class="norm-year-setup-panel">
             <header><div><span class="norm-step">01</span><div><span class="norm-kicker">Reporting period</span><h2>Set the current financial year</h2></div></div><p>The saved designation controls current-year import eligibility. Historical runs retain their reporting context.</p></header>
             <label><span>Entity</span><asp:DropDownList ID="EntitySelection" runat="server" CssClass="norm-input" AutoPostBack="true" OnSelectedIndexChanged="EntitySelection_Changed" /></label>

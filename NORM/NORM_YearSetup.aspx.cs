@@ -11,6 +11,7 @@ namespace CPlatform.NORM
 {
     public partial class NORM_YearSetup : NORMBasePage
     {
+        protected int ReferenceRun;
         protected string CurrentYearDisplay = "—";
         protected string PriorYearDisplay = "—";
         protected string PriorDocumentHtml = "";
@@ -37,6 +38,23 @@ namespace CPlatform.NORM
                 foreach (DataRow row in NORMStartOfYearSetup.Entities().Rows)
                     EntitySelection.Items.Add(new ListItem(NORMHelper.Str(row, "EntityCode"), NORMHelper.Str(row, "EntityCode")));
                 if (EntitySelection.Items.Count == 0) throw new UnauthorizedAccessException();
+                int run;
+                if(!Int32.TryParse(Request.QueryString["run"]??Convert.ToString(Session["NORM.ActiveRun."+NORMHelper.CurrentUserId()]),out run)) run=0;
+                if(run>0)
+                {
+                    if(!NORMHelper.CanAccessStatementRun(run)) throw new UnauthorizedAccessException();
+                    var active=NORMHelper.Query("SELECT i.EntityCode,i.FinancialYear FROM dbo.tblNORM_CalculationRun r JOIN dbo.tblNORM_Import i ON i.ImportId=r.ImportId WHERE r.CalculationRunId=@id",NORMHelper.P("@id",run)).Rows[0];
+                    string entity=NORMHelper.Str(active,"EntityCode");
+                    if(EntitySelection.Items.FindByValue(entity)==null) { EntitySelection.Items.Clear(); throw new UnauthorizedAccessException(); }
+                    if(NORMHelper.HasAdminAccess() && NORMDisclosureEvidence.FindNihracsDraftStatementRun(run)==run &&
+                        Convert.ToInt32(NORMHelper.Scalar("SELECT COUNT(*) FROM dbo.tblNORM_AnnualSet s JOIN dbo.tblNORM_CalculationRun r ON r.ConfigurationReleaseId=s.ConfigurationReleaseId WHERE r.CalculationRunId=@run AND s.AllowExternal=1 AND s.PreviousReleaseId IS NULL",NORMHelper.P("@run",run)))==1) ReferenceRun=run;
+                    EntitySelection.SelectedValue=entity;
+                    LoadEntity();
+                    foreach(ListItem item in SetupSelection.Items)
+                        if(item.Text.StartsWith("FY"+active["FinancialYear"]+" ")) { SetupSelection.SelectedValue=item.Value; BuildDisplay(); return; }
+                    SetupSelection.Items.Clear();
+                    throw new InvalidOperationException("No setup for the selected reporting year. Check the current designation.");
+                }
                 LoadEntity();
             }
             catch (Exception error) { ShowError(error); }

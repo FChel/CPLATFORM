@@ -1,15 +1,31 @@
 name: Validate WARATAH
+run-name: WARATAH PR ${{ github.event.pull_request.number || 'none' }} at ${{ github.event.pull_request.head.sha || github.sha }}
 on:
   pull_request:
     branches: [uat]
   push:
-    branches: [uat, 'codex/waratah-deployment']
+    branches: ['codex/waratah-deployment']
+  workflow_call:
+    outputs:
+      archive:
+        value: ${{ jobs.validate.outputs.archive }}
+      files:
+        value: ${{ jobs.validate.outputs.files }}
+      sql:
+        value: ${{ jobs.validate.outputs.sql }}
+      count:
+        value: ${{ jobs.validate.outputs.count }}
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   validate:
     name: WARATAH validation
+    outputs:
+      archive: ${{ steps.compare.outputs.archive }}
+      files: ${{ steps.compare.outputs.filesSha256 }}
+      sql: ${{ steps.compare.outputs.sqlSha256 }}
+      count: ${{ steps.compare.outputs.fileCount }}
     runs-on: windows-2022
     timeout-minutes: 20
     steps:
@@ -61,7 +77,24 @@ jobs:
           ./tools/tests/ManualEntry/Run.ps1 -EvidenceDirectory $evidence -Timestamp 'validation' -Playwright (Join-Path $dependencies 'node_modules/playwright')
       - name: Exercise deployment and rollback in isolation
         shell: powershell
-        run: ./tools/deploy/Test-DeploymentSafety.ps1 -PackageInfo "$env:RUNNER_TEMP/waratah-validation/package.json"
+        run: |
+          ./tools/deploy/Test-DeploymentSafety.ps1 -PackageInfo "$env:RUNNER_TEMP/waratah-validation/package.json"
+          ./tools/deploy/Test-DeploymentSafety.ps1 -PackageInfo "$env:RUNNER_TEMP/waratah-validation/package.json" -Team
       - name: Verify AWS request encoding and account checks
         shell: powershell
         run: ./tools/deploy/Test-DeploymentRequest.ps1
+      - name: Compare checked package with independently packaged PowerShell 7 output
+        id: compare
+        shell: pwsh
+        run: |
+          $sha = (git rev-parse HEAD).Trim()
+          ./tools/deploy/New-WaratahPackage.ps1 -Commit $sha -OutputDirectory "$env:RUNNER_TEMP/waratah-cross"
+          ./tools/deploy/Compare-Archives.ps1 -Root $env:RUNNER_TEMP -Commit $sha
+      - name: Retain the exact validated UAT archive
+        if: github.ref == 'refs/heads/uat' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: validated-waratah
+          path: ${{ runner.temp }}/waratah-validation/${{ github.sha }}.zip
+          if-no-files-found: error
+          retention-days: 3

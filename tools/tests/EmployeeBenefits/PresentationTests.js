@@ -15,8 +15,11 @@ if (draftReview) {
 }
 const elements = new Map();
 const document = {
+  addEventListener() {},
   body: { classList: { toggle(name, active) { assert.ok(!draftReview || !active, "Draft review opened publication mode"); } } },
   getElementById(id) {
+    // Read-only benefits pages do not render the draft cash journal editor.
+    if (id === "cashBook" && !this.getElementById("statementDocument").innerHTML.includes('id="cashBook"')) return null;
     if (!elements.has(id)) {
       elements.set(id, {
         innerHTML: "",

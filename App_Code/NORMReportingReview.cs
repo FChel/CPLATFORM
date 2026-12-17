@@ -363,6 +363,11 @@ public static class NORMReportingReview
         var refs=NORMReconciliationReference.History(v.Release);
         var cash=NORMReconciliationReference.Load(v.Release);
         bool external=!v.Rolled && failed.Any(r=>NORMHelper.Int(r,"CalculationRunId")==prior && NORMHelper.Str(r,"CheckCode")=="CASH_FLOW_SOURCE" && NORMHelper.Str(r,"DetailText").StartsWith("No accepted "));
+        var adoption=NORMReconciliationReference.Adoption(v.Release,prior);
+        var cashEntries=NORMReconciliationReference.CashJournals(v.Release);
+        if(Convert.ToInt32(NORMHelper.Scalar("SELECT COUNT(*) FROM dbo.tblNORM_PresentationAdjustment WHERE ConfigurationReleaseId=@r AND ABS(AmountThousands)>1",NORMHelper.P("@r",v.Release)))>0)
+            v.Blockers.Add("Review presentation adjustments outside +/-1 A$000.");
+        if(external && adoption.Rows.Count==0) v.Blockers.Add("Adopt the validated published comparative in Cash Flows.");
         if(external)
         {
             var owner=Convert.ToString(NORMHelper.Scalar("SELECT BaselineOwner FROM dbo.tblNORM_AnnualSet WHERE ConfigurationReleaseId=@id",NORMHelper.P("@id",v.Release)));
@@ -400,12 +405,22 @@ public static class NORMReportingReview
         foreach(var d in v.Disclosures.Where(d=>!d.Documented || d.State!="Reviewed")) v.Blockers.Add(d.Title+" · complete evidence and review.");
         if(OpenFindings(v).Any()) v.Blockers.Add("Resolve review findings.");
         var journals=NORMHelper.Query("SELECT j.JournalId,j.FinancialYear,j.Description,l.Sequence,l.GlCode,l.SignedAud FROM dbo.tblNORM_AccountingJournal j JOIN dbo.tblNORM_AccountingJournalLine l ON l.JournalId=j.JournalId WHERE j.ConfigurationReleaseId=@r AND j.IsDeactivated=0 ORDER BY j.JournalId,l.Sequence",NORMHelper.P("@r",v.Release));
+        if(external && adoption.Rows.Count==1)
+        {
+            v.Figures.Add("Published comparative cash adopted from "+adoption.Rows[0]["SourceLocation"]);
+            foreach(var r in lines.AsEnumerable().Where(r=>NORMHelper.Int(r,"CalculationRunId")==prior && NORMHelper.Str(r,"StatementCode")=="SCF").ToList()) lines.Rows.Remove(r);
+            foreach(var pair in cash.Where(x=>x.Key.StartsWith("CF_") && x.Value[1].HasValue))
+                lines.Rows.Add(prior,"SCF",pair.Key,DBNull.Value,pair.Value[1].Value,0);
+        }
+        foreach(DataRow journal in cashEntries.Rows)
+            foreach(var entry in Serializer().Deserialize<CPlatform.NORM.NORMMappingManagement.CashEntry[]>(NORMHelper.Str(journal,"Entries")))
+                v.Figures.Add("Cash FY"+journal["FinancialYear"]+" #"+journal["JournalId"]+" · "+journal["Description"]+" · "+entry.Category+" A$ "+entry.Effect.ToString("#,##0.00;(#,##0.00);0.00"));
         foreach(var table in new[]{lines,equity,journals})
             foreach(DataRow row in table.Rows) v.Figures.Add(String.Join(" · ",row.ItemArray.Select(x=>x==DBNull.Value?"—":x is decimal ? ((decimal)x).ToString("N5",CultureInfo.InvariantCulture):Convert.ToString(x))));
         var content=v.Disclosures.Select(d=>new object[]{d.Code,d.Hash,d.Targets.Select(x=>new object[]{x.Kind,x.Key,x.Label,x.Version,x.Original,x.Unit,x.Source,x.Prior,x.Editable,Number(x.Value)}).ToArray(),
             d.Evidence.Where(x=>x.Current).Select(x=>new object[]{x.Id,x.Author,x.RecordedUtc,x.Evidence.Binding,x.Evidence.Result,x.Evidence.Reference,x.Evidence.Reason}).ToArray()}).ToArray();
         v.Manifest=Serializer().Serialize(new object[]{"Annual statements",v.Entity,v.Stream,v.Year,v.Release,v.Run,v.Prior,v.Inventory,v.PackHash,
-            "Statements",RowValues(lines),"Equity",RowValues(equity),"Adjustments",RowValues(journals),"References",RowValues(refs),external,"Disclosures",content});
+            "Statements",RowValues(lines),"Equity",RowValues(equity),"Adjustments",RowValues(journals),"Cash journals",RowValues(cashEntries),"Published cash (payments positive)",RowValues(adoption),"References",RowValues(refs),external,"Disclosures",content});
         if(v.PackHash!=null) v.PackHash=NORMCrypto.Sha256(v.Manifest);
     }
 

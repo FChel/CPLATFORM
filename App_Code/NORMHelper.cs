@@ -225,6 +225,23 @@ public static class NORMHelper
     public const string AccessibleStatementRunPredicate =
         "(" + StandardRunPredicate + " OR " + CurrentDraftReviewPredicate + ")";
 
+    public static void SetAccess(int id,string entity,string stream,bool prepare,bool review,bool approve)
+    {
+        if(!HasAdminAccess() || (stream!="Departmental" && stream!="Administered")) throw new UnauthorizedAccessException();
+        using(var c=OpenConnection())
+        using(var t=c.BeginTransaction(IsolationLevel.Serializable))
+        {
+            if(Convert.ToInt32(Scalar(c,t,"SELECT COUNT(*) FROM dbo.tblNORM_AdminUser WHERE AdminUserId=@u AND IsDeactivated=0 AND EXISTS(SELECT 1 FROM dbo.tblNORM_ReportingEntity WHERE EntityCode=@e AND IsDeactivated=0)",P("@u",id),P("@e",entity)))!=1) throw new UnauthorizedAccessException();
+            Exec(c,t,"DELETE dbo.tblNORM_UserEntity WHERE AdminUserId=@u AND EntityCode=@e",P("@u",id),P("@e",entity));
+            if(prepare) Exec(c,t,"INSERT dbo.tblNORM_UserEntity(AdminUserId,EntityCode) VALUES(@u,@e)",P("@u",id),P("@e",entity));
+            Exec(c,t,"DELETE dbo.tblNORM_ReportingGrant WHERE AdminUserId=@u AND EntityCode=@e AND ReportingStream=@s",P("@u",id),P("@e",entity),P("@s",stream));
+            foreach(string action in new[]{review?"Review":null,approve?"Approve":null})
+                if(action!=null) Exec(c,t,"INSERT dbo.tblNORM_ReportingGrant(AdminUserId,EntityCode,ReportingStream,ActionCode) VALUES(@u,@e,@s,@a)",P("@u",id),P("@e",entity),P("@s",stream),P("@a",action));
+            Exec(c,t,"INSERT dbo.tblNORM_AuditEvent(EventCode,EntityType,EntityId,DetailText,PerformedBy) VALUES('ACCESS_CHANGED','AdminUser',@id,@d,@a)",P("@id",id.ToString()),P("@d",entity+" "+stream+" prepare "+prepare+" review "+review+" approve "+approve),P("@a",CurrentUserId()));
+            t.Commit();
+        }
+    }
+
     public static bool CanAccessCompletedRun(int runId)
     {
         return CanAccessRun(runId, false);

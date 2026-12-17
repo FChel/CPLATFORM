@@ -162,7 +162,7 @@ public static class NORMStatementEngine
             ? "draft-review|" + context.DraftRevision.Value.ToString(CultureInfo.InvariantCulture)
             : ConfigurationFingerprint(context.ReleaseId);
         string comparison = comparative == null ? "" : "|comparative-v1|" + comparative.ImportId + "|" + comparative.FileHash;
-        if (cashOpeningImport.HasValue) comparison += "|cash-flow-v1|" + cashOpeningImport.Value;
+        if (cashOpeningImport.HasValue) comparison += "|cash-flow-v2|" + cashOpeningImport.Value;
         return NORMCrypto.Sha256(context.FileHash + "|" + configurationHash + "|" +
             context.ReportingEntityName + "|mapping-validation-v2" + comparison);
     }
@@ -700,12 +700,35 @@ public static class NORMStatementEngine
         LineAccumulation closing = CashBalance("CF_CSH_CLOSE", current, mappings, cashDetails);
         if (closing != null) lines.Add("SCF|" + closing.LineCode, closing);
         bool hasPreceding = preceding != null && preceding.Rows.Count > 0;
+        var unresolved = new Dictionary<string,string>();
+        AddCashActivity(lines,current,mappings,templates,unresolved,false,!hasPreceding);
+        if(hasPreceding)
+        {
+            AddCashActivity(lines,preceding,mappings,templates,unresolved,true,false);
+            foreach(var group in current.AsEnumerable().Concat(preceding.AsEnumerable()).GroupBy(r=>NORMHelper.Str(r,"GlAccount")))
+            {
+                MapEntry map;
+                if(!mappings.TryGetValue(group.Key,out map) || !String.IsNullOrWhiteSpace(map.CashFlowClass) ||
+                    cashDetails.Contains(map.StatementLine,StringComparer.OrdinalIgnoreCase)) continue;
+                bool activity=map.AccountType=="Expense" || map.AccountType=="Income";
+                decimal delta=group.Sum(r=>r.Table==current?NORMHelper.Dec(r,"AccumBalance"):activity?0m:-NORMHelper.Dec(r,"AccumBalance"));
+                if(delta!=0) unresolved[group.Key]=group.Key+" (classify or mark N/A)";
+            }
+        }
+        foreach(DataRow j in NORMHelper.Query(connection,transaction,
+            "SELECT Entries FROM dbo.tblNORM_DraftCash WHERE ConfigurationReleaseId=@r AND FinancialYear=@y AND Active=1",
+            NORMHelper.P("@r",period.ReleaseId),NORMHelper.P("@y",period.FinancialYear)).Rows)
+        {
+            foreach(var e in new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<CPlatform.NORM.NORMMappingManagement.CashEntry[]>(NORMHelper.Str(j,"Entries")))
+            {
+                string key="SCF|"+e.Category;
+                if(!lines.ContainsKey(key)) lines[key]=new LineAccumulation{ StatementCode="SCF",LineCode=e.Category,StatementLineId=templates[e.Category].StatementLineId };
+                lines[key].ComputedAmount+=e.Effect/1000m;
+            }
+        }
+        CalculateHierarchy(templates,lines);
         if (hasPreceding)
         {
-            var unresolved = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            AddCashActivity(lines, current, mappings, templates, unresolved, false);
-            AddCashActivity(lines, preceding, mappings, templates, unresolved, true);
-            CalculateHierarchy(templates, lines);
             AddValidation(connection, transaction, runId, "CASH_FLOW_SOURCE",
                 "Cash-flow source imports", "Information", "Pass", precedingImport, null, null,
                 "Closing: FY" + period.FinancialYear + " import " + period.ImportId +
@@ -729,7 +752,7 @@ public static class NORMStatementEngine
                     ReportedAmount = activity.ReportedAmount - change.ReportedAmount };
                 lines.Add("SCF|" + change.LineCode, change);
                 lines.Add("SCF|" + difference.LineCode, difference);
-                bool reconciled = difference.ComputedAmount == 0m && difference.ReportedAmount == 0m;
+                bool reconciled = unresolved.Count==0 && difference.ComputedAmount == 0m && difference.ReportedAmount == 0m;
                 AddValidation(connection, transaction, runId, CashFlowReconciliationCheckCode, "Cash-flow reconciliation",
                     "Blocking", reconciled ? "Pass" : "Fail", activity.ReportedAmount, change.ReportedAmount, 0m,
                     "Classified activity less the movement in cash. Exact difference in AUD: " +
@@ -772,13 +795,15 @@ public static class NORMStatementEngine
 
     private static void AddCashActivity(Dictionary<string, LineAccumulation> lines, DataTable rows,
         Dictionary<string, MapEntry> mappings, Dictionary<string, TemplateLine> templates,
-        Dictionary<string, string> unresolved, bool preceding)
+        Dictionary<string, string> unresolved, bool preceding, bool partial)
     {
         foreach (DataRow row in rows.Rows)
         {
             string gl = NORMHelper.Str(row, "GlAccount");
             MapEntry mapping;
             if (!mappings.TryGetValue(gl, out mapping) || String.IsNullOrWhiteSpace(mapping.CashFlowClass)) continue;
+            if(mapping.CashFlowClass=="N/A") continue;
+            if(partial && mapping.AccountType!="Expense" && mapping.AccountType!="Income") continue;
             decimal account;
             bool numeric = Decimal.TryParse(gl, NumberStyles.None, CultureInfo.InvariantCulture, out account);
             if (preceding && (mapping.AccountType=="Expense" || mapping.AccountType=="Income")) continue;
