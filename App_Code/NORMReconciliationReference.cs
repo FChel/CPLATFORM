@@ -8,6 +8,7 @@ using Error = CPlatform.NORM.NORMMappingManagement.DraftAccountingException;
 
 public static class NORMReconciliationReference
 {
+    public static readonly string[] EquityCodes="EQU_CON_AOB_OPB EQU_CON_AOB EQU_CON_TWO_CAP EQU_CON_TWO EQU_CON EQU_RET_AOB_OPB EQU_RET_AOB EQU_RET_TCI_DEF EQU_RET_TCI EQU_RET EQU_RES_AOB_OPB EQU_RES_MVT EQU_RES EQU_TOT_ADJ_OPB EQU_TOT_TCL_DFP EQU_TOT_TCL_COI EQU_TOT_TCL EQU_TOT_TWO_RES EQU_TOT_TWO EQU_TOT".Split(' ');
     public static void RequireOpen(OleDbConnection c, OleDbTransaction t, int release)
     {
         if (Convert.ToInt32(NORMHelper.Scalar(c,t,"SELECT COUNT(*) FROM dbo.tblNORM_AnnualApproval WITH(HOLDLOCK) WHERE ConfigurationReleaseId=@id",NORMHelper.P("@id",release))) != 0)
@@ -22,6 +23,57 @@ public static class NORMReconciliationReference
             (sourceYear==year-1 ? "a.CalculationRunId" : "a.PriorRunId")+" JOIN dbo.tblNORM_Import i ON i.ImportId=r.ImportId "+
             "WHERE c.EntityCode=@e AND c.FinancialYear=@y AND s.ReportingStream=@s AND i.ImportId=@i AND i.FinancialYear=@p AND i.EntityCode=c.EntityCode AND c.IsDeactivated=0 AND i.IsDeactivated=0",
             NORMHelper.P("@e",entity),NORMHelper.P("@y",year),NORMHelper.P("@s",stream),NORMHelper.P("@i",import),NORMHelper.P("@p",sourceYear)))==1;
+    }
+
+    public static DataTable CashJournals(int release)
+    {
+        return NORMHelper.Query("SELECT JournalId,FinancialYear,Description,NonCash,Entries,Actor FROM dbo.tblNORM_DraftCash WHERE ConfigurationReleaseId=@r AND Active=1 ORDER BY JournalId",NORMHelper.P("@r",release));
+    }
+
+    public static DataTable Adoption(int release,int prior)
+    {
+        return NORMHelper.Query("SELECT TOP 1 a.ReferenceId,a.Actor,a.SourceLocation,a.RecordedUtc FROM dbo.tblNORM_CashAdoption a "+
+            "JOIN dbo.tblNORM_ConfigurationRelease c ON c.ConfigurationReleaseId=a.ConfigurationReleaseId WHERE a.ConfigurationReleaseId=@r "+
+            "AND a.ReferenceId=(SELECT MAX(v.ReferenceId) FROM dbo.tblNORM_ReferenceVersion v WHERE v.ConfigurationReleaseId=a.ConfigurationReleaseId AND v.FinancialYear=c.FinancialYear-1) "+
+            "AND EXISTS(SELECT 1 FROM dbo.tblNORM_ValidationResult WHERE CalculationRunId=@p AND CheckCode='CASH_FLOW_SOURCE' AND ResultCode='Fail' AND DetailText LIKE 'No accepted %') "+
+            "AND (SELECT TOP 1 Amount FROM dbo.tblNORM_ReferenceAmount x JOIN dbo.tblNORM_ReferenceVersion v ON v.ReferenceId=x.ReferenceId WHERE v.ConfigurationReleaseId=a.ConfigurationReleaseId AND v.FinancialYear=c.FinancialYear-1 AND x.LineCode='CF_CSH_CLOSE' ORDER BY v.ReferenceId DESC) "+
+            "=(SELECT ReportedAmount FROM dbo.tblNORM_LineResult WHERE CalculationRunId=@id AND LineCode='CF_CSH_CLOSE' AND IsDeactivated=0) ORDER BY AdoptionId DESC",
+            NORMHelper.P("@r",release),NORMHelper.P("@p",prior),NORMHelper.P("@id",prior));
+    }
+
+    public static void Adopt(OleDbConnection c,OleDbTransaction t,int release,int prior,int year,string source)
+    {
+        string actor=NORMHelper.CurrentUserId();
+        if(String.IsNullOrWhiteSpace(source)||source.Trim().Length<5||source.Length>500 ||
+            Convert.ToInt32(NORMHelper.Scalar(c,t,"SELECT COUNT(*) FROM dbo.tblNORM_AnnualSet s JOIN dbo.tblNORM_ValidationResult v ON v.CalculationRunId=@p "+
+            "WHERE s.ConfigurationReleaseId=@r AND s.PreviousReleaseId IS NULL AND s.AllowExternal=1 AND s.BaselineOwner=@a AND v.CheckCode='CASH_FLOW_SOURCE' AND v.ResultCode='Fail' AND v.DetailText LIKE 'No accepted %'",
+            NORMHelper.P("@p",prior),NORMHelper.P("@r",release),NORMHelper.P("@a",actor)))!=1)
+            throw new Error("Only the named baseline Owner can confirm a published source when opening balances are missing.");
+        var amounts=new Dictionary<string,decimal>();
+        int version=0;
+        foreach(DataRow row in NORMHelper.Query(c,t,"SELECT v.ReferenceId,x.LineCode,x.Amount FROM dbo.tblNORM_ReferenceVersion v WITH(HOLDLOCK) JOIN dbo.tblNORM_ReferenceAmount x ON x.ReferenceId=v.ReferenceId WHERE v.ConfigurationReleaseId=@r AND v.FinancialYear=@y ORDER BY v.ReferenceId",
+            NORMHelper.P("@r",release),NORMHelper.P("@y",year)).Rows)
+        {
+            version=NORMHelper.Int(row,"ReferenceId");
+            amounts[NORMHelper.Str(row,"LineCode")]=NORMHelper.Dec(row,"Amount");
+        }
+        var tree=NORMHelper.Query(c,t,"SELECT LineCode,ParentLineCode,LineType FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@r AND StatementCode='SCFREF' AND IsDeactivated=0 AND LineType IN ('cashflow-detail','cashflow-total')",NORMHelper.P("@r",release)).AsEnumerable().ToList();
+        foreach(string key in tree.Select(r=>NORMHelper.Str(r,"LineCode")).Concat(new[]{"CF_CSH_NET","CF_CSH_OPEN","CF_CSH_CLOSE"}))
+            if(!amounts.ContainsKey(key)) throw new Error("Supply the published comparative for "+key+".");
+        Func<string,decimal> signed=k=>System.Text.RegularExpressions.Regex.IsMatch(k,"_USE(_|$)")?-amounts[k]:amounts[k];
+        foreach(var total in tree.Where(r=>NORMHelper.Str(r,"LineType")=="cashflow-total"))
+        {
+            string key=NORMHelper.Str(total,"LineCode");
+            if(signed(key)!=tree.Where(r=>NORMHelper.Str(r,"ParentLineCode")==key).Sum(r=>signed(NORMHelper.Str(r,"LineCode"))))
+                throw new Error("Check published components of "+key+". Enter payments as positive magnitudes.");
+        }
+        object close=NORMHelper.Scalar(c,t,"SELECT ReportedAmount FROM dbo.tblNORM_LineResult WHERE CalculationRunId=@p AND LineCode='CF_CSH_CLOSE' AND IsDeactivated=0",NORMHelper.P("@p",prior));
+        if(close==null || close==DBNull.Value || Convert.ToDecimal(close)!=amounts["CF_CSH_CLOSE"] ||
+            amounts["CF_CSH_OPEN"]+amounts["CF_CSH_NET"]!=amounts["CF_CSH_CLOSE"] ||
+            (amounts.ContainsKey("CF_CSH_CHANGE") && amounts["CF_CSH_CHANGE"]!=amounts["CF_CSH_NET"]))
+            throw new Error("Check published opening, net movement and closing cash against the comparative trial balance.");
+        NORMHelper.Exec(c,t,"INSERT dbo.tblNORM_CashAdoption(ConfigurationReleaseId,ReferenceId,SourceLocation,Actor) VALUES(@r,@v,@s,@a)",
+            NORMHelper.P("@r",release),NORMHelper.P("@v",version),NORMHelper.P("@s",source),NORMHelper.P("@a",actor));
     }
 
     public static DataTable History(int release)
@@ -54,7 +106,8 @@ public static class NORMReconciliationReference
             throw new Error("Enter the reporting or prior year, a new version, source location and amounts.");
         var valid=new HashSet<string>(NORMHelper.Query(c,t,"SELECT LineCode FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@r AND IsDeactivated=0 AND LineCode IS NOT NULL",
             NORMHelper.P("@r",release)).AsEnumerable().Select(row=>NORMHelper.Str(row,"LineCode")),StringComparer.Ordinal);
-        valid.UnionWith("CF_CSH_OPEN CF_CSH_CLOSE CF_CSH_CHANGE EQU_CON_AOB_OPB EQU_CON_AOB EQU_CON_TWO_CAP EQU_CON_TWO EQU_CON EQU_RET_AOB_OPB EQU_RET_AOB EQU_RET_TCI_DEF EQU_RET_TCI EQU_RET EQU_RES_AOB_OPB EQU_RES_MVT EQU_RES EQU_TOT_ADJ_OPB EQU_TOT_TCL_DFP EQU_TOT_TCL_COI EQU_TOT_TCL EQU_TOT_TWO_RES EQU_TOT_TWO EQU_TOT".Split(' '));
+        valid.UnionWith("CF_CSH_OPEN CF_CSH_CLOSE CF_CSH_CHANGE ".Split(' '));
+        valid.UnionWith(EquityCodes);
         var entries=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
         foreach(string line in text.Trim().Split(new[]{'\n'},StringSplitOptions.RemoveEmptyEntries))
         {
