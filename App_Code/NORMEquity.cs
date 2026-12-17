@@ -26,6 +26,7 @@ public static class NORMEquity
         {"EQU_RET_ADJ","Opening adjustment to retained earnings"},
         {"EQU_RES_ADJ","Opening adjustment to reserves"},
         {"EQU_RES_MVT","Asset revaluation to comprehensive income"},
+        {"EQU_RES_CLEAR","Reclassify unassigned reserve change"},
         {"EQU_CON_ALIGN","Reconcile TB to carried contributed equity (source only)"},
         {"EQU_RET_ALIGN","Reconcile TB to carried retained earnings (source only)"}
     };
@@ -39,7 +40,7 @@ public static class NORMEquity
     }
     public static bool CanRound(string code,bool prior)
     {
-        return code!=null && ((Movements.ContainsKey(code) && !code.EndsWith("_ALIGN") && !code.EndsWith("_TRANSFER")) ||
+        return code!=null && ((Movements.ContainsKey(code) && !code.EndsWith("_ALIGN") && !code.EndsWith("_TRANSFER") && code!="EQU_RES_CLEAR") ||
             (prior && Accounts.ContainsKey(code) && code.EndsWith("_OPB")));
     }
 
@@ -85,7 +86,8 @@ public static class NORMEquity
         public decimal? Difference { get { return Assets.Amount-Lines["EQU_TOT"].Amount; } }
         public decimal? DisplayDifference { get { return Assets.Reported-Lines["EQU_TOT"].Reported; } }
         public string Accounting { get {
-            return "FY"+Year+" accounting "+(Difference.HasValue ? "net assets less closing equity "+Money(Difference.Value) : "incomplete")+
+            return "FY"+Year+" accounting "+(Difference.HasValue ? "net assets less closing equity "+Money(Difference.Value)+
+                (Math.Abs(Difference.Value)<=0.001m ? " (within $1 tolerance)" : " (unresolved)") : "incomplete")+
                 (Issues.Count==0?"":". "+String.Join(". ",Issues));
         }}
         public string Presentation { get {
@@ -154,7 +156,7 @@ public static class NORMEquity
             var missing=group.Where(r=>Convert.ToBoolean(r["Mandatory"]) && !value.Sources.Any(x=>Equals(x["gl"],r["GlCode"]))).Select(r=>r["GlCode"].ToString()).Distinct().ToArray();
             if((value.Sources.Count==0 && required) || missing.Length>0)
             {
-                p.Issues.Add("Missing "+Accounts[code]+" "+String.Join(", ",missing));
+                p.Issues.Add(("Missing "+Accounts[code]+" "+String.Join(", ",missing)).Trim());
                 return new Value(null);
             }
             return value;
@@ -185,21 +187,18 @@ public static class NORMEquity
         if(!start.Amount.HasValue) p.Issues.Add("Missing opening reserve. Map the earliest opening or retain the preceding TB");
         v["EQU_RES_AOB_OPB"]=start;
         var delta=closing-start;
-        if(classified && !mapped("EQU_RES")) v["EQU_RES_MVT"]=delta;
-        else if(delta.Amount!=0)
-        {
-            v["EQU_RES_UNCLASSIFIED"]=delta;
-            p.Issues.Add("Classify the reserve change before recognising OCI");
-        }
+        bool revaluation=classified && !mapped("EQU_RES") && delta.Amount.HasValue;
+        if(revaluation) v["EQU_RES_MVT"]=delta;
         var journals=NORMHelper.Query("SELECT j.JournalId,j.Description,l.GlCode,l.SignedAud,l.EquityMovement FROM dbo.tblNORM_AccountingJournal j JOIN dbo.tblNORM_AccountingJournalLine l ON j.JournalId=l.JournalId "+
             "WHERE j.ConfigurationReleaseId=@r AND j.FinancialYear=@y AND j.IsDeactivated=0 ORDER BY j.JournalId,l.Sequence",NORMHelper.P("@r",p.Release),NORMHelper.P("@y",p.Year));
         foreach(var journal in journals.AsEnumerable().GroupBy(r=>r["JournalId"]))
         {
-            if(journal.Sum(r=>NORMHelper.Dec(r,"SignedAud"))!=0) p.Issues.Add("Unbalanced journal "+journal.Key);
+            if(journal.Count()<2 || journal.Sum(r=>NORMHelper.Dec(r,"SignedAud"))!=0) p.Issues.Add("Unbalanced journal "+journal.Key);
             foreach(var row in journal.Where(r=>!r.IsNull("EquityMovement")))
             {
                 string code=NORMHelper.Str(row,"EquityMovement");
-                if(!Movements.ContainsKey(code) || !rules.Any(r=>Equals(r["GlCode"],row["GlCode"])))
+                if(!Movements.ContainsKey(code) || !rules.Any(r=>Equals(r["GlCode"],row["GlCode"]) &&
+                    code.StartsWith(NORMHelper.Str(r,"Component").Substring(0,7)+"_",StringComparison.Ordinal)))
                 {p.Issues.Add("Check equity journal "+journal.Key);continue;}
                 v[code].Post(NORMHelper.Dec(row,"SignedAud"),new Dictionary<string,object>{
                     {"gl",row["GlCode"]},{"year",p.Year},{"journal",journal.Key},{"journalDescription",row["Description"]},
@@ -236,12 +235,17 @@ public static class NORMEquity
         v["EQU_RET_TCI"]=v["EQU_RET_TCI_DEF"]+v["EQU_RET_OCI"];
         v["EQU_RET"]=v["EQU_RET_AOB"]+v["EQU_RET_TCI"]+v["EQU_RET_NET"];
         // The reserve balance already includes the imported change. Add only separately posted movements.
-        var reserveClose=closing+v["EQU_RES_ADJ"]+v["EQU_RES_NET"];
-        if(classified && !mapped("EQU_RES") && start.Amount.HasValue)
-            reserveClose=v["EQU_RES_AOB"]+v["EQU_RES_MVT"]+v["EQU_RES_NET"];
-        else reserveClose=reserveClose+v["EQU_RES_MVT"];
-        v["EQU_RES"]=reserveClose;
-        if(!reserve || !start.Amount.HasValue) v["EQU_RES_MVT"]=new Value(null);
+        var residual=(revaluation?new Value(0):delta)+v["EQU_RES_CLEAR"];
+        if(residual.Amount.HasValue && residual.Amount!=0)
+        {
+            v["EQU_RES_UNCLASSIFIED"]=residual;
+            p.Issues.Add("Classify the reserve change before recognising OCI");
+        }
+        if(!delta.Amount.HasValue && v["EQU_RES_CLEAR"].Sources.Count>0)
+            p.Issues.Add("Missing reserve change to reclassify");
+        var baseReserve=revaluation ? v["EQU_RES_AOB"] : closing+v["EQU_RES_ADJ"];
+        v["EQU_RES"]=baseReserve+v["EQU_RES_MVT"]+v["EQU_RES_NET"]+v["EQU_RES_CLEAR"];
+        if(!delta.Amount.HasValue) v["EQU_RES_MVT"]=new Value(null);
         v["EQU_TOT_ADJ_OPB"]=v["EQU_CON_AOB_OPB"]+v["EQU_RET_AOB_OPB"]+start;
         v["EQU_TOT_ADJ"]=v["EQU_CON_AOB"]+v["EQU_RET_AOB"]+v["EQU_RES_AOB"];
         v["EQU_TOT_TCL_DFP"]=v["EQU_RET_TCI_DEF"];

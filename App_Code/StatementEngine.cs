@@ -528,12 +528,14 @@ public static class NORMStatementEngine
                 "Review offsetting activity for " + unmapped.Offsetting.Count + " unmapped G/L account(s). " + MappingAccountList(unmapped.Offsetting));
 
         decimal operatingResult = income - expense;
-        decimal sofpDifference = asset - liability - equity - operatingResult;
-        AddValidation(connection, transaction, runId, "SOFP_BALANCES", "Statement of financial position balances",
-            hierarchy ? "Warning" : "Blocking", hierarchy ? "Warning" : Math.Abs(sofpDifference) <= 0.001m ? "Pass" : "Fail",
-            sofpDifference, 0m, 0.001m, hierarchy
-                ? "Equity is outside the annual hierarchy scope. Full balance-sheet reconciliation remains outstanding."
-                : "Assets less liabilities, equity and the current-year operating result in $'000.");
+        // The annual hierarchy uses NORMEquity once the linked comparative is available.
+        if (!hierarchy)
+        {
+            decimal sofpDifference = asset - liability - equity - operatingResult;
+            AddValidation(connection, transaction, runId, "SOFP_BALANCES", "Statement of financial position balances",
+                "Blocking", Math.Abs(sofpDifference) <= 0.001m ? "Pass" : "Fail", sofpDifference, 0m, 0.001m,
+                "Assets less liabilities, equity and the current-year operating result in $'000.");
+        }
 
         if (!isComparative && !hierarchy)
         {

@@ -703,9 +703,9 @@ namespace CPlatform.NORM
                         NORMHelper.P("@r",release),NORMHelper.P("@eq",release),NORMHelper.P("@i",import),NORMHelper.P("@p",prior),NORMHelper.P("@gl",gl));
                     if(check.Rows.Count!=1 || (item.Component!="" && !String.IsNullOrWhiteSpace(Text(check.Rows[0],"StatementLine"))))
                         throw new DraftAccountingException("Use a retained GL without a competing statement mapping.");
-                    if(item.Component=="" && Convert.ToInt32(NORMHelper.Scalar(c,t,"SELECT COUNT(*) FROM dbo.tblNORM_AccountingJournalLine l JOIN dbo.tblNORM_AccountingJournal j ON l.JournalId=j.JournalId WHERE j.ConfigurationReleaseId=@r AND j.IsDeactivated=0 AND l.GlCode=@gl",
+                    if(item.Component!=Text(check.Rows[0],"Component") && Convert.ToInt32(NORMHelper.Scalar(c,t,"SELECT COUNT(*) FROM dbo.tblNORM_AccountingJournalLine l JOIN dbo.tblNORM_AccountingJournal j ON l.JournalId=j.JournalId WHERE j.ConfigurationReleaseId=@r AND j.IsDeactivated=0 AND l.GlCode=@gl",
                         NORMHelper.P("@r",release),NORMHelper.P("@gl",gl)))>0)
-                        throw new DraftAccountingException("Remove or amend the journal using "+gl+" before removing its rule.");
+                        throw new DraftAccountingException("Remove or amend the journal using "+gl+" before changing its rule.");
                     NORMHelper.Exec(c,t,"DELETE FROM dbo.tblNORM_EquityAccount WHERE ConfigurationReleaseId=@r AND GlCode=@gl",
                         NORMHelper.P("@r",release),NORMHelper.P("@gl",gl));
                     if(item.Component!="")
@@ -957,7 +957,7 @@ namespace CPlatform.NORM
                             NORMHelper.P("@signed", entries[i].Debit - entries[i].Credit),NORMHelper.P("@movement",String.IsNullOrEmpty(entries[i].Movement)?(object)DBNull.Value:entries[i].Movement));
                 Audit(c, t, "ACCOUNTING_JOURNAL", releaseId, "FY" + year + " journal " + id + (remove ? " removed." :
                     " saved. " + description + " | " + String.Join(", ", entries.Select(line =>
-                        line.Gl + " " + (line.Debit - line.Credit).ToString("0.00", CultureInfo.InvariantCulture)))), user);
+                        line.Gl + " " + line.Movement + " " + (line.Debit - line.Credit).ToString("0.00", CultureInfo.InvariantCulture)))), user);
             });
         }
 

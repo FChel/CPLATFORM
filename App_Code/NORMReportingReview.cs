@@ -303,11 +303,13 @@ public static class NORMReportingReview
     private static void SetPackReadiness(View view, List<NORMDisclosureCompleteness.Finding> findings,
         List<NORMReportingFramework.Disclosure> notes, NORMReportingFramework.ReportingProfile profile)
     {
-        int prior = view.Disclosures.Select(item => item.PriorRun).FirstOrDefault();
+        int prior = NORMStatementEngine.ComparativeRunId(view.Run);
+        if(prior==0 && !view.Draft) prior=view.Disclosures.Select(item => item.PriorRun).FirstOrDefault();
         var checks = NORMHelper.Query("SELECT CalculationRunId,CheckCode,SeverityCode,ResultCode,ActualValue,ExpectedValue,DifferenceValue,DetailText" +
             " FROM dbo.tblNORM_ValidationResult WHERE CalculationRunId IN (@run,@prior) ORDER BY CalculationRunId,CheckCode",
             NORMHelper.P("@run", view.Run), NORMHelper.P("@prior", prior));
         var failed = checks.AsEnumerable().Where(row => NORMHelper.Str(row, "SeverityCode") == "Blocking" &&
+            (!view.Draft || NORMHelper.Str(row,"CheckCode")!="NET_ASSETS_EQUAL_EQUITY") &&
             NORMHelper.Str(row, "ResultCode") != "Pass").ToList();
         view.Validation = findings.Select(NORMDisclosureCompleteness.OutstandingDetail).Concat(failed.Select(row =>
             "Run #" + NORMHelper.Int(row, "CalculationRunId") + " \u00b7 " + NORMHelper.Str(row, "CheckCode") + " \u00b7 " +
@@ -332,9 +334,16 @@ public static class NORMReportingReview
                 RowValues(NORMStatementEnhancements.LoadManualInputs(view.Run)),
                 RowValues(NORMStatementEnhancements.LoadCashFlowJournals(view.Run)) });
         }
+        var periods=view.Draft || view.Annual ? NORMEquity.Calculate(view.Run,prior) : new NORMEquity.Period[0];
+        foreach(var period in periods)
+        {
+            view.Blockers.AddRange(period.Blockers());
+            view.Validation.Add(period.Accounting);
+            view.Validation.Add(period.Presentation);
+        }
         if(view.Annual)
         {
-            AnnualReadiness(view,prior,checks,failed,notes);
+            AnnualReadiness(view,prior,checks,failed,notes,periods);
             view.PackState=State(view,Pack,view.PackHash);
             return;
         }
@@ -352,7 +361,7 @@ public static class NORMReportingReview
         view.Blockers.Add("Final approval requires the authorised annual inventory, authoritative approved-path cash flow and a retrievable exact pack manifest.");
     }
 
-    private static void AnnualReadiness(View v,int prior,DataTable checks,List<DataRow> failed,List<NORMReportingFramework.Disclosure> notes)
+    private static void AnnualReadiness(View v,int prior,DataTable checks,List<DataRow> failed,List<NORMReportingFramework.Disclosure> notes,NORMEquity.Period[] periods)
     {
         v.Prior=prior;
         var lines=NORMHelper.Query("SELECT CalculationRunId,StatementCode,LineCode,ComputedAmount,ReportedAmount,ManualPresentationAdjustment FROM dbo.tblNORM_LineResult WHERE CalculationRunId IN (@r,@p) AND IsDeactivated=0 ORDER BY CalculationRunId,LineResultId",
@@ -363,11 +372,8 @@ public static class NORMReportingReview
         equity.Columns.Add("Underlying",typeof(decimal));
         equity.Columns.Add("Reported",typeof(decimal));
         equity.Columns.Add("Rounding",typeof(int));
-        foreach(var period in NORMEquity.Calculate(v.Run,prior))
+        foreach(var period in periods)
         {
-            v.Blockers.AddRange(period.Blockers());
-            v.Validation.Add(period.Accounting);
-            v.Validation.Add(period.Presentation);
             foreach(var item in period.Lines.OrderBy(x=>x.Key))
                 equity.Rows.Add(period.Run,item.Key,item.Value.Amount,item.Value.Reported,
                     period.Manual.ContainsKey(item.Key)?period.Manual[item.Key]:0);
@@ -396,7 +402,7 @@ public static class NORMReportingReview
         foreach(var row in failed)
         {
             string code=NORMHelper.Str(row,"CheckCode");
-            if(code=="NET_ASSETS_EQUAL_EQUITY" || code=="DRAFT_MAPPING_REVIEW" || (external && code=="CASH_FLOW_SOURCE" && NORMHelper.Int(row,"CalculationRunId")==prior)) continue;
+            if(code=="DRAFT_MAPPING_REVIEW" || (external && code=="CASH_FLOW_SOURCE" && NORMHelper.Int(row,"CalculationRunId")==prior)) continue;
             v.Blockers.Add(code+" · "+NORMHelper.Str(row,"DetailText"));
         }
         foreach(int id in new[]{v.Run,prior})

@@ -508,7 +508,7 @@
     function amount(n){return n==null?'Absent':decimal(n,2);}
     return checks+'<details class="norm-accounting-controls" id="equityRules"><summary>Equity account mappings</summary>'+
       '<p>Choose a role for each equity GL. Rules apply to both years. Required accounts must have a source row. Balances below are signed TB dollars.</p>'+
-      '<p>The current opening is the previous close. Use opening adjustments for corrections. A source-only journal leg reconciles a TB opening to the carried balance without posting it twice. Select revaluation only when the reserve change represents OCI.</p>'+
+      '<p>The current opening is the previous close. Use opening adjustments for corrections. A source-only journal leg reconciles a TB opening to the carried balance without posting it twice. Select revaluation only when the entire reserve change represents OCI. For a mixed change, use reserve balance and a balanced journal to reclassify the unassigned amount.</p>'+
       '<div class="norm-table-scroll"><table class="norm-source-table"><thead><tr><th>Account</th><th>Current</th><th>Comparative</th><th>Equity role</th><th>Required</th></tr></thead><tbody>'+
       Array.from(rows.values()).map(function(a){
         var code=a.rule?a.rule.code:"";
@@ -526,9 +526,8 @@
       var changes=[],reason=byId("equityReason").value.trim();
       byId("equityRules").querySelectorAll("[data-equity-gl]").forEach(function(row){
         var select=row.querySelector("select"), required=row.querySelector("input");
-        if(select.options[select.selectedIndex].defaultSelected || (!select.value && !select.querySelector("[selected]"))){
-          if(!select.value || required.checked===required.defaultChecked)return;
-        }
+        var original=select.querySelector("[selected]");
+        if(select.value===(original?original.value:"") && (!select.value || required.checked===required.defaultChecked))return;
         changes.push({Gl:row.dataset.equityGl,Component:select.value,Mandatory:required.checked});
       });
       if(!changes.length || reason.length<5){
