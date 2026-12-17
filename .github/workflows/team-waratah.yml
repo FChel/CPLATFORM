@@ -1,0 +1,107 @@
+name: Team UAT release
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    uses: ./.github/workflows/validate-waratah.yml
+    permissions:
+      contents: read
+  activate:
+    name: Authorise and verify WARATAH
+    needs: validate
+    if: github.ref == 'refs/heads/uat' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: waratah
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      id-token: write
+    env:
+      ARCHIVE: ${{ needs.validate.outputs.archive }}
+      FILES: ${{ needs.validate.outputs.files }}
+      SQL: ${{ needs.validate.outputs.sql }}
+      COUNT: ${{ needs.validate.outputs.count }}
+    steps:
+      - name: Require an authorised first attempt, merged PR and validated source tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 ]] || { echo "Start a new Deploy WARATAH run on uat for a retry"; exit 1; }
+          case "$GITHUB_ACTOR_ID" in 166097141|226618065|336918593) ;; *) exit 1 ;; esac
+          repo="repos/$GITHUB_REPOSITORY"
+          pr=$(gh api "$repo/commits/$GITHUB_SHA/pulls" | jq -cer --arg sha "$GITHUB_SHA" '
+            [.[] | select(.base.ref == "uat" and .base.repo.id == 1211196359 and
+              .merge_commit_sha == $sha and .merged_at != null)] | if length==1 then .[0] else error("Expected one merged UAT PR") end')
+          number=$(jq -er .number <<< "$pr")
+          head=$(jq -er .head.sha <<< "$pr")
+          test "$(gh api "$repo/git/commits/$head" --jq .tree.sha)" = "$(gh api "$repo/git/commits/$GITHUB_SHA" --jq .tree.sha)" || {
+            echo "The PR tree differs from the merge. Integrate the current UAT branch before release."; exit 1; }
+          validation=$(gh api "$repo/actions/workflows/validate-waratah.yml/runs?event=pull_request&head_sha=$head&per_page=100" |
+            jq -er --argjson pr "$number" '[.workflow_runs[] | select(any(.pull_requests[]; .number == $pr))] |
+              max_by(.run_number) | select(.conclusion == "success") | .id')
+          previous=$(gh api "$repo/git/commits/$GITHUB_SHA" --jq '.parents[0].sha')
+          [[ "$previous" =~ ^[0-9a-f]{40}$ && "$number" =~ ^[0-9]+$ && "$validation" =~ ^[0-9]+$ ]]
+          echo "PR=$number" >> "$GITHUB_ENV"
+          echo "PREVIOUS=$previous" >> "$GITHUB_ENV"
+          echo "VALIDATION=$validation" >> "$GITHUB_ENV"
+          echo "Approved by $GITHUB_ACTOR for PR #$number, validation $validation, commit $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: validated-waratah
+          path: package
+      - name: Verify the validated package and current UAT tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for sha in "$ARCHIVE" "$SQL" "$FILES"; do [[ "$sha" =~ ^[a-f0-9]{64}$ ]]; done
+          [[ "$COUNT" =~ ^[1-9][0-9]*$ ]]
+          test "$(sha256sum "package/$GITHUB_SHA.zip" | cut -d' ' -f1)" = "$ARCHIVE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/uat" --jq .object.sha)" = "$GITHUB_SHA"
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
+        with:
+          role-to-assume: arn:aws:iam::663358704059:role/GitHub-CPLATFORM-TeamUAT
+          role-session-name: uat-${{ github.run_id }}
+          aws-region: us-east-1
+          allowed-account-ids: '663358704059'
+      - name: Publish once and wait for backup, file integrity and health evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          instance=i-0b35e9aea70f49701
+          aws s3api put-object --bucket cplatform-waratah-deploy-663358704059-us-east-1 \
+            --key "releases/$GITHUB_SHA/$run.zip" --body "package/$GITHUB_SHA.zip" \
+            --if-none-match '*' --server-side-encryption AES256 >/dev/null
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/uat" --jq .object.sha)" = "$GITHUB_SHA"
+          id=$(aws ssm send-command --document-name CPlatform-Deploy-TeamUAT-v1 --document-version 1 \
+            --instance-ids "$instance" --timeout-seconds 90 --comment "UAT PR $PR $GITHUB_SHA $run" \
+            --parameters "Commit=$GITHUB_SHA,Digest=$ARCHIVE,RunId=$run,Predecessor=$PREVIOUS,Files=$FILES,Sql=$SQL,Count=$COUNT,Actor=$GITHUB_ACTOR_ID,PullRequest=$PR,Validation=$VALIDATION" \
+            --query Command.CommandId --output text)
+          echo "SSM $id" | tee -a "$GITHUB_STEP_SUMMARY"
+          for attempt in $(seq 1 200); do
+            sleep 6
+            if ! aws ssm get-command-invocation --command-id "$id" --instance-id "$instance" > status.json; then
+              if (( attempt < 4 )); then continue; fi
+              exit 1
+            fi
+            case "$(jq -r .Status status.json)" in
+              Pending|Delayed|InProgress) continue ;;
+              Success)
+                jq -r .StandardOutputContent status.json | tee -a "$GITHUB_STEP_SUMMARY"
+                grep -F "SQL BACKUP VERIFIED $run" < <(jq -r .StandardOutputContent status.json)
+                grep -F "DEPLOYED commit=$GITHUB_SHA run=$run " < <(jq -r .StandardOutputContent status.json)
+                exit 0 ;;
+              *) jq -r '.Status, .StandardOutputContent, .StandardErrorContent' status.json; exit 1 ;;
+            esac
+          done
+          echo "Inspect SSM $id before attempting recovery."
+          exit 1

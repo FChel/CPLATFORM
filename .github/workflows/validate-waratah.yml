@@ -76,7 +76,9 @@ jobs:
           ./tools/tests/ManualEntry/Run.ps1 -EvidenceDirectory $evidence -Timestamp 'validation' -Playwright (Join-Path $dependencies 'node_modules/playwright')
       - name: Exercise deployment and rollback in isolation
         shell: powershell
-        run: ./tools/deploy/Test-DeploymentSafety.ps1 -PackageInfo "$env:RUNNER_TEMP/waratah-validation/package.json"
+        run: |
+          ./tools/deploy/Test-DeploymentSafety.ps1 -PackageInfo "$env:RUNNER_TEMP/waratah-validation/package.json"
+          ./tools/deploy/Test-DeploymentSafety.ps1 -PackageInfo "$env:RUNNER_TEMP/waratah-validation/package.json" -Team
       - name: Verify AWS request encoding and account checks
         shell: powershell
         run: ./tools/deploy/Test-DeploymentRequest.ps1

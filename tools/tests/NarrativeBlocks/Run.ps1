@@ -78,6 +78,14 @@ DECLARE @preparer int = SCOPE_IDENTITY();
 INSERT dbo.tblNORM_UserEntity (AdminUserId,EntityCode) VALUES (@preparer,'NIHRACS'),(@preparer,'OTHER');
 INSERT dbo.tblNORM_AdminUser (UserId,DisplayName,RoleCode,CreatedBy)
 VALUES ('Narrative administrator','Narrative administrator','Administrator','fixture');
+-- The hosted administration page loads reporting assignments before rendering diagnostics.
+CREATE TABLE dbo.tblNORM_ReportingGrant (
+    AdminUserId INT NOT NULL REFERENCES dbo.tblNORM_AdminUser(AdminUserId),
+    EntityCode VARCHAR(20) NOT NULL,
+    ReportingStream VARCHAR(20) NOT NULL CHECK (ReportingStream IN ('Departmental','Administered')),
+    ActionCode VARCHAR(10) NOT NULL CHECK (ActionCode IN ('Review','Approve')),
+    CONSTRAINT PK_tblNORM_ReportingGrant PRIMARY KEY (AdminUserId,EntityCode,ReportingStream,ActionCode)
+);
 INSERT dbo.tblNORM_AuditEvent (EventCode,EntityType,EntityId,DetailText,PerformedBy)
 VALUES ('NORM_REQUEST_FAILED','NORMRequest','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','Operation=Request;Outcome=Failed;Method=Fixture confidential','fixture');
 INSERT dbo.tblNORM_Import (ConfigurationReleaseId,FinancialYear,EntityCode,SourceType,SourceFileName,SourceFileHash,DataFingerprint,SourceFileBytes,StatusCode,ImportedBy)
