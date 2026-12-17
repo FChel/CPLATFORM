@@ -1,4 +1,4 @@
-<%@ Page Language="C#" AutoEventWireup="true" ValidateRequest="false" CodeFile="NORM_Reporting.aspx.cs" Inherits="CPlatform.NORM.NORM_Reporting" %>
+﻿<%@ Page Language="C#" AutoEventWireup="true" ValidateRequest="false" CodeFile="NORM_Reporting.aspx.cs" Inherits="CPlatform.NORM.NORM_Reporting" %>
 <!doctype html>
 <html lang="en-AU">
 <head runat="server">
