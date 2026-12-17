@@ -67,7 +67,18 @@ namespace CPlatform.NORM
         protected void Page_Load(object sender, EventArgs e)
         {
             SelectRun();
-            if (ActiveRun > 0) BuildSummary();
+            if (ActiveRun > 0)
+            {
+                string url = "NORM_Statements.aspx?run=" + ActiveRun.ToString(CultureInfo.InvariantCulture) + (Draft ? "&reconcile=soci" : "");
+                if (Request.QueryString["open"] == "statements" && Request.QueryString["run"] != null)
+                {
+                    Response.Redirect(url, false);
+                    Context.ApplicationInstance.CompleteRequest();
+                    return;
+                }
+                LatestStatementsUrl = Server.HtmlAttributeEncode(url);
+                BuildSummary();
+            }
             BuildRuns();
             BuildReleases();
         }
@@ -97,7 +108,6 @@ namespace CPlatform.NORM
                 int runId = NORMHelper.Int(row, "CalculationRunId");
                 int failed = NORMHelper.Int(row, "Failed");
                 int warnings = NORMHelper.Int(row, "Checks") - NORMHelper.Int(row, "Passed") - failed;
-                LatestStatementsUrl = "NORM_Statements.aspx?run=" + runId.ToString(CultureInfo.InvariantCulture) + (Draft ? "&amp;reconcile=soci" : "");
                 LatestMappingUrl = "NORM_MappingExport.ashx?run=" + runId.ToString(CultureInfo.InvariantCulture);
                 string state = failed > 0 ? "fail" : (warnings > 0 ? "warn" : "pass");
                 string heading = failed > 0 ? "Selected run needs attention" : "Selected run is ready for review";

@@ -11,7 +11,7 @@
 <div id="form1">
     <header class="norm-topbar">
         <a class="norm-brand" href="NORM_Workspace.aspx<%= RunQuery %>"><span class="norm-brand-mark">N</span><span><strong>NORM</strong><small>Preparer workspace</small></span></a>
-        <nav class="norm-top-actions"><a href="../Default.aspx">FinHub</a><a href="<%= ActiveRun == 0 ? "#configuration" : LatestStatementsUrl %>">Financial statements</a><a href="<%= ActiveRun == 0 ? "#configuration" : ReportingUrl %>">Reporting framework</a><a href="NORM_Help.aspx">Help</a><span class="norm-chip norm-env"><%= Server.HtmlEncode(CurrentEnvironment) %></span><span class="norm-user"><%= Server.HtmlEncode(CurrentUser) %></span></nav>
+        <nav class="norm-top-actions"><a href="../Default.aspx">FinHub</a><a data-open-statements href="<%= ActiveRun == 0 ? "#configuration" : LatestStatementsUrl %>">Financial statements</a><a href="<%= ActiveRun == 0 ? "#configuration" : ReportingUrl %>">Reporting framework</a><a href="NORM_Help.aspx">Help</a><span class="norm-chip norm-env"><%= Server.HtmlEncode(CurrentEnvironment) %></span><span class="norm-user"><%= Server.HtmlEncode(CurrentUser) %></span></nav>
     </header>
     <main class="norm-workspace">
         <section class="norm-workspace-hero">
@@ -22,7 +22,7 @@
                 <button class="norm-button" type="submit">Open configuration</button>
                 <a href="NORM_Mapping.aspx">Choose a draft to calculate</a>
             </form>
-            <div class="norm-workspace-actions"><small>Accounting · AR05</small><% if(NORMHelper.HasAdminAccess()){ %><a class="norm-button" href="NORM_AdminUsers.aspx">Administration</a><% } %><% if (Draft) { %><a class="norm-button norm-button-dark" href="NORM_Statements.aspx?reconcile=soci<%= Draft ? "&amp;run=" + ActiveRun : "" %>">Reconcile statements</a><% } %><a class="norm-button" href="NORM_Import.aspx">Import trial balance</a><a class="norm-button" href="NORM_SourceHistory.aspx">Source history and originals</a><a class="norm-button" href="<%= ActiveRun == 0 ? "#configuration" : ReportingUrl %>"><%= Draft ? "Disclosure checks" : "Configure reporting set" %></a></div>
+            <div class="norm-workspace-actions"><small>Accounting · AR05</small><% if(NORMHelper.HasAdminAccess()){ %><a class="norm-button" href="NORM_AdminUsers.aspx">Administration</a><% } %><% if (Draft) { %><a data-open-statements class="norm-button norm-button-dark" href="NORM_Statements.aspx?reconcile=soci<%= Draft ? "&amp;run=" + ActiveRun : "" %>">Reconcile statements</a><% } %><a class="norm-button" href="NORM_Import.aspx">Import trial balance</a><a class="norm-button" href="NORM_SourceHistory.aspx">Source history and originals</a><a class="norm-button" href="<%= ActiveRun == 0 ? "#configuration" : ReportingUrl %>"><%= Draft ? "Disclosure checks" : "Configure reporting set" %></a></div>
         </section>
         <% if (ActiveRun > 0) { %>
         <section class="norm-summary-grid"><%= SummaryHtml %></section>
@@ -36,7 +36,7 @@
             <header><div><span class="norm-kicker">NORM Control Centre</span><h2>Prepare, assure and publish the complete reporting set</h2></div><p>Core financial-statement modules are active. Phase 2 deliverables are separated so the roadmap is visible without crowding the statutory accounts workflow.</p></header>
             <div class="norm-module-grid">
                 <a class="norm-module-card norm-module-card-setup" href="NORM_YearSetup.aspx?run=<%= ActiveRun %>"><span>Annual setup</span><strong>Start of Financial Year Setup</strong><p>Set the current reporting year and load the Prior Year Financial Statements and Portfolio Budget Statements.</p><em>Start annual setup &rarr;</em></a>
-                <a class="norm-module-card norm-module-card-primary" href="<%= String.IsNullOrWhiteSpace(LatestStatementsUrl) ? "#configuration" : LatestStatementsUrl %>"><span>Core module</span><strong>Financial statements</strong><p>PRIMA face statements, notes, comparisons, drill-through and publication controls.</p><em>Open statements &rarr;</em></a>
+                <a data-open-statements class="norm-module-card norm-module-card-primary" href="<%= String.IsNullOrWhiteSpace(LatestStatementsUrl) ? "#configuration" : LatestStatementsUrl %>"><span>Core module</span><strong>Financial statements</strong><p>PRIMA face statements, notes, comparisons, drill-through and publication controls.</p><em>Open statements &rarr;</em></a>
                 <a class="norm-module-card" href="<%= ActiveRelease == 0 ? "NORM_Mapping.aspx" : MappingUrl %>"><span>Controlled configuration</span><strong>Edit mapping workbook</strong><p>See unmapped trial-balance accounts, download the editable workbook and upload completed mapping changes for validation.</p><em>Edit mapping workbook &rarr;</em></a>
                 <% if (!Draft && ActiveRun > 0) { %><a class="norm-module-card" href="<%= String.IsNullOrWhiteSpace(LatestStatementsUrl) ? "NORM_Statements.aspx#asset-movement" : LatestStatementsUrl + "#asset-movement" %>"><span>Core module</span><strong>Asset movement table</strong><p>Closing balances and depreciation by PRIMA asset class, with source lineage and controlled register inputs.</p><em>Review movement table &rarr;</em></a>
                 <a class="norm-module-card" href="<%= ActiveRun == 0 ? "#configuration" : ReportingUrl %>#manual-inputs"><span>Controlled input</span><strong>Cash-flow journals</strong><p>Non-cash adjustments and category reclassifications included in cash-flow drill-through.</p><em>Open journal register &rarr;</em></a>
@@ -64,5 +64,17 @@
         </details>
     </main>
 </div>
+<script>
+(function () {
+    var run = document.getElementById("run");
+    var links = document.querySelectorAll("[data-open-statements]");
+    function updateLinks() {
+        var target = run.value ? "NORM_Workspace.aspx?run=" + encodeURIComponent(run.value) + "&open=statements" : "#configuration";
+        links.forEach(function (link) { link.href = target; });
+    }
+    run.addEventListener("change", updateLinks);
+    window.addEventListener("pageshow", updateLinks);
+})();
+</script>
 </body>
 </html>
