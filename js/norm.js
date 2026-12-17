@@ -269,13 +269,10 @@
         if ((row.reference.length || row.partial.some(Boolean)) && !(statement.code==="SCF" && !row.reference.length && row.code!=="CF_CSH_NET")) check(statement.code.toLowerCase(), statement.code + " · " + row.label, row.reference, row.presented, row.prior, row.partial);
       });
     });
-    var position = statements.find(function (s) { return s.code === "SOFP"; });
-    var equity = statements.find(function (s) { return s.code === "SOCE"; });
-    if (position && equity) {
-      var assets = position.rows.find(function (r) { return r.code === "Net assets"; });
-      var closing = equity.rows.find(function (r) { return r.code === "EQU_TOT"; });
-      if (assets && closing) check("soce", "Net assets less closing equity", [closing.presented, closing.prior], assets.presented, assets.prior);
-    }
+    (data.equityChecks || []).forEach(function(check){
+      if (!check.ok) issues.push('<li><a href="#soce">'+esc(check.accounting)+'</a></li>');
+      if (!check.displayOk) issues.push('<li><a href="#soce">'+esc(check.presentation)+'</a></li>');
+    });
     reconciliationNotes.forEach(function (note) {
       note.rows.forEach(function (line) {
         line.partial = incomplete.map(function(set){return set.has(line.code);});
@@ -348,6 +345,7 @@
   function candidates(cash){
     var groups=new Map();
     accounting.accounts.forEach(function(a){
+      if(a.equity)return;
       if(cash ? a.cash || accounting.tree[a.line]==="Cash and cash equivalents" : a.line) return;
       if(!groups.has(a.gl))groups.set(a.gl,{gl:a.gl,label:a.label,kind:a.kind,current:0,previous:0,prior:true});
       var g=groups.get(a.gl);
@@ -491,8 +489,54 @@
   function accountOptions(accounts, selected) {
     return '<option value="">Choose GL account</option>' + accounts.map(function (entry) {
       return '<option value="' + esc(entry.gl) + '"' + (entry.gl === selected ? ' selected' : '') +
-        '>' + esc(entry.gl + ' · ' + (entry.label || '') + ' · ' + (entry.line || 'Unmapped')) + '</option>';
+        '>' + esc(entry.gl + ' · ' + (entry.label || '') + ' · ' + (entry.equity?accounting.equityOptions[entry.equity.code]:(entry.line || 'Unmapped'))) + '</option>';
     }).join('');
+  }
+
+  function equityPanel() {
+    var checks=(data.equityChecks||[]).map(function(item){
+      return '<p><strong>'+esc(item.accounting)+'</strong><br>'+esc(item.presentation)+
+        item.notes.map(function(note){return '<br>'+esc(note);}).join('')+'</p>';
+    }).join('');
+    if(!accounting || !accounting.equityOptions) return checks;
+    var rows=new Map();
+    accounting.accounts.forEach(function(a){
+      if(a.line && !a.equity) return;
+      if(!rows.has(a.gl))rows.set(a.gl,{gl:a.gl,label:a.label,rule:a.equity});
+      rows.get(a.gl)[a.prior?'prior':'current']=a.balance;
+    });
+    function amount(n){return n==null?'Absent':decimal(n,2);}
+    return checks+'<details class="norm-accounting-controls" id="equityRules"><summary>Equity account mappings</summary>'+
+      '<p>Choose a role for each equity GL. Rules apply to both years. Required accounts must have a source row. Balances below are signed TB dollars.</p>'+
+      '<p>The current opening is the previous close. Use opening adjustments for corrections. A source-only journal leg reconciles a TB opening to the carried balance without posting it twice. Select revaluation only when the reserve change represents OCI.</p>'+
+      '<div class="norm-table-scroll"><table class="norm-source-table"><thead><tr><th>Account</th><th>Current</th><th>Comparative</th><th>Equity role</th><th>Required</th></tr></thead><tbody>'+
+      Array.from(rows.values()).map(function(a){
+        var code=a.rule?a.rule.code:"";
+        return '<tr data-equity-gl="'+esc(a.gl)+'"><td>'+esc(a.gl+' · '+a.label)+'</td><td>'+amount(a.current)+'</td><td>'+amount(a.prior)+
+          '</td><td><select aria-label="Role for '+esc(a.gl)+'"><option value="">Unassigned</option>'+
+          Object.keys(accounting.equityOptions).map(function(key){
+            return '<option value="'+esc(key)+'"'+(code===key?' selected':'')+'>'+esc(accounting.equityOptions[key])+'</option>';
+          }).join('')+'</select></td><td><input type="checkbox" aria-label="Required '+esc(a.gl)+'"'+(a.rule && a.rule.mandatory?' checked':'')+'></td></tr>';
+      }).join('')+'</tbody></table></div><label>Reason<input id="equityReason" maxlength="500"></label>'+
+      '<button type="button" id="saveEquity">Save equity mappings and recalculate</button><p id="equityError" role="alert"></p></details>';
+  }
+
+  function bindEquity(){
+    byId("saveEquity").onclick=function(){
+      var changes=[],reason=byId("equityReason").value.trim();
+      byId("equityRules").querySelectorAll("[data-equity-gl]").forEach(function(row){
+        var select=row.querySelector("select"), required=row.querySelector("input");
+        if(select.options[select.selectedIndex].defaultSelected || (!select.value && !select.querySelector("[selected]"))){
+          if(!select.value || required.checked===required.defaultChecked)return;
+        }
+        changes.push({Gl:row.dataset.equityGl,Component:select.value,Mandatory:required.checked});
+      });
+      if(!changes.length || reason.length<5){
+        byId("equityError").textContent="Change a mapping and enter a reason of at least five characters.";
+        return;
+      }
+      postAccounting("equityMap",{accountingReason:reason,accountingEntries:JSON.stringify(changes)});
+    };
   }
 
   function journalPanel() {
@@ -522,6 +566,7 @@
     function edit() {
       var chosen = selectedJournals().filter(function (item) { return String(item.id) === picker.value; })[0];
       var options = accounting.accounts.filter(function (account) {
+        if(account.equity)return account.prior === (year.value === "1");
         return account.prior === (year.value === "1") && account.line && account.line !== "CSH_COH" &&
           accounting.options.some(function (option) { return option.code === account.line; });
       });
@@ -537,6 +582,23 @@
           '</select></label><label>Debit ($)<input type="number" step="0.01" min="0" data-side="debit" value="' +
           esc(entry.signed > 0 ? entry.signed.toFixed(2) : '') + '"></label><label>Credit ($)<input type="number" step="0.01" min="0" data-side="credit" value="' +
           esc(entry.signed < 0 ? (-entry.signed).toFixed(2) : '') + '"></label><button type="button">Remove line</button>';
+        var account=group.querySelector("select");
+        var movement=document.createElement("label");
+        group.insertBefore(movement,account.parentElement.nextSibling);
+        function classify(selected){
+          var a=options.find(function(item){return item.gl===account.value;});
+          movement.innerHTML="";
+          if(!a || !a.equity)return;
+          var role=a.equity.code;
+          movement.innerHTML='Equity movement<select class="equityMovement"><option value="">Choose movement</option>'+
+            Object.keys(accounting.movements).filter(function(code){
+              return code.slice(0,7)===role.slice(0,7) && (!code.endsWith("_ALIGN") || (year.value==="0" && role.endsWith("_OPB")));
+            }).map(function(code){
+              return '<option value="'+esc(code)+'"'+(selected===code?' selected':'')+'>'+esc(accounting.movements[code])+'</option>';
+            }).join('')+'</select>';
+        }
+        account.onchange=function(){classify("");};
+        classify(entry.movement);
         group.querySelector("button").onclick = function () { group.remove(); };
         byId("journalLines").appendChild(group);
       }
@@ -548,12 +610,13 @@
       };
       byId("saveJournal").onclick = function () {
         var lines = Array.prototype.map.call(byId("journalLines").children, function (line) {
-          return { Gl: line.querySelector("select").value, Debit: line.querySelector("[data-side=debit]").value || "0",
+          var movement=line.querySelector(".equityMovement");
+          return { Movement:movement?movement.value:null, Gl: line.querySelector("select").value, Debit: line.querySelector("[data-side=debit]").value || "0",
             Credit: line.querySelector("[data-side=credit]").value || "0" };
         });
         var debit = 0, credit = 0;
         var valid = lines.every(function (line) {
-          if (!line.Gl || !/^\d+(\.\d{1,2})?$/.test(line.Debit) || !/^\d+(\.\d{1,2})?$/.test(line.Credit)) return false;
+          if (line.Movement==="" || !line.Gl || !/^\d+(\.\d{1,2})?$/.test(line.Debit) || !/^\d+(\.\d{1,2})?$/.test(line.Credit)) return false;
           var d = Math.round(Number(line.Debit) * 100), c = Math.round(Number(line.Credit) * 100);
           debit += d; credit += c;
           return (d > 0) !== (c > 0);
@@ -662,6 +725,8 @@
       var currentText = data.baseline && row.reference ? (current == null ? "0" : number(current)) : reportedNumber(row, row.computed);
       var priorText = number(reconciliation ? comparative : row.prior);
       if (row.reference && comparative == null) priorText = "0";
+      if(row.equity && current==null)currentText="Incomplete";
+      if(row.equity && comparative==null)priorText="Incomplete";
       var expected = row.reference || [row.published == null ? null : reconciliationAmount(row.published)];
       var marker = indicator(row.partial && row.partial[0] && current === 0 ? null : current, expected[0], row.partial && row.partial[0]);
       var priorMarker = row.reference ? indicator(row.partial[1] && comparative === 0 ? null : comparative, expected[1], row.partial[1]) : "";
@@ -709,7 +774,7 @@
       (data.meta.priorImportId ? '<span>FY' + esc(priorYear) + ' source: Import #' + esc(data.meta.priorImportId) + ' · ' + esc(data.meta.priorFile) + '</span>' : '')) +
       '<span>Configuration: ' + esc(data.meta.release) + '</span><span>Run #' + esc(data.meta.runId) + '</span></div>' +
       (statement.administered && data.meta.administeredCurrentFallback && viewMode === "preparation" ? '<div class="norm-admin-source-warning"><strong>Current-year source control</strong><span>Published administered figures are shown until administered trial-balance mappings are activated.</span></div>' : '') +
-      (statement.code === "SOCE" && data.baseline ? '<p>Draft from retained balances and the operating result. Workbook balancing adjustments are excluded.</p>' : '') +
+      (statement.code === "SOCE" && data.baseline ? '<p>Current openings carry forward comparative closing balances. Select a figure to inspect its sources and available rounding adjustments.</p>' : '') +
       (statement.code === "SCF" ? cashFlowIssues().map(function (issue) {
         return '<div class="norm-admin-source-warning">' + esc(issue.detail) +
           (reconciliation && issue.code === "CASH_FLOW_RECONCILIATION" ? ' <button type="button" data-cash-year="' + issue.year + '">Trace difference</button>' : '') + '</div>';
@@ -719,6 +784,7 @@
         '<details><summary>Source and calculation evidence</summary>' + renderSourceEvidence() + '</details>' : renderSourceEvidence()) + '</header>' +
       narrativeBlocks("Statement", statement.code === "SCF" ? "CASH" : statement.code, "Before") +
       (statement.code==="SCF" && data.adopted ? '<p><strong>FY'+priorYear+' published comparative adopted</strong> · '+esc(data.adopted)+'</p>' : '') +
+      (statement.code==="SOCE" && data.equityChecks ? equityPanel() : "") +
       (reconciliation ? (statement.code==="SCF"?cashPanel():"")+journalPanel() : '') +
       '<div class="norm-table-scroll"><table class="norm-financial-table' + (reconciliation ? ' norm-reconcile-table' : '') +
       '"><thead>' + tableHead + '</thead><tbody>' + rows + '</tbody></table></div>' +
@@ -747,6 +813,7 @@
     bindNoteJumps();
     bindJournals();
     if(byId("cashBook")) bindCash();
+    if(byId("saveEquity"))bindEquity();
   }
 
   function inspectFace(row, prior, button) {
@@ -798,7 +865,8 @@
     }
     openTrace({code:row.code, label:row.label, note:row.note, comparative:prior, sources:sources,
       reported:reported, computed:computed, bridge:bridge, runId:prior ? data.meta.comparativeRun : data.meta.runId,
-      noteRounding:{reference:row.reference[prior ? 1 : 0], effect:null}}, button);
+      noteRounding:{reference:row.reference[prior ? 1 : 0], effect:null,
+        canRound:row.equity && row.canRound[prior?1:0],manual:row.equity?row.manual[prior?1:0]:0}}, button);
   }
 
   function renderAdministeredNotes(statement) {
@@ -1291,7 +1359,7 @@
     var unmapped = (row.comparative ? data.priorUnmapped : data.unmapped) || {};
     var gls = Object.create(null);
     sources.concat(zero, unmapped.sources || []).forEach(function (source) { gls[source.gl] = source; });
-    var editable = working.filter(function (account) { return /^CF_/.test(row.code) || account.gl in gls; });
+    var editable = working.filter(function (account) { if(account.equity || /^EQU_/.test(row.code))return false; return /^CF_/.test(row.code) || account.gl in gls; });
     var editors = accounting && editable.length && !(row.comparative && data.meta.approvedPrior) ?
       '<details class="norm-accounting-controls"><summary>Map or remap an account</summary>' +
       '<label>Account<select id="directMapGl">' + accountOptions(editable) + '</select></label><p id="directMappingState"></p>' +

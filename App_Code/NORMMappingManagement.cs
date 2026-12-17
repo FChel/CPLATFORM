@@ -675,8 +675,52 @@ namespace CPlatform.NORM
             public DraftAccountingException(string message) : base(message) {}
         }
 
+        public sealed class EquityRule
+        {
+            public string Gl {get;set;}
+            public string Component {get;set;}
+            public bool Mandatory {get;set;}
+        }
+
+        public static void MapEquity(int run,int release,EquityRule[] changes,string reason)
+        {
+            reason=(reason??"").Trim();
+            if(changes==null || changes.Length==0 || changes.Length>200 || reason.Length<5 || reason.Length>500)
+                throw new DraftAccountingException("Select changed equity mappings and enter a reason of 5 to 500 characters.");
+            EditAccountingDraft(run,release,false,(c,t,draft,import,year)=>{
+                int prior=Convert.ToInt32(NORMHelper.Scalar(c,t,NORMStatementEngine.ComparativeRunSql,NORMHelper.P("@run",run)));
+                var keys=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach(var item in changes)
+                {
+                    if(item==null || String.IsNullOrWhiteSpace(item.Gl) || !keys.Add(item.Gl) ||
+                        item.Component==null || (item.Component!="" && !NORMEquity.Accounts.ContainsKey(item.Component)))
+                        throw new DraftAccountingException("Check equity mapping selections.");
+                    string gl=item.Gl;
+                    var check=NORMHelper.Query(c,t,"SELECT DISTINCT b.GlAccount,m.StatementLine,q.Component FROM dbo.tblNORM_TrialBalanceRow b "+
+                        "LEFT JOIN dbo.tblNORM_AccountMap m ON m.GlCode=b.GlAccount AND m.ConfigurationReleaseId=@r AND m.IsDeactivated=0 "+
+                        "LEFT JOIN dbo.tblNORM_EquityAccount q ON q.GlCode=b.GlAccount AND q.ConfigurationReleaseId=@eq "+
+                        "WHERE b.ImportId IN (@i,(SELECT ImportId FROM dbo.tblNORM_CalculationRun WHERE CalculationRunId=@p)) AND b.GlAccount=@gl AND b.IsDeactivated=0",
+                        NORMHelper.P("@r",release),NORMHelper.P("@eq",release),NORMHelper.P("@i",import),NORMHelper.P("@p",prior),NORMHelper.P("@gl",gl));
+                    if(check.Rows.Count!=1 || (item.Component!="" && !String.IsNullOrWhiteSpace(Text(check.Rows[0],"StatementLine"))))
+                        throw new DraftAccountingException("Use a retained GL without a competing statement mapping.");
+                    if(item.Component=="" && Convert.ToInt32(NORMHelper.Scalar(c,t,"SELECT COUNT(*) FROM dbo.tblNORM_AccountingJournalLine l JOIN dbo.tblNORM_AccountingJournal j ON l.JournalId=j.JournalId WHERE j.ConfigurationReleaseId=@r AND j.IsDeactivated=0 AND l.GlCode=@gl",
+                        NORMHelper.P("@r",release),NORMHelper.P("@gl",gl)))>0)
+                        throw new DraftAccountingException("Remove or amend the journal using "+gl+" before removing its rule.");
+                    NORMHelper.Exec(c,t,"DELETE FROM dbo.tblNORM_EquityAccount WHERE ConfigurationReleaseId=@r AND GlCode=@gl",
+                        NORMHelper.P("@r",release),NORMHelper.P("@gl",gl));
+                    if(item.Component!="")
+                        NORMHelper.Exec(c,t,"INSERT dbo.tblNORM_EquityAccount(ConfigurationReleaseId,GlCode,Component,Mandatory) VALUES(@r,@gl,@code,@m)",
+                            NORMHelper.P("@r",release),NORMHelper.P("@gl",gl),NORMHelper.P("@code",item.Component),NORMHelper.P("@m",item.Mandatory));
+                    Audit(c,t,"MAPPING_ACCOUNT_CHANGED",release,gl+" equity "+Text(check.Rows[0],"Component")+" to "+item.Component+" required="+item.Mandatory+". "+reason,NORMHelper.CurrentUserId());
+                }
+                var hash=NORMCrypto.Sha256(Text(draft,"ContentHash")+"|equity|"+String.Join("|",changes.Select(x=>x.Gl+"="+x.Component+"/"+x.Mandatory)));
+                NORMHelper.Exec(c,t,"UPDATE dbo.tblNORM_ConfigurationRelease SET ContentHash=@hash,ReviewedBy=NULL,ReviewedUtc=NULL WHERE ConfigurationReleaseId=@r",NORMHelper.P("@hash",hash),NORMHelper.P("@r",release));
+            });
+        }
+
         public sealed class DraftJournalLine
         {
+            public string Movement { get; set; }
             public string Gl { get; set; }
             public decimal Debit { get; set; }
             public decimal Credit { get; set; }
@@ -767,13 +811,30 @@ namespace CPlatform.NORM
 
         public static void SavePresentationAdjustment(int runId, int releaseId, bool prior, string line, int amount)
         {
+            bool equity=NORMEquity.CanRound(line,prior);
+            if(equity && amount!=0)
+            {
+                if(NORMDisclosureEvidence.FindNihracsDraftStatementRun(runId)!=runId) throw new DraftAccountingException("Open a current draft.");
+                var period=NORMEquity.Calculate(runId,NORMStatementEngine.ComparativeRunId(runId))[prior?1:0];
+                if(!period.Lines[line].Amount.HasValue || period.Lines[line].Sources.Count==0)
+                    throw new DraftAccountingException("Select a sourced equity detail.");
+            }
             if(amount < -1 || amount > 1) throw new DraftAccountingException("Replace with +1 or -1 A$000, or zero to remove.");
             EditAccountingDraft(runId, releaseId, prior, (c, t, draft, import, year) =>
             {
                 if (!NORMStatementEngine.HasDraftAccounting(c, t)) throw new DraftAccountingException("Draft accounting storage is unavailable.");
+                if(equity)
+                {
+                    // Use the existing presentation-adjustment key. These details never enter the income hierarchy.
+                    NORMHelper.Exec(c,t,"IF NOT EXISTS(SELECT 1 FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@r AND LineCode=@code AND IsDeactivated=0) "+
+                        "INSERT dbo.tblNORM_StatementLine(ConfigurationReleaseId,FinancialYear,EntityCode,StatementCode,SeqNo,LineType,LineCode,LineLabel,CalculationKind,IsClickable,IsDeactivated) "+
+                        "SELECT @release,@fy,@entity,'SOCE',ISNULL(MAX(SeqNo),0)+1,'equity-detail',@line,@label,'Mapped',1,0 FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@id",
+                        NORMHelper.P("@r",releaseId),NORMHelper.P("@code",line),NORMHelper.P("@release",releaseId),NORMHelper.P("@fy",NORMHelper.Int(draft,"FinancialYear")),
+                        NORMHelper.P("@entity",Text(draft,"EntityCode")),NORMHelper.P("@line",line),NORMHelper.P("@label",NORMEquity.Accounts.ContainsKey(line)?NORMEquity.Accounts[line]:NORMEquity.Movements[line]),NORMHelper.P("@id",releaseId));
+                }
                 int lineId = Convert.ToInt32(NORMHelper.Scalar(c, t,
                     "SELECT StatementLineId FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@release " +
-                    "AND LineCode=@line AND StatementCode IN ('SOCI','SOFP') AND LineType='hierarchy-detail' " +
+                    "AND LineCode=@line AND " + (equity?"StatementCode='SOCE' AND LineType='equity-detail' ":"StatementCode IN ('SOCI','SOFP') AND LineType='hierarchy-detail' ") +
                     "AND CalculationKind='Mapped' AND IsDeactivated=0",
                     NORMHelper.P("@release", releaseId), NORMHelper.P("@line", line)));
                 if (lineId <= 0) throw new DraftAccountingException("Select an active reporting detail line.");
@@ -810,6 +871,8 @@ namespace CPlatform.NORM
                 throw new DraftAccountingException("Choose an active cash-flow classification.");
             EditAccountingDraft(runId, releaseId, prior, (c, t, draft, import, year) =>
             {
+                if(Convert.ToInt32(NORMHelper.Scalar(c,t,"SELECT COUNT(*) FROM dbo.tblNORM_EquityAccount WHERE ConfigurationReleaseId=@r AND GlCode=@gl",NORMHelper.P("@r",releaseId),NORMHelper.P("@gl",gl)))!=0)
+                    throw new DraftAccountingException("Remove this account from equity mappings before reclassifying it.");
                 DataTable accounts = NORMHelper.Query(c, t,
                     "SELECT TOP 1 GlText FROM dbo.tblNORM_TrialBalanceRow WHERE ImportId=@import AND GlAccount=@gl AND IsDeactivated=0",
                     NORMHelper.P("@import", import), NORMHelper.P("@gl", gl));
@@ -849,6 +912,17 @@ namespace CPlatform.NORM
                 if (!remove)
                     foreach (var line in entries)
                     {
+                        var rule=Convert.ToString(NORMHelper.Scalar(c,t,"SELECT q.Component FROM dbo.tblNORM_EquityAccount q WHERE q.ConfigurationReleaseId=@r AND q.GlCode=@gl AND EXISTS(SELECT 1 FROM dbo.tblNORM_TrialBalanceRow b WHERE b.ImportId=@i AND b.GlAccount=q.GlCode AND b.IsDeactivated=0)",
+                            NORMHelper.P("@r",releaseId),NORMHelper.P("@gl",line.Gl),NORMHelper.P("@i",import)));
+                        if(!String.IsNullOrEmpty(rule))
+                        {
+                            if(String.IsNullOrEmpty(line.Movement) || !NORMEquity.Movements.ContainsKey(line.Movement) ||
+                               !line.Movement.StartsWith(rule.Substring(0,7)+"_",StringComparison.Ordinal) ||
+                               (line.Movement.EndsWith("_ALIGN") && (prior || rule!=line.Movement.Substring(0,7)+"_AOB_OPB")))
+                                throw new DraftAccountingException("Choose a movement within the mapped equity component for "+line.Gl+".");
+                            continue;
+                        }
+                        if(!String.IsNullOrEmpty(line.Movement)) throw new DraftAccountingException("Choose an equity account for the movement.");
                         int valid = Convert.ToInt32(NORMHelper.Scalar(c, t,
                             "SELECT COUNT(*) FROM dbo.tblNORM_AccountMap m JOIN dbo.tblNORM_StatementLine s " +
                             "ON s.ConfigurationReleaseId=m.ConfigurationReleaseId AND s.LineCode=m.StatementLine AND s.IsDeactivated=0 " +
@@ -878,9 +952,9 @@ namespace CPlatform.NORM
                 }
                 if (!remove)
                     for (int i = 0; i < entries.Length; i++)
-                        NORMHelper.Exec(c, t, "INSERT dbo.tblNORM_AccountingJournalLine (JournalId,Sequence,GlCode,SignedAud) VALUES (@journal,@sequence,@gl,@signed)",
+                        NORMHelper.Exec(c, t, "INSERT dbo.tblNORM_AccountingJournalLine (JournalId,Sequence,GlCode,SignedAud,EquityMovement) VALUES (@journal,@sequence,@gl,@signed,@movement)",
                             NORMHelper.P("@journal", id), NORMHelper.P("@sequence", i + 1), NORMHelper.P("@gl", entries[i].Gl),
-                            NORMHelper.P("@signed", entries[i].Debit - entries[i].Credit));
+                            NORMHelper.P("@signed", entries[i].Debit - entries[i].Credit),NORMHelper.P("@movement",String.IsNullOrEmpty(entries[i].Movement)?(object)DBNull.Value:entries[i].Movement));
                 Audit(c, t, "ACCOUNTING_JOURNAL", releaseId, "FY" + year + " journal " + id + (remove ? " removed." :
                     " saved. " + description + " | " + String.Join(", ", entries.Select(line =>
                         line.Gl + " " + (line.Debit - line.Credit).ToString("0.00", CultureInfo.InvariantCulture)))), user);

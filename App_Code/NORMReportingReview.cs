@@ -357,9 +357,21 @@ public static class NORMReportingReview
         v.Prior=prior;
         var lines=NORMHelper.Query("SELECT CalculationRunId,StatementCode,LineCode,ComputedAmount,ReportedAmount,ManualPresentationAdjustment FROM dbo.tblNORM_LineResult WHERE CalculationRunId IN (@r,@p) AND IsDeactivated=0 ORDER BY CalculationRunId,LineResultId",
             NORMHelper.P("@r",v.Run),NORMHelper.P("@p",prior));
-        var equity=NORMHelper.Query("SELECT r.CalculationRunId,q.Component,q.GlCode,q.Mandatory,SUM(-b.AccumBalance)/1000.0 AS Amount FROM dbo.tblNORM_CalculationRun r JOIN dbo.tblNORM_EquityAccount q ON q.ConfigurationReleaseId=r.ConfigurationReleaseId "+
-            "LEFT JOIN dbo.tblNORM_TrialBalanceRow b ON b.ImportId=r.ImportId AND b.GlAccount=q.GlCode AND b.IsDeactivated=0 WHERE r.CalculationRunId IN (@r,@p) GROUP BY r.CalculationRunId,q.Component,q.GlCode,q.Mandatory ORDER BY r.CalculationRunId,q.Component,q.GlCode",
-            NORMHelper.P("@r",v.Run),NORMHelper.P("@p",prior));
+        var equity=new DataTable();
+        equity.Columns.Add("Run",typeof(int));
+        equity.Columns.Add("Line");
+        equity.Columns.Add("Underlying",typeof(decimal));
+        equity.Columns.Add("Reported",typeof(decimal));
+        equity.Columns.Add("Rounding",typeof(int));
+        foreach(var period in NORMEquity.Calculate(v.Run,prior))
+        {
+            v.Blockers.AddRange(period.Blockers());
+            v.Validation.Add(period.Accounting);
+            v.Validation.Add(period.Presentation);
+            foreach(var item in period.Lines.OrderBy(x=>x.Key))
+                equity.Rows.Add(period.Run,item.Key,item.Value.Amount,item.Value.Reported,
+                    period.Manual.ContainsKey(item.Key)?period.Manual[item.Key]:0);
+        }
         var refs=NORMReconciliationReference.History(v.Release);
         var cash=NORMReconciliationReference.Load(v.Release);
         bool external=!v.Rolled && failed.Any(r=>NORMHelper.Int(r,"CalculationRunId")==prior && NORMHelper.Str(r,"CheckCode")=="CASH_FLOW_SOURCE" && NORMHelper.Str(r,"DetailText").StartsWith("No accepted "));
@@ -384,27 +396,18 @@ public static class NORMReportingReview
         foreach(var row in failed)
         {
             string code=NORMHelper.Str(row,"CheckCode");
-            if(code=="DRAFT_MAPPING_REVIEW" || (external && code=="CASH_FLOW_SOURCE" && NORMHelper.Int(row,"CalculationRunId")==prior)) continue;
+            if(code=="NET_ASSETS_EQUAL_EQUITY" || code=="DRAFT_MAPPING_REVIEW" || (external && code=="CASH_FLOW_SOURCE" && NORMHelper.Int(row,"CalculationRunId")==prior)) continue;
             v.Blockers.Add(code+" · "+NORMHelper.Str(row,"DetailText"));
         }
         foreach(int id in new[]{v.Run,prior})
         {
             if(!(external && id==prior) && !checks.AsEnumerable().Any(r=>NORMHelper.Int(r,"CalculationRunId")==id && NORMHelper.Str(r,"CheckCode")==NORMStatementEngine.CashFlowReconciliationCheckCode && NORMHelper.Str(r,"ResultCode")=="Pass"))
                 v.Blockers.Add("Reconcile cash for run #"+id+".");
-            var period=lines.AsEnumerable().Where(r=>NORMHelper.Int(r,"CalculationRunId")==id);
-            var groups=equity.AsEnumerable().Where(r=>NORMHelper.Int(r,"CalculationRunId")==id).GroupBy(r=>NORMHelper.Str(r,"Component")).ToList();
-            var assets=period.FirstOrDefault(r=>NORMHelper.Str(r,"LineCode")=="Net assets");
-            var result=period.FirstOrDefault(r=>NORMHelper.Str(r,"LineCode")=="Operating result");
-            if(groups.Count!=4 || groups.Any(g=>g.All(r=>r.IsNull("Amount")) || g.Any(r=>r.IsNull("Amount") && Convert.ToBoolean(r["Mandatory"]))) ||
-                assets==null || result==null || assets.IsNull("ReportedAmount") || result.IsNull("ReportedAmount") ||
-                groups.Sum(g=>Math.Round(g.Sum(r=>NORMHelper.Dec(r,"Amount")),MidpointRounding.AwayFromZero))+NORMHelper.Dec(result,"ReportedAmount")!=NORMHelper.Dec(assets,"ReportedAmount") ||
-                groups.Sum(g=>g.Sum(r=>NORMHelper.Dec(r,"Amount")))+NORMHelper.Dec(result,"ComputedAmount")!=NORMHelper.Dec(assets,"ComputedAmount"))
-                v.Blockers.Add("Check equity components and tie closing equity to net assets for run #"+id+".");
         }
         if(!v.Draft || v.PackHash==null || prior==0 || !notes.Any(n=>n.Required)) v.Blockers.Add("A verified annual draft, comparative and required disclosure inventory are needed.");
         foreach(var d in v.Disclosures.Where(d=>!d.Documented || d.State!="Reviewed")) v.Blockers.Add(d.Title+" · complete evidence and review.");
         if(OpenFindings(v).Any()) v.Blockers.Add("Resolve review findings.");
-        var journals=NORMHelper.Query("SELECT j.JournalId,j.FinancialYear,j.Description,l.Sequence,l.GlCode,l.SignedAud FROM dbo.tblNORM_AccountingJournal j JOIN dbo.tblNORM_AccountingJournalLine l ON l.JournalId=j.JournalId WHERE j.ConfigurationReleaseId=@r AND j.IsDeactivated=0 ORDER BY j.JournalId,l.Sequence",NORMHelper.P("@r",v.Release));
+        var journals=NORMHelper.Query("SELECT j.JournalId,j.FinancialYear,j.Description,l.Sequence,l.GlCode,l.SignedAud,l.EquityMovement FROM dbo.tblNORM_AccountingJournal j JOIN dbo.tblNORM_AccountingJournalLine l ON l.JournalId=j.JournalId WHERE j.ConfigurationReleaseId=@r AND j.IsDeactivated=0 ORDER BY j.JournalId,l.Sequence",NORMHelper.P("@r",v.Release));
         if(external && adoption.Rows.Count==1)
         {
             v.Figures.Add("Published comparative cash adopted from "+adoption.Rows[0]["SourceLocation"]);

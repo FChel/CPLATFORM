@@ -852,7 +852,7 @@ public static class NORMStatementEngine
         foreach (DataRow adjustment in NORMHelper.Query(connection, transaction,
             "SELECT s.LineCode,a.AmountThousands FROM dbo.tblNORM_PresentationAdjustment a " +
             "JOIN dbo.tblNORM_StatementLine s ON s.StatementLineId=a.StatementLineId AND s.ConfigurationReleaseId=a.ConfigurationReleaseId " +
-            "WHERE a.ConfigurationReleaseId=@release AND a.FinancialYear=@year",
+            "WHERE a.ConfigurationReleaseId=@release AND a.FinancialYear=@year AND ISNULL(s.LineType,'')<>'equity-detail'",
             NORMHelper.P("@release", context.ReleaseId), NORMHelper.P("@year", context.FinancialYear)).Rows)
         {
             TemplateLine template;
@@ -861,7 +861,7 @@ public static class NORMStatementEngine
             AccountingLine(template, lines).ManualPresentation = NORMHelper.Dec(adjustment, "AmountThousands");
         }
         DataTable journals = NORMHelper.Query(connection, transaction,
-            "SELECT j.JournalId,j.Description,l.GlCode,l.SignedAud FROM dbo.tblNORM_AccountingJournal j " +
+            "SELECT j.JournalId,j.Description,l.GlCode,l.SignedAud,l.EquityMovement FROM dbo.tblNORM_AccountingJournal j " +
             "LEFT JOIN dbo.tblNORM_AccountingJournalLine l ON l.JournalId=j.JournalId " +
             "WHERE j.ConfigurationReleaseId=@release AND j.FinancialYear=@year AND j.IsDeactivated=0 ORDER BY j.JournalId,l.Sequence",
             NORMHelper.P("@release", context.ReleaseId), NORMHelper.P("@year", context.FinancialYear));
@@ -874,6 +874,8 @@ public static class NORMStatementEngine
             foreach (DataRow row in journal)
             {
                 string gl = NORMHelper.Str(row, "GlCode");
+                // Balance the complete journal above. Direct equity legs belong only to the roll-forward.
+                if (!row.IsNull("EquityMovement")) continue;
                 MapEntry map;
                 TemplateLine template;
                 if (String.IsNullOrEmpty(gl) || !accounts.Contains(gl) || !mappings.TryGetValue(gl, out map) ||
@@ -1086,7 +1088,7 @@ public static class NORMStatementEngine
         DataTable table = NORMHelper.Query(connection, transaction,
             "SELECT StatementLineId,StatementCode,LineCode,SeqNo,CalculationKind,FormulaSpec,LineType,NaturalSign," +
             (HasEmployeeHierarchy(connection, transaction) ? "ParentLineCode" : "NULL AS ParentLineCode") + " FROM dbo.tblNORM_StatementLine " +
-            "WHERE ConfigurationReleaseId = @release AND LineCode IS NOT NULL AND IsDeactivated = 0 AND StatementCode<>'SCFREF' ORDER BY StatementCode,SeqNo",
+            "WHERE ConfigurationReleaseId = @release AND LineCode IS NOT NULL AND IsDeactivated = 0 AND StatementCode<>'SCFREF' AND ISNULL(LineType,'')<>'equity-detail' ORDER BY StatementCode,SeqNo",
             NORMHelper.P("@release", releaseId));
         Dictionary<string, TemplateLine> values = new Dictionary<string, TemplateLine>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < table.Rows.Count; i++)

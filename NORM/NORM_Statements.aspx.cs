@@ -88,6 +88,13 @@ namespace CPlatform.NORM
                         throw new InvalidOperationException("Enter a whole number in A$ thousands. Enter zero to remove the adjustment.");
                     NORMMappingManagement.SavePresentationAdjustment(selectedRunId, release, prior, Request.Form["accountingLine"], amount);
                 }
+                else if(action=="equityMap")
+                {
+                    string json=Request.Form["accountingEntries"];
+                    if(String.IsNullOrEmpty(json) || json.Length>32000) throw new NORMMappingManagement.DraftAccountingException("Check the equity mappings.");
+                    var edits=new JavaScriptSerializer().Deserialize<NORMMappingManagement.EquityRule[]>(json);
+                    NORMMappingManagement.MapEquity(selectedRunId,release,edits,Request.Form["accountingReason"]);
+                }
                 else if (action == "map")
                     NORMMappingManagement.MapDraftAccount(selectedRunId, release, prior, Request.Form["accountingGl"],
                         Request.Form["accountingTarget"], Request.Form["accountingCash"], Request.Form["accountingReason"]);
@@ -324,7 +331,15 @@ namespace CPlatform.NORM
             {
                 var cashFlow = BuildDraftCashFlowStatement(runId, comparativeRun, lineage);
                 if (cashFlow != null) statements.Add(cashFlow);
-                if (EligibleDraft) AddDraftEquity(fy, statements, importId, meta.ContainsKey("priorImportId") ? (int)meta["priorImportId"] : 0);
+                if (EligibleDraft)
+                {
+                    equityPeriods=NORMEquity.Calculate(runId,comparativeRun);
+                    AddDraftEquity(statements);
+                    payload["equityChecks"]=equityPeriods.Select(p=>new {
+                        accounting=p.Accounting, presentation=p.Presentation, ok=p.Balanced,
+                        displayOk=p.DisplayDifference==0, notes=p.Notes
+                    }).ToArray();
+                }
             }
 
             if (NORMAdministeredStatements.Required(profile))
@@ -357,6 +372,10 @@ namespace CPlatform.NORM
             if (comparativeRun > 0) validations.AddRange(LoadValidations(comparativeRun, fy - 1));
             AppendDisclosureValidations(validations, disclosures, disclosureChecks);
             AppendDemoNoteReconciliations(validations, runId, disclosures);
+            if(equityPeriods!=null) validations.RemoveAll(x=>{
+                var entry=x as Dictionary<string,object>;
+                return entry!=null && entry.ContainsKey("code") && new[]{"SOFP_BALANCES","NET_ASSETS_EQUAL_EQUITY"}.Contains(Convert.ToString(entry["code"]));
+            });
             AppendEnhancementValidations(validations, runId);
             if (meta.ContainsKey("administeredCurrentFallback") && Convert.ToBoolean(meta["administeredCurrentFallback"]))
             {
@@ -380,13 +399,16 @@ namespace CPlatform.NORM
             string token = Session[key] as string;
             if (String.IsNullOrEmpty(token)) Session[key] = token = Guid.NewGuid().ToString("N");
             bool installed = NORMStatementEngine.HasDraftAccounting(null, null);
+            var rules=NORMHelper.Query("SELECT GlCode,Component,Mandatory FROM dbo.tblNORM_EquityAccount WHERE ConfigurationReleaseId=@r",NORMHelper.P("@r",releaseId))
+                .AsEnumerable().ToDictionary(r=>NORMHelper.Str(r,"GlCode"),r=>new {code=NORMHelper.Str(r,"Component"),mandatory=Convert.ToBoolean(r["Mandatory"])});
             var accounts = NORMHelper.Query(
                 "SELECT b.ImportId,b.GlAccount,MAX(b.GlText) GlText,SUM(b.AccumBalance) Balance,m.AccountType,m.StatementLine,m.CashFlowClass " +
                 "FROM dbo.tblNORM_TrialBalanceRow b LEFT JOIN dbo.tblNORM_AccountMap m ON m.GlCode=b.GlAccount " +
                 "AND m.ConfigurationReleaseId=@release AND m.IsDeactivated=0 WHERE b.ImportId IN (@current,@prior) " +
-                "AND b.IsDeactivated=0 AND NOT EXISTS(SELECT 1 FROM dbo.tblNORM_EquityAccount q WHERE q.ConfigurationReleaseId=@eq AND q.GlCode=b.GlAccount) GROUP BY b.ImportId,b.GlAccount,m.AccountType,m.StatementLine,m.CashFlowClass ORDER BY b.GlAccount",
-                NORMHelper.P("@release", releaseId), NORMHelper.P("@current", importId), NORMHelper.P("@prior", priorImport),NORMHelper.P("@eq",releaseId))
+                "AND b.IsDeactivated=0 GROUP BY b.ImportId,b.GlAccount,m.AccountType,m.StatementLine,m.CashFlowClass ORDER BY b.GlAccount",
+                NORMHelper.P("@release", releaseId), NORMHelper.P("@current", importId), NORMHelper.P("@prior", priorImport))
                 .AsEnumerable().Select(row => new {
+                    equity=rules.ContainsKey(NORMHelper.Str(row,"GlAccount"))?rules[NORMHelper.Str(row,"GlAccount")]:null,
                     balance=NORMHelper.Dec(row,"Balance"), kind=NORMHelper.Str(row,"AccountType"),
                     prior = NORMHelper.Int(row, "ImportId") == priorImport,
                     gl = NORMHelper.Str(row, "GlAccount"), label = NORMHelper.Str(row, "GlText"),
@@ -398,14 +420,14 @@ namespace CPlatform.NORM
                     code = NORMHelper.Str(row, "LineCode"), label = NORMHelper.Str(row, "LineLabel")
                 }).ToList();
             var journals = installed ? NORMHelper.Query(
-                "SELECT j.JournalId,j.FinancialYear,j.Description,l.GlCode,l.SignedAud FROM dbo.tblNORM_AccountingJournal j " +
+                "SELECT j.JournalId,j.FinancialYear,j.Description,l.GlCode,l.SignedAud,l.EquityMovement FROM dbo.tblNORM_AccountingJournal j " +
                 "JOIN dbo.tblNORM_AccountingJournalLine l ON l.JournalId=j.JournalId WHERE j.ConfigurationReleaseId=@release " +
                 "AND j.IsDeactivated=0 ORDER BY j.JournalId,l.Sequence", NORMHelper.P("@release", releaseId)).AsEnumerable()
                 .GroupBy(row => NORMHelper.Int(row, "JournalId")).Select(journal => new {
                     id = journal.Key, prior = NORMHelper.Int(journal.First(), "FinancialYear") == fy-1,
                     description = NORMHelper.Str(journal.First(), "Description"),
                     entries = journal.Select(row => new {
-                        gl = NORMHelper.Str(row, "GlCode"), signed = NORMHelper.Dec(row, "SignedAud")
+                        movement=NORMHelper.Str(row,"EquityMovement"), gl = NORMHelper.Str(row, "GlCode"), signed = NORMHelper.Dec(row, "SignedAud")
                     }).ToList()
                 }).ToList() : null;
             var cashOptions = NORMMappingManagement.CashFlowOptions(releaseId).Select(entry =>
@@ -419,7 +441,7 @@ namespace CPlatform.NORM
                 .Select(r=>"FY"+r["FinancialYear"]+" "+r["LineLabel"]+" "+r["AmountThousands"]+" A$000").ToArray();
             var tree=NORMHelper.Query("SELECT LineCode,ParentLineCode FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@r AND IsDeactivated=0 AND LineCode IS NOT NULL",NORMHelper.P("@r",releaseId)).AsEnumerable()
                 .GroupBy(r=>NORMHelper.Str(r,"LineCode")).ToDictionary(g=>g.Key,g=>NORMHelper.Str(g.First(),"ParentLineCode"));
-            return new { token, installed, accounts, options, cashOptions, journals,cashBooks,balances,exceptions,tree, hasPrior = priorImport > 0 };
+            return new { token, installed, accounts, equityOptions=NORMEquity.Accounts, movements=NORMEquity.Movements, options, cashOptions, journals,cashBooks,balances,exceptions,tree, hasPrior = priorImport > 0 };
         }
 
         private Dictionary<string, object> AdministeredStatementPayload(NORMAdministeredStatements.Statement source)
@@ -1175,68 +1197,40 @@ namespace CPlatform.NORM
             return row;
         }
 
-        private void AddDraftEquity(int fy, List<object> statements, int currentId, int priorId)
+        private NORMEquity.Period[] equityPeriods;
+
+        private void AddDraftEquity(List<object> statements)
         {
             var income = (List<object>)((Dictionary<string, object>)statements[0])["rows"];
             var position = (List<object>)((Dictionary<string, object>)statements[1])["rows"];
             var result = income.Cast<Dictionary<string, object>>().FirstOrDefault(x => (string)x["code"] == "Operating result");
             var rows = new List<object>();
-            var rules=NORMHelper.Query("SELECT GlCode,Component,Mandatory FROM dbo.tblNORM_EquityAccount WHERE ConfigurationReleaseId=@r",
-                NORMHelper.P("@r",selectedReleaseId)).AsEnumerable().ToList();
-            Func<int,List<DataRow>> load=id=>NORMHelper.Query(
-                "SELECT b.ImportId,b.GlAccount,b.GlText,b.SourceRowNo,b.AccumBalance,i.FinancialYear " +
-                "FROM dbo.tblNORM_TrialBalanceRow b JOIN dbo.tblNORM_Import i ON i.ImportId=b.ImportId " +
-                "WHERE b.ImportId=@id AND b.IsDeactivated=0",NORMHelper.P("@id",id)).AsEnumerable().ToList();
-            var periods = new List<Dictionary<string, EquityValue>>();
-            foreach (int id in new[] { currentId, priorId })
+            var periods=equityPeriods;
+            var empty=new NORMEquity.Value(0);
+            if(result!=null)
             {
-                bool prior = id == priorId;
-                var values = new Dictionary<string, EquityValue>();
-                var period=load(id);
-                foreach(string component in new[]{"EQU_CON_AOB_OPB","EQU_CON_TWO_CAP","EQU_RET_AOB_OPB","EQU_RES"})
-                    values[component]=EquityValue.Balance(period,rules,component);
-                string field = prior ? "prior" : "reported", sources = prior ? "priorSources" : "sources";
-                var operating = new EquityValue();
-                if (result != null && result.ContainsKey(field) && result[field] != null)
+                for(int i=0;i<2;i++)
                 {
-                    operating.Reported = Convert.ToDecimal(result[field]);
-                    operating.Amount = Convert.ToDecimal(result[prior ? "priorComputed" : "computed"]);
-                    if (result.ContainsKey(sources)) operating.Sources.AddRange((List<Dictionary<string, object>>)result[sources]);
+                    string field=i==0?"sources":"priorSources";
+                    if(!result.ContainsKey(field)) continue;
+                    var sources=(List<Dictionary<string,object>>)result[field];
+                    foreach(string code in new[]{"EQU_RET_TCI_DEF","EQU_RET_TCI","EQU_RET","EQU_TOT_TCL","EQU_TOT"})
+                        periods[i].Lines[code].Sources.AddRange(sources);
+                    if(i==1)
+                        foreach(string code in new[]{"EQU_RET_AOB","EQU_RET","EQU_TOT_ADJ_OPB","EQU_TOT_ADJ","EQU_TOT"})
+                            periods[0].Lines[code].Sources.AddRange(sources);
                 }
-                values["EQU_RET_TCI_DEF"] = operating;
-                periods.Add(values);
-            }
-            // The opening source must be the one retained by this comparative calculation.
-            int openingId = 0;
-            var cash = statements.Cast<Dictionary<string,object>>().FirstOrDefault(x => (string)x["code"] == "SCF");
-            if (cash != null)
-            {
-                var opening = ((List<object>)cash["rows"]).Cast<Dictionary<string,object>>().FirstOrDefault(x => (string)x["code"] == "CF_CSH_OPEN");
-                if (opening != null && opening.ContainsKey("priorSources"))
-                    openingId = ((List<Dictionary<string,object>>)opening["priorSources"]).Where(x => (int)x["year"] == fy-2)
-                        .Select(x => (int)x["importId"]).Distinct().SingleOrDefault();
-            }
-            periods[0]["EQU_RES_AOB_OPB"] = periods[1]["EQU_RES"];
-            periods[1]["EQU_RES_AOB_OPB"] = EquityValue.Balance(load(openingId),rules,"EQU_RES");
-            foreach (var v in periods)
-            {
-                v["EQU_CON_AOB"] = v["EQU_CON_AOB_OPB"];
-                v["EQU_CON_TWO"] = v["EQU_TOT_TWO_RES"] = v["EQU_TOT_TWO"] = v["EQU_CON_TWO_CAP"];
-                v["EQU_CON"] = v["EQU_CON_AOB_OPB"] + v["EQU_CON_TWO"];
-                v["EQU_RET_AOB"] = v["EQU_RET_AOB_OPB"];
-                v["EQU_RET_TCI"] = v["EQU_TOT_TCL_DFP"] = v["EQU_RET_TCI_DEF"];
-                v["EQU_RET"] = v["EQU_RET_AOB"] + v["EQU_RET_TCI"];
-                v["EQU_RES_MVT"] = v["EQU_TOT_TCL_COI"] = v["EQU_RES"] + v["EQU_RES_AOB_OPB"].Negate();
-                v["EQU_TOT_ADJ_OPB"] = v["EQU_CON_AOB_OPB"] + v["EQU_RET_AOB"] + v["EQU_RES_AOB_OPB"];
-                v["EQU_TOT_TCL"] = v["EQU_RET_TCI"] + v["EQU_RES_MVT"];
-                v["EQU_TOT"] = v["EQU_CON"] + v["EQU_RET"] + v["EQU_RES"];
             }
             position.Add(SimpleRow("section", null, "Equity", null, 0, null, false, 0, null));
             Action<string,string,bool> add = (code, label, closing) => {
-                var a = periods[0][code];
-                var b = periods[1][code];
+                var a = periods[0].Lines.ContainsKey(code)?periods[0].Lines[code]:empty;
+                var b = periods[1].Lines.ContainsKey(code)?periods[1].Lines[code]:empty;
                 var row = SimpleRow(closing ? "total" : "line", code, label, null, a.Amount ?? 0, b.Reported,
                     a.Reported.HasValue, a.Reported.HasValue ? -1 : 0, a.Sources);
+                row["equity"] = true;
+                row["manual"]=periods.Select(p=>p.Manual.ContainsKey(code)?p.Manual[code]:0).ToArray();
+                row["canRound"]=new[]{NORMEquity.CanRound(code,false) && a.Sources.Count>0,
+                    NORMEquity.CanRound(code,true) && b.Sources.Count>0};
                 row["computed"] = a.Amount;
                 row["reported"] = a.Reported;
                 row["priorComputed"] = b.Amount;
@@ -1244,76 +1238,55 @@ namespace CPlatform.NORM
                 rows.Add(row);
                 if (closing) position.Add(row);
             };
-            rows.Add(SimpleRow("section", null, "Contributed equity", null, 0, null, false, 0, null));
-            add("EQU_CON_AOB_OPB", "Opening Balance", false);
-            add("EQU_CON_AOB", "Adjusted opening balance", false);
-            add("EQU_CON_TWO_CAP", "Capital Contributions", false);
-            add("EQU_CON_TWO", "Total transactions with owners", false);
-            add("EQU_CON", "Contributed equity", true);
-            rows.Add(SimpleRow("section", null, "Retained earnings", null, 0, null, false, 0, null));
-            add("EQU_RET_AOB_OPB", "Opening Balance", false);
-            add("EQU_RET_AOB", "Adjusted opening balance", false);
-            add("EQU_RET_TCI_DEF", "Deficit for the period", false);
-            add("EQU_RET_TCI", "Total comprehensive loss", false);
-            add("EQU_RET", "Retained earnings", true);
-            rows.Add(SimpleRow("section", null, "Asset revaluation reserve", null, 0, null, false, 0, null));
-            add("EQU_RES_AOB_OPB", "Opening Balance", false);
-            add("EQU_RES_MVT", "Asset revaluation to comprehensive income", false);
-            add("EQU_RES", "Reserves", true);
-            rows.Add(SimpleRow("section", null, "Total equity", null, 0, null, false, 0, null));
-            add("EQU_TOT_ADJ_OPB", "Opening Balance", false);
-            add("EQU_TOT_TCL_DFP", "Deficit for the period", false);
-            add("EQU_TOT_TCL_COI", "Comprehensive income", false);
-            add("EQU_TOT_TCL", "Total comprehensive loss", false);
-            add("EQU_TOT_TWO_RES", "Restructuring", false);
-            add("EQU_TOT_TWO", "Total transactions with owners", false);
-            add("EQU_TOT", "Total equity", true);
+            Action<string> section=label=>rows.Add(SimpleRow("section",null,label,null,0,null,false,0,null));
+            Action<string> movement=code=>{
+                if(periods.Any(p=>p.Lines[code].Sources.Count>0 || p.Manual.ContainsKey(code) || !p.Lines[code].Amount.HasValue))
+                    add(code,NORMEquity.Movements[code],false);
+            };
+            Action<string> opening=code=>{
+                add(code+"_AOB_OPB","Opening balance",false);
+                movement(code+"_ADJ");
+                add(code+"_AOB","Adjusted opening balance",false);
+            };
+            section("Contributed equity");
+            opening("EQU_CON");
+            movement("EQU_CON_TWO_CAP");
+            movement("EQU_CON_DIST");
+            movement("EQU_CON_RESTRUCT");
+            add("EQU_CON_TWO","Total transactions with owners",false);
+            movement("EQU_CON_TRANSFER");
+            movement("EQU_CON_OTHER");
+            add("EQU_CON","Contributed equity",true);
+            section("Retained earnings");
+            opening("EQU_RET");
+            add("EQU_RET_TCI_DEF","Operating surplus / (deficit)",false);
+            movement("EQU_RET_OCI");
+            add("EQU_RET_TCI","Total comprehensive income / (loss)",false);
+            movement("EQU_RET_TRANSFER");
+            movement("EQU_RET_OTHER");
+            add("EQU_RET","Retained earnings",true);
+            section("Asset revaluation reserve");
+            opening("EQU_RES");
+            if(periods.Any(p=>p.Lines.ContainsKey("EQU_RES_UNCLASSIFIED")))
+                add("EQU_RES_UNCLASSIFIED","Unclassified reserve change",false);
+            movement("EQU_RES_MVT");
+            movement("EQU_RES_TRANSFER");
+            movement("EQU_RES_OTHER");
+            add("EQU_RES","Reserves",true);
+            section("Total equity");
+            add("EQU_TOT_ADJ_OPB","Opening balance",false);
+            add("EQU_TOT_ADJ","Adjusted opening balance",false);
+            add("EQU_TOT_TCL_DFP","Operating surplus / (deficit)",false);
+            add("EQU_TOT_TCL_COI","Other comprehensive income",false);
+            add("EQU_TOT_TCL","Total comprehensive income / (loss)",false);
+            add("EQU_TOT_TWO_RES","Restructures",false);
+            add("EQU_TOT_TWO","Total transactions with owners",false);
+            add("EQU_TOT_TRANSFER","Net transfers between components",false);
+            add("EQU_TOT_OTHER","Other equity movements",false);
+            add("EQU_TOT","Total equity",true);
             statements.Insert(2, new Dictionary<string,object> {
                 { "code", "SOCE" }, { "title", "Statement of Changes in Equity" }, { "layout", "standard" }, { "rows", rows }
             });
-        }
-
-        private sealed class EquityValue
-        {
-            public decimal? Amount, Reported;
-            public List<Dictionary<string,object>> Sources = new List<Dictionary<string,object>>();
-            public static EquityValue Balance(IEnumerable<DataRow> rows, List<DataRow> rules,string component)
-            {
-                var group=rules.Where(r=>NORMHelper.Str(r,"Component")==component);
-                var accounts=group.Select(r=>NORMHelper.Str(r,"GlCode")).ToList();
-                var value = new EquityValue();
-                foreach (var row in rows.Where(r => accounts.Contains(NORMHelper.Str(r,"GlAccount"))))
-                {
-                    decimal source = NORMHelper.Dec(row, "AccumBalance");
-                    value.Sources.Add(new Dictionary<string,object> {
-                        { "gl", NORMHelper.Str(row,"GlAccount") }, { "text", NORMHelper.Str(row,"GlText") },
-                        { "year", NORMHelper.Int(row,"FinancialYear") }, { "importId", NORMHelper.Int(row,"ImportId") },
-                        { "row", NORMHelper.Int(row,"SourceRowNo") }, { "sourceAmount", source }, { "amount", -source/1000m }
-                    });
-                }
-                if (value.Sources.Count>0 && group.Where(r=>Convert.ToBoolean(r["Mandatory"])).All(r=>value.Sources.Any(x=>(string)x["gl"]==NORMHelper.Str(r,"GlCode"))))
-                {
-                    value.Amount = value.Sources.Sum(x => (decimal)x["amount"]);
-                    value.Reported = Math.Round(value.Amount.Value, MidpointRounding.AwayFromZero);
-                }
-                return value;
-            }
-            public EquityValue Negate()
-            {
-                var value = new EquityValue { Amount = -Amount, Reported = -Reported };
-                foreach (var source in Sources)
-                {
-                    var copy = new Dictionary<string,object>(source);
-                    copy["amount"] = -(decimal)source["amount"];
-                    value.Sources.Add(copy);
-                }
-                return value;
-            }
-            public static EquityValue operator +(EquityValue a, EquityValue b)
-            {
-                return new EquityValue { Amount = a.Amount + b.Amount, Reported = a.Reported + b.Reported,
-                    Sources = a.Sources.Concat(b.Sources).ToList() };
-            }
         }
 
         private Dictionary<string, object> BuildDraftCashFlowStatement(int runId, int comparativeRun,
@@ -2162,19 +2135,26 @@ namespace CPlatform.NORM
                 budgetComplete ? "Pass" : "Warning", budgets.Count +
                 " figures were extracted from the current Portfolio Budget Statements upload; unmatched cells show dashes.");
 
-            DataTable equityCheck = NORMHelper.Query(
-                "SELECT LineCode,ComputedAmount FROM dbo.tblNORM_LineResult WHERE CalculationRunId=@run " +
-                "AND LineCode IN ('Net assets','Statement of Changes in Equity','Operating result') AND IsDeactivated=0",
-                NORMHelper.P("@run", runId));
-            DataRow netAssetsRow = FindLine(equityCheck, "Net assets");
-            DataRow totalEquityRow = FindLine(equityCheck, "Statement of Changes in Equity");
-            decimal netAssets = netAssetsRow == null ? 0m : NORMHelper.Dec(netAssetsRow, "ComputedAmount");
-            decimal totalEquity = totalEquityRow == null ? 0m : NORMHelper.Dec(totalEquityRow, "ComputedAmount");
-            decimal equityDifference = netAssets - totalEquity;
-            AddEnhancementValidation(validations, "NET_ASSETS_EQUAL_EQUITY", "Net assets equal total equity", "Blocking",
-                Math.Abs(equityDifference) <= 0.001m ? "Pass" : "Fail",
-                "Net assets " + netAssets.ToString("N3") + "; total equity " + totalEquity.ToString("N3") +
-                "; difference " + equityDifference.ToString("N3") + " ($'000)." );
+            if(equityPeriods!=null)
+            {
+                foreach(var period in equityPeriods)
+                {
+                    AddEnhancementValidation(validations,"NET_ASSETS_EQUAL_EQUITY_"+period.Year,"Net assets equal closing equity FY"+period.Year,"Blocking",
+                        period.Balanced?"Pass":"Fail",period.Accounting);
+                    AddEnhancementValidation(validations,"EQUITY_PRESENTATION_"+period.Year,"Rounded equity FY"+period.Year,"Blocking",
+                        period.DisplayDifference==0?"Pass":"Fail",period.Presentation);
+                }
+            }
+            else
+            {
+                var check=NORMHelper.Query("SELECT LineCode,ComputedAmount FROM dbo.tblNORM_LineResult WHERE CalculationRunId=@run AND LineCode IN ('Net assets','Statement of Changes in Equity') AND IsDeactivated=0",NORMHelper.P("@run",runId));
+                var assets=FindLine(check,"Net assets");
+                var total=FindLine(check,"Statement of Changes in Equity");
+                bool complete=assets!=null && total!=null && !assets.IsNull("ComputedAmount") && !total.IsNull("ComputedAmount");
+                decimal? diff=complete?(decimal?)(NORMHelper.Dec(assets,"ComputedAmount")-NORMHelper.Dec(total,"ComputedAmount")):null;
+                AddEnhancementValidation(validations,"NET_ASSETS_EQUAL_EQUITY","Net assets equal total equity","Blocking",
+                    diff.HasValue && Math.Abs(diff.Value)<=0.001m?"Pass":"Fail",complete?"Difference (A$000) "+diff:"Incomplete equity sources");
+            }
 
             bool setupSourcesComplete = comparatives.Count > 0 && budgets.Count > 0;
             AddEnhancementValidation(validations, "COMPARATIVE_BUDGET_PROVENANCE", "Comparatives and budget retain setup-document provenance", "Warning",
