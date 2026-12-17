@@ -1,0 +1,111 @@
+name: Deploy private NORM
+on:
+  push:
+    branches: [dev/steve, dev/nirmit]
+permissions:
+  contents: read
+concurrency:
+  group: norm-private-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    outputs:
+      owner: ${{ steps.target.outputs.owner }}
+    steps:
+      - name: Check branch and developer
+        id: target
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          switch -CaseSensitive ($env:GITHUB_REF) {
+            'refs/heads/dev/steve'  { $owner='steve';  $actor='226618065' }
+            'refs/heads/dev/nirmit' { $owner='nirmit'; $actor='336918593' }
+            default { throw 'No private deployment for this ref' }
+          }
+          if ($env:GITHUB_ACTOR_ID -notin @($actor,'166097141')) { throw 'Only the assigned developer and repository owner can deploy this branch.' }
+          "owner=$owner" >> $env:GITHUB_OUTPUT
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Compile the private NORM application
+        shell: powershell
+        env:
+          OWNER: ${{ steps.target.outputs.owner }}
+        run: ./tools/norm-dev/New-NormDevPackage.ps1 -Owner $env:OWNER -OutputDirectory "$env:RUNNER_TEMP\norm-build"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: private-norm-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/norm-build/norm.zip
+          if-no-files-found: error
+          retention-days: 2
+  deploy:
+    needs: build
+    name: Publish ${{ needs.build.outputs.owner }} only
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      id-token: write
+      contents: read
+      actions: read
+    env:
+      OWNER: ${{ needs.build.outputs.owner }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: private-norm-${{ github.run_id }}-${{ github.run_attempt }}
+          path: package
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
+        with:
+          aws-region: us-east-1
+          allowed-account-ids: '663358704059'
+          role-to-assume: arn:aws:iam::663358704059:role/GitHub-CPLATFORM-NormDev-${{ needs.build.outputs.owner }}
+          role-session-name: norm-${{ github.run_id }}-${{ github.run_attempt }}
+          retry-max-attempts: 3
+      - name: Publish this branch tip and wait for its own health check
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$GITHUB_REF:$OWNER" in
+            refs/heads/dev/steve:steve|refs/heads/dev/nirmit:nirmit) ;;
+            *) echo "Unexpected target"; exit 1 ;;
+          esac
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/$OWNER" --jq .object.sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "A newer commit superseded this push. No deployment." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          run="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          digest=$(sha256sum package/norm.zip | cut -d' ' -f1)
+          aws s3api put-object --bucket cplatform-waratah-deploy-663358704059-us-east-1 \
+            --key "norm-dev/$OWNER/$GITHUB_SHA/$run.zip" --body package/norm.zip \
+            --if-none-match '*' --server-side-encryption AES256 >/dev/null
+          instance=i-0b35e9aea70f49701
+          id=$(aws ssm send-command --document-name "CPlatform-Deploy-NormDev-$OWNER-v1" \
+            --document-version 1 --instance-ids "$instance" --timeout-seconds 90 \
+            --comment "NORM private $OWNER $GITHUB_SHA $run" \
+            --parameters "Commit=$GITHUB_SHA,Digest=$digest,RunId=$run" --query Command.CommandId --output text)
+          echo "NORM DEV $OWNER | $GITHUB_SHA | SSM $id" | tee -a "$GITHUB_STEP_SUMMARY"
+          for attempt in $(seq 1 160); do
+            sleep 5
+            if ! aws ssm get-command-invocation --command-id "$id" --instance-id "$instance" --output json > status.json; then
+              if (( attempt < 4 )); then continue; fi
+              exit 1
+            fi
+            status=$(jq -r .Status status.json)
+            case "$status" in
+              Pending|Delayed|InProgress) continue ;;
+              Success)
+                jq -r .StandardOutputContent status.json | tee -a "$GITHUB_STEP_SUMMARY"
+                jq -er '.StandardOutputContent' status.json | grep -F "Verified NORM-DEV-${OWNER^^} commit $GITHUB_SHA run $run,"
+                exit 0 ;;
+              *)
+                jq -r '.Status, .StandardOutputContent, .StandardErrorContent' status.json
+                exit 1 ;;
+            esac
+          done
+          echo "Check SSM command $id before retrying"
+          exit 1
