@@ -55,8 +55,8 @@ namespace CPlatform.NORM
                     Draft = NORMDisclosureEvidence.FindNihracsDraftStatementRun(run) == run;
                 }
                 options.Append("<option value='").Append(run).Append(run == id ? "' selected>" : "'>")
-                    .Append(Enc(entity + " FY" + row["FinancialYear"] + " · " + row["StreamName"] + " · " +
-                        row["VersionCode"] + " " + row["StatusCode"] + " · Run " + run)).Append("</option>");
+                    .Append(Enc(entity + " FY" + row["FinancialYear"] + " \u00B7 " + row["StreamName"] + " \u00B7 " +
+                        row["VersionCode"] + " " + row["StatusCode"] + " \u00B7 Run " + run)).Append("</option>");
             }
             Options = options.ToString();
             if (ActiveRun > 0) Session[key] = ActiveRun;
@@ -104,7 +104,7 @@ namespace CPlatform.NORM
                 string detail = failed > 0
                     ? failed.ToString(CultureInfo.InvariantCulture) + " blocking check" + (failed == 1 ? " requires" : "s require") + " attention before accounting sign-off."
                     : (warnings > 0 ? warnings.ToString(CultureInfo.InvariantCulture) + " warning" + (warnings == 1 ? " is" : "s are") + " recorded; no blocking failures." : "All assurance checks passed; open the statements for review.");
-                ControlStatusHtml = "<div class=\"norm-control-status norm-control-status-" + state + "\"><span class=\"norm-status " + state + "\"></span><div><span class=\"norm-kicker\">Selected run · " + Enc(Convert.ToString(row["CompletedUtc"])) + "</span><h2>" + heading + "</h2><p>Run " + runId.ToString(CultureInfo.InvariantCulture) + " · " + detail + "</p></div><a class=\"norm-button norm-button-small\" href=\"" + LatestStatementsUrl + "\">Review run</a></div>";
+                ControlStatusHtml = "<div class=\"norm-control-status norm-control-status-" + state + "\"><span class=\"norm-status " + state + "\"></span><div><span class=\"norm-kicker\">Selected run \u00B7 " + Enc(Convert.ToString(row["CompletedUtc"])) + "</span><h2>" + heading + "</h2><p>Run " + runId.ToString(CultureInfo.InvariantCulture) + " \u00B7 " + detail + "</p></div><a class=\"norm-button norm-button-small\" href=\"" + LatestStatementsUrl + "\">Review run</a></div>";
                 NextStepsHtml = BuildNextSteps(runId, failed, warnings);
                 html.Append(Card("Selected run", "Run " + NORMHelper.Int(row, "CalculationRunId").ToString(),
                     "Import " + NORMHelper.Int(row, "ImportId").ToString() + " completed " + Enc(Convert.ToString(row["CompletedUtc"]))));
@@ -134,7 +134,7 @@ namespace CPlatform.NORM
             {
                 DataRow row = table.Rows[i];
                 html.Append("<article><i></i><div><strong>").Append(Enc(NORMHelper.Str(row, "EventCode").Replace("_", " "))).Append("</strong><span>")
-                    .Append(Enc(NORMHelper.Str(row, "DetailText"))).Append("</span><small>").Append(Enc(NORMHelper.Str(row, "PerformedBy"))).Append(" · ")
+                    .Append(Enc(NORMHelper.Str(row, "DetailText"))).Append("</span><small>").Append(Enc(NORMHelper.Str(row, "PerformedBy"))).Append(" \u00B7 ")
                     .Append(Enc(Convert.ToString(row["PerformedUtc"]))).Append("</small></div></article>");
             }
             html.Append("</div>");
@@ -193,8 +193,8 @@ namespace CPlatform.NORM
                 else { html.Append("<div class=\"norm-run-row norm-run-row-static\">"); }
                 html.Append("<span class=\"norm-status ").Append(state).Append("\"></span><span><strong>")
                     .Append(test ? "Test break" : Enc(NORMHelper.Str(row, "SourceFileName"))).Append("</strong><small>Import ")
-                    .Append(NORMHelper.Int(row, "ImportId")).Append(" · ").Append(NORMHelper.Int(row, "RowCount").ToString("N0"))
-                    .Append(" rows · ").Append(Enc(NORMHelper.Str(row, "VersionCode"))).Append("</small>");
+                    .Append(NORMHelper.Int(row, "ImportId")).Append(" \u00B7 ").Append(NORMHelper.Int(row, "RowCount").ToString("N0"))
+                    .Append(" rows \u00B7 ").Append(Enc(NORMHelper.Str(row, "VersionCode"))).Append("</small>");
                 if (!complete && !String.IsNullOrWhiteSpace(NORMHelper.Str(row, "FailureDetail")))
                 {
                     html.Append("<small class=\"norm-run-error\">").Append(Enc(NORMErrorHandling.StoredCalculationFailure(NORMHelper.Str(row, "FailureDetail")))).Append("</small>");
@@ -224,7 +224,7 @@ namespace CPlatform.NORM
                 html.Append("<article><div><span class=\"norm-chip\">").Append(Enc(NORMHelper.Str(row, "StatusCode"))).Append("</span><strong>FY")
                     .Append(NORMHelper.Int(row, "FinancialYear")).Append(" ").Append(Enc(NORMHelper.Str(row, "EntityCode"))).Append(" ")
                     .Append(Enc(NORMHelper.Str(row, "VersionCode"))).Append("</strong></div><p>").Append(Enc(NORMHelper.Str(row,"EntityCode")+" annual reporting FY"+row["FinancialYear"]))
-                    .Append("</p><small>").Append(NORMHelper.Int(row, "MappingCount").ToString("N0")).Append(" account mappings · ")
+                    .Append("</p><small>").Append(NORMHelper.Int(row, "MappingCount").ToString("N0")).Append(" account mappings \u00B7 ")
                     .Append(NORMHelper.Int(row, "LineCount").ToString("N0")).Append(" statement template rows</small></article>");
             }
             html.Append("</div>");
