@@ -4,7 +4,7 @@
 <head runat="server">
     <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>NORM - Edit mapping workbook</title>
-    <link rel="stylesheet" href="../css/norm.css" /><link rel="stylesheet" href="../css/norm-mapping.css" /><link rel="stylesheet" href="../css/norm-mapping-simplified.css" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261217-1" /><link rel="stylesheet" href="../css/norm-mapping.css" /><link rel="stylesheet" href="../css/norm-mapping-simplified.css" />
 </head>
 <body class="norm-page">
 <form id="form1" runat="server" enctype="multipart/form-data">
@@ -12,6 +12,7 @@
         <a class="norm-brand" href="NORM_Workspace.aspx<%= ReturnQuery %>"><span class="norm-brand-mark">N</span><span><strong>NORM</strong><small>Mapping control</small></span></a>
         <nav class="norm-top-actions"><a href="NORM_Workspace.aspx<%= ReturnQuery %>">Control Centre</a><a href="NORM_Import.aspx">Import TB</a><a href="<%= ReturnQuery.Length == 0 ? "NORM_Workspace.aspx#configuration" : "NORM_Statements.aspx" + ReturnQuery %>">Statements</a><a href="NORM_Help.aspx">Help</a><span class="norm-chip norm-env"><%= Server.HtmlEncode(CurrentEnvironment) %></span><span class="norm-user"><%= Server.HtmlEncode(CurrentUser) %></span></nav>
     </header>
+    <%= NORMWorkflow.StepBar(NORMWorkflow.Mapping, CurrentReleaseId, 0) %>
     <main class="norm-mapping-shell">
         <section class="norm-mapping-hero">
             <div><span class="norm-kicker">Account mapping</span><h1>Edit mapping workbook</h1><p>Select the agency and financial year, then edit the mappings on screen, or download the workbook and make your changes in Excel.</p></div>

@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Reporting framework</title>
-    <link rel="stylesheet" href="../css/norm.css" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261217-1" />
 </head>
 <body class="norm-page norm-reporting-page">
 <form id="form1" runat="server">
@@ -22,6 +22,7 @@
             <a href="NORM_Help.aspx">Help</a>
         </nav>
     </header>
+    <%= NORMWorkflow.StepBar(NarrativeMode ? NORMWorkflow.Notes : 0, SelectedReleaseId, SelectedRunId) %>
 
     <main class="norm-reporting-shell">
         <% if (NarrativeMode) { %>

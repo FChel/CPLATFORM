@@ -279,3 +279,21 @@ body.norm-upload-busy{overflow:hidden}
   .norm-narrative-layout { grid-template-columns: 1fr; }
   .norm-narrative-index { border-right: 0; padding-right: 0; }
 }
+
+/* Preparation step bar (Import > Mapping > Notes and policies > Statements) */
+.norm-flow{background:#fff;border-bottom:1px solid var(--norm-line);padding:10px 28px;position:relative;z-index:15}
+.norm-flow ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;counter-reset:none}
+.norm-flow li{position:relative;min-width:0}
+.norm-flow li:not(:last-child)::after{content:"";position:absolute;top:50%;right:-9px;width:8px;height:2px;background:var(--norm-line)}
+.norm-flow-step{position:relative;display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--norm-line);border-radius:10px;background:var(--norm-bg);text-decoration:none;color:var(--norm-ink);min-height:52px;transition:border-color .15s,box-shadow .15s}
+a.norm-flow-step:hover{border-color:var(--norm-orange);box-shadow:0 4px 12px rgba(219,95,20,.12)}
+.norm-flow-step b{flex:0 0 26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#fff;border:2px solid #b9c2ca;color:var(--norm-muted);font-size:12px}
+.norm-flow-step span{display:flex;flex-direction:column;min-width:0}
+.norm-flow-step strong{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.norm-flow-step small{font-size:11px;color:var(--norm-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.norm-flow-step em{position:absolute;top:-9px;right:10px;font-style:normal;font-size:11px;font-weight:700;white-space:nowrap;padding:3px 8px;border-radius:999px;background:var(--norm-amber-bg);color:var(--norm-amber);border:1px solid #f0d39a}
+.norm-flow-current .norm-flow-step{background:#fff4ec;border-color:var(--norm-orange);box-shadow:inset 0 -3px 0 var(--norm-orange)}
+.norm-flow-current .norm-flow-step b{background:var(--norm-orange);border-color:var(--norm-orange);color:#fff}
+.norm-flow-done .norm-flow-step b{background:var(--norm-green-bg);border-color:var(--norm-green);color:var(--norm-green)}
+@media (max-width:900px){.norm-flow ol{grid-template-columns:repeat(2,minmax(0,1fr))}.norm-flow li::after{display:none}}
+@media print{.norm-flow{display:none!important}}

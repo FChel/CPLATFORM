@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Financial statements</title>
-    <link rel="stylesheet" href="../css/norm.css?v=20260915-2" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261217-1" />
     <% if (ReconciliationRequested) { %>
     <style>
         .norm-reconciliation .norm-statement-shell { grid-template-columns: minmax(0, 1fr); }
@@ -83,6 +83,7 @@
             <a id="reviewPackLink" class="norm-button norm-button-small norm-button-statement-action norm-review-pack-button" href="#" hidden>Download review pack</a>
         </nav>
     </header>
+    <%= NORMWorkflow.StepBar(NORMWorkflow.Statements, selectedReleaseId, selectedRunId) %>
 
     <main id="normApp" class="norm-statement-shell" aria-live="polite">
         <aside class="norm-rail" aria-label="Statement set">

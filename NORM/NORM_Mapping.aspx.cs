@@ -36,7 +36,7 @@ namespace CPlatform.NORM
             }
         }
 
-        private int CurrentReleaseId
+        protected int CurrentReleaseId
         {
             get { return ViewState["MappingReleaseId"] == null ? 0 : Convert.ToInt32(ViewState["MappingReleaseId"]); }
             set { ViewState["MappingReleaseId"] = value; }

@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Preparer workspace</title>
-    <link rel="stylesheet" href="../css/norm.css" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261217-1" />
 </head>
 <body class="norm-page">
 <div id="form1">
@@ -13,6 +13,7 @@
         <a class="norm-brand" href="NORM_Workspace.aspx<%= RunQuery %>"><span class="norm-brand-mark">N</span><span><strong>NORM</strong><small>Preparer workspace</small></span></a>
         <nav class="norm-top-actions"><a href="../Default.aspx">FinHub</a><a href="<%= ActiveRun == 0 ? "#configuration" : LatestStatementsUrl %>">Financial statements</a><a href="<%= ActiveRun == 0 ? "#configuration" : ReportingUrl %>">Reporting framework</a><a href="NORM_Help.aspx">Help</a><span class="norm-chip norm-env"><%= Server.HtmlEncode(CurrentEnvironment) %></span><span class="norm-user"><%= Server.HtmlEncode(CurrentUser) %></span></nav>
     </header>
+    <%= NORMWorkflow.StepBar(0, ActiveRelease, ActiveRun) %>
     <main class="norm-workspace">
         <section class="norm-workspace-hero">
             <form id="configuration" action="NORM_Workspace.aspx" method="get">
