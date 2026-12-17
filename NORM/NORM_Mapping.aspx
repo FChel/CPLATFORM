@@ -14,7 +14,7 @@
     </header>
     <main class="norm-mapping-shell">
         <section class="norm-mapping-hero">
-            <div><span class="norm-kicker">Account mapping</span><h1>Edit mapping workbook</h1><p>Select the agency and financial year, then download the workbook and make your changes in Excel.</p></div>
+            <div><span class="norm-kicker">Account mapping</span><h1>Edit mapping workbook</h1><p>Select the agency and financial year, then edit the mappings on screen, or download the workbook and make your changes in Excel.</p></div>
             <aside class="norm-unmapped-callout"><strong><%= UnmappedAccountCount %></strong><span><%= UnmappedAccountLabel %></span><small>Each G/L account is counted once across the applicable trial balances.</small></aside>
         </section>
         <asp:Panel ID="MessagePanel" runat="server" Visible="false" CssClass="norm-alert"><strong><asp:Literal ID="MessageTitle" runat="server" /></strong><asp:Literal ID="MessageText" runat="server" /></asp:Panel>
@@ -38,6 +38,13 @@
                     <div class="norm-upload-row"><div><label for="MappingFile">Upload completed mapping workbook</label><asp:FileUpload ID="MappingFile" runat="server" CssClass="norm-file-input" accept=".xlsx" /><small>The full workbook is checked before any account is changed. Proposed face codes in an initial draft require a statement template before approval.</small></div><asp:Button ID="ApplyWorkbookButton" runat="server" Text="Upload and validate workbook" CssClass="norm-button" OnClick="ApplyWorkbookButton_Click" /></div>
                 </asp:Panel>
             </section>
+
+            <asp:Panel ID="EditorPanel" runat="server" Visible="false" CssClass="norm-mapping-card norm-mapping-editor">
+                <header><div><span class="norm-kicker">On-screen editor</span><h2>Edit mappings on screen</h2><p>Accounts in the uploaded trial balance that have no mapping are listed first, with their code, description and balance filled in. Choose the reporting and cash-flow classifications, give a reason for each changed row, then save. The same checks and audit trail apply as for the Excel workbook.</p></div><span class="norm-chip"><%= EditorUnmappedLabel %></span></header>
+                <div class="norm-editor-tools"><input type="search" id="normEditorFilter" class="norm-input" placeholder="Filter by G/L code, description or classification" aria-label="Filter mapping rows" /><label><input type="checkbox" id="normEditorChangedOnly" /> Show unmapped and changed rows only</label></div>
+                <div class="norm-impact-table norm-editor-table"><%= EditorHtml %></div>
+                <div class="norm-form-actions"><asp:Button ID="SaveEditorButton" runat="server" Text="Save mapping changes" CssClass="norm-button norm-button-dark" OnClick="SaveEditorButton_Click" /><small class="norm-muted">Only changed rows are saved. Each changed row needs a reason of at least 5 characters.</small></div>
+            </asp:Panel>
 
             <asp:Panel ID="EmployeeCategoriesPanel" runat="server" Visible="false" CssClass="norm-mapping-card">
                 <h2><%= CategoryHeading %></h2>
@@ -94,4 +101,5 @@
         </asp:Panel>
     </main>
 </form>
+<script src="../js/norm-mapping-editor.js"></script>
 </body></html>

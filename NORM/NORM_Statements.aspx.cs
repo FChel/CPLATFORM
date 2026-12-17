@@ -111,6 +111,12 @@ namespace CPlatform.NORM
             {
                 if (value == null && CanPrepare)
                 {
+                    // With more than one agency in draft, the unnamed lookup is ambiguous.
+                    // Prefer the run selected in the workspace when it is an eligible draft.
+                    object active = Session["NORM.ActiveRun." + NORMHelper.CurrentUserId()];
+                    if (active is int && (int)active > 0 &&
+                        NORMDisclosureEvidence.FindNihracsDraftStatementRun((int)active) == (int)active)
+                        return (int)active;
                     int match=NORMDisclosureEvidence.FindNihracsDraftStatementRun(null);
                     if(match>0) return match;
                 }
@@ -1135,36 +1141,56 @@ namespace CPlatform.NORM
                 v["EQU_TOT_TCL"] = v["EQU_RET_TCI"] + v["EQU_RES_MVT"];
                 v["EQU_TOT"] = v["EQU_CON"] + v["EQU_RET"] + v["EQU_RES"];
             }
-            position.Add(SimpleRow("section", null, "Equity", null, 0, null, false, 0, null));
+            // Optional per-release presentation (SOCEREF rows): labels, hidden rows and zero-row suppression.
+            // Without SOCEREF rows the established layout is unchanged.
+            var presentation = EquityPresentation.Load(selectedReleaseId, fy);
+            position.Add(SimpleRow("section", null, presentation.Label("SOFP.SEC_EQU", "Equity"), null, 0, null, false, 0, null));
+            var pending = new List<Dictionary<string, object>>();
+            Action<string,string> section = (code, label) => {
+                pending.Clear();
+                if (!presentation.Hidden(code)) pending.Add(SimpleRow("section", null, presentation.Label(code, label), null, 0, null, false, 0, null));
+            };
             Action<string,string,bool> add = (code, label, closing) => {
                 var a = periods[0][code];
                 var b = periods[1][code];
-                var row = SimpleRow(closing ? "total" : "line", code, label, null, a.Amount ?? 0, b.Reported,
+                var row = SimpleRow(closing ? "total" : "line", code, presentation.Label(code, label), null, a.Amount ?? 0, b.Reported,
                     a.Reported.HasValue, a.Reported.HasValue ? -1 : 0, a.Sources);
                 row["computed"] = a.Amount;
                 row["reported"] = a.Reported;
                 row["priorComputed"] = b.Amount;
                 if (b.Reported.HasValue) row["priorSources"] = b.Sources;
-                rows.Add(row);
-                if (closing) position.Add(row);
+                bool zero = (a.Amount ?? 0m) == 0m && (b.Amount ?? 0m) == 0m;
+                if (!presentation.Hidden(code) && !(presentation.HideZeroRows && zero))
+                {
+                    // A section heading is written only when one of its rows is shown.
+                    rows.AddRange(pending);
+                    pending.Clear();
+                    rows.Add(row);
+                }
+                if (closing && !presentation.Hidden("SOFP." + code) && !(presentation.HideZeroRows && zero))
+                {
+                    var face = new Dictionary<string, object>(row);
+                    face["label"] = presentation.Label("SOFP." + code, label);
+                    position.Add(face);
+                }
             };
-            rows.Add(SimpleRow("section", null, "Contributed equity", null, 0, null, false, 0, null));
+            section("SEC_CON", "Contributed equity");
             add("EQU_CON_AOB_OPB", "Opening Balance", false);
             add("EQU_CON_AOB", "Adjusted opening balance", false);
             add("EQU_CON_TWO_CAP", "Capital Contributions", false);
             add("EQU_CON_TWO", "Total transactions with owners", false);
             add("EQU_CON", "Contributed equity", true);
-            rows.Add(SimpleRow("section", null, "Retained earnings", null, 0, null, false, 0, null));
+            section("SEC_RET", "Retained earnings");
             add("EQU_RET_AOB_OPB", "Opening Balance", false);
             add("EQU_RET_AOB", "Adjusted opening balance", false);
             add("EQU_RET_TCI_DEF", "Deficit for the period", false);
             add("EQU_RET_TCI", "Total comprehensive loss", false);
             add("EQU_RET", "Retained earnings", true);
-            rows.Add(SimpleRow("section", null, "Asset revaluation reserve", null, 0, null, false, 0, null));
+            section("SEC_RES", "Asset revaluation reserve");
             add("EQU_RES_AOB_OPB", "Opening Balance", false);
             add("EQU_RES_MVT", "Asset revaluation to comprehensive income", false);
             add("EQU_RES", "Reserves", true);
-            rows.Add(SimpleRow("section", null, "Total equity", null, 0, null, false, 0, null));
+            section("SEC_TOT", "Total equity");
             add("EQU_TOT_ADJ_OPB", "Opening Balance", false);
             add("EQU_TOT_TCL_DFP", "Deficit for the period", false);
             add("EQU_TOT_TCL_COI", "Comprehensive income", false);
@@ -1175,6 +1201,40 @@ namespace CPlatform.NORM
             statements.Insert(2, new Dictionary<string,object> {
                 { "code", "SOCE" }, { "title", "Statement of Changes in Equity" }, { "layout", "standard" }, { "rows", rows }
             });
+        }
+
+        /// <summary>Release-scoped presentation choices for the draft equity statement, held as
+        /// SOCEREF statement lines that the calculation engine does not read.</summary>
+        private sealed class EquityPresentation
+        {
+            private readonly Dictionary<string, string> labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            private readonly HashSet<string> hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            public bool HideZeroRows;
+
+            public static EquityPresentation Load(int releaseId, int year)
+            {
+                var result = new EquityPresentation();
+                foreach (DataRow row in NORMHelper.Query(
+                    "SELECT LineType,LineCode,LineLabel FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@r " +
+                    "AND StatementCode='SOCEREF' AND IsDeactivated=0 AND LineCode IS NOT NULL",
+                    NORMHelper.P("@r", releaseId)).Rows)
+                {
+                    string type = NORMHelper.Str(row, "LineType"), code = NORMHelper.Str(row, "LineCode");
+                    if (type == "equity-label")
+                        result.labels[code] = (NORMHelper.Str(row, "LineLabel") ?? "").Replace("{year}", year.ToString(CultureInfo.InvariantCulture));
+                    else if (type == "equity-hidden") result.hidden.Add(code);
+                    else if (type == "equity-option" && code == "HIDE_ZERO_ROWS") result.HideZeroRows = true;
+                }
+                return result;
+            }
+
+            public string Label(string code, string fallback)
+            {
+                string value;
+                return labels.TryGetValue(code, out value) && !String.IsNullOrWhiteSpace(value) ? value : fallback;
+            }
+
+            public bool Hidden(string code) { return hidden.Contains(code); }
         }
 
         private sealed class EquityValue

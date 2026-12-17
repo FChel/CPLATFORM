@@ -1061,7 +1061,7 @@ public static class NORMStatementEngine
         DataTable table = NORMHelper.Query(connection, transaction,
             "SELECT StatementLineId,StatementCode,LineCode,SeqNo,CalculationKind,FormulaSpec,LineType,NaturalSign," +
             (HasEmployeeHierarchy(connection, transaction) ? "ParentLineCode" : "NULL AS ParentLineCode") + " FROM dbo.tblNORM_StatementLine " +
-            "WHERE ConfigurationReleaseId = @release AND LineCode IS NOT NULL AND IsDeactivated = 0 AND StatementCode<>'SCFREF' ORDER BY StatementCode,SeqNo",
+            "WHERE ConfigurationReleaseId = @release AND LineCode IS NOT NULL AND IsDeactivated = 0 AND StatementCode NOT IN ('SCFREF','SOCEREF') ORDER BY StatementCode,SeqNo",
             NORMHelper.P("@release", releaseId));
         Dictionary<string, TemplateLine> values = new Dictionary<string, TemplateLine>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < table.Rows.Count; i++)

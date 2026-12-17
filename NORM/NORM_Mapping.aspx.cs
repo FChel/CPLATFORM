@@ -20,6 +20,9 @@ namespace CPlatform.NORM
         protected string UnmappedAccountCount = "—";
         protected string UnmappedAccountLabel = "unmapped accounts";
         protected string NarrativeEditorUrl = "";
+        protected string EditorHtml = "";
+        protected string EditorUnmappedLabel = "";
+        private bool keepEditorInput;
 
         protected string ReturnQuery
         {
@@ -132,6 +135,72 @@ namespace CPlatform.NORM
             }, "Workbook applied", "The mapping changes and their audit evidence have been saved to the draft.");
         }
 
+        protected void SaveEditorButton_Click(object sender, EventArgs e)
+        {
+            try
+            {
+                int releaseId = RequireReleaseId("Select the mapping draft first.");
+                var edits = new System.Collections.Generic.List<NORMMappingEditorEdit>();
+                int count;
+                Int32.TryParse(Request.Form["me_count"], out count);
+                for (int i = 0; i < count && i < 5000; i++)
+                {
+                    string gl = (Request.Form["me_g_" + i] ?? "").Trim();
+                    if (gl.Length == 0) continue;
+                    string cls = (Request.Form["me_c_" + i] ?? "").Trim(), cash = (Request.Form["me_f_" + i] ?? "").Trim();
+                    string original = Request.Form["me_o_" + i] ?? "";
+                    if (original == cls + "|" + cash) continue;
+                    edits.Add(new NORMMappingEditorEdit { GlCode = gl, Classification = cls, CashFlow = cash, Reason = Request.Form["me_r_" + i] ?? "" });
+                }
+                NORMMappingUploadOutcome result = NORMMappingEditor.Apply(releaseId, edits, NORMHelper.CurrentUserId());
+                WarningsAcknowledged.Checked = false;
+                Show("Mapping changes saved", result.ChangedCount.ToString("N0") + " account mapping(s) were changed. The draft has been revalidated. Calculate the draft to see the effect on the statements.", true);
+            }
+            catch (System.Threading.ThreadAbortException) { throw; }
+            catch (NORMMappingEditorException error) { keepEditorInput = true; Show("Mapping changes were not saved", error.Message, false); }
+            catch (Exception error) { keepEditorInput = true; Show("Mapping changes were not saved", NORMErrorHandling.UserMessage(error, System.Web.HttpContext.Current, "Mapping"), false); }
+            BindSelectedRelease();
+        }
+
+        private string RenderEditor(NORMMappingEditorModel model)
+        {
+            var html = new StringBuilder("<input type=\"hidden\" name=\"me_count\" value=\"" + model.Rows.Count.ToString(CultureInfo.InvariantCulture) + "\" />");
+            html.Append("<table><thead><tr><th>G/L account</th><th>Description</th><th class=\"amount\">Balance ($)</th><th>Reporting classification</th><th>Cash-flow classification</th><th>Change reason</th></tr></thead><tbody>");
+            for (int i = 0; i < model.Rows.Count; i++)
+            {
+                NORMMappingEditorRow row = model.Rows[i];
+                string index = i.ToString(CultureInfo.InvariantCulture);
+                bool posted = keepEditorInput && Request.Form["me_g_" + index] == row.GlCode;
+                string cls = posted ? Request.Form["me_c_" + index] ?? "" : row.Classification;
+                string cash = posted ? Request.Form["me_f_" + index] ?? "" : row.CashFlow;
+                string reason = posted ? Request.Form["me_r_" + index] ?? "" : "";
+                html.Append("<tr data-editor-row=\"1\"" + (row.Unmapped ? " class=\"norm-editor-unmapped\" data-unmapped=\"1\"" : "") + ">");
+                html.Append("<td><strong>" + Enc(row.GlCode) + "</strong>" + (row.Unmapped ? "<br /><span class=\"norm-editor-flag\">Unmapped</span>" : "") +
+                    "<input type=\"hidden\" name=\"me_g_" + index + "\" value=\"" + Enc(row.GlCode) + "\" />" +
+                    "<input type=\"hidden\" name=\"me_o_" + index + "\" value=\"" + Enc(row.Classification + "|" + row.CashFlow) + "\" /></td>");
+                html.Append("<td>" + Enc(row.Description) + "</td>");
+                html.Append("<td class=\"amount\">" + (row.Balance.HasValue ? row.Balance.Value.ToString("N2", CultureInfo.GetCultureInfo("en-AU")) : "") + "</td>");
+                html.Append("<td>" + Select("me_c_" + index, model.Classifications, cls, "Reporting classification for G/L " + row.GlCode) + "</td>");
+                html.Append("<td>" + Select("me_f_" + index, model.CashFlows, cash, "Cash-flow classification for G/L " + row.GlCode) + "</td>");
+                html.Append("<td><input type=\"text\" class=\"norm-input\" name=\"me_r_" + index + "\" maxlength=\"500\" value=\"" + Enc(reason) + "\" aria-label=\"Change reason for G/L " + Enc(row.GlCode) + "\" placeholder=\"Needed if changed\" /></td></tr>");
+            }
+            return html.Append("</tbody></table>").ToString();
+        }
+
+        private static string Select(string name, System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>> options, string selected, string label)
+        {
+            var html = new StringBuilder("<select class=\"norm-input\" name=\"" + name + "\" aria-label=\"" + Enc(label) + "\"><option value=\"\">Select&hellip;</option>");
+            bool found = selected.Length == 0;
+            foreach (var option in options)
+            {
+                bool match = String.Equals(option.Key, selected, StringComparison.OrdinalIgnoreCase);
+                found |= match;
+                html.Append("<option value=\"" + Enc(option.Key) + "\"" + (match ? " selected=\"selected\"" : "") + ">" + Enc(option.Value) + "</option>");
+            }
+            if (!found) html.Append("<option value=\"" + Enc(selected) + "\" selected=\"selected\">" + Enc(selected) + "</option>");
+            return html.Append("</select>").ToString();
+        }
+
         protected void ApproveButton_Click(object sender, EventArgs e)
         {
             RunAction(delegate {
@@ -226,7 +295,23 @@ namespace CPlatform.NORM
             }
             if (EmployeeParent.Items.FindByValue(selectedParent) != null) EmployeeParent.SelectedValue = selectedParent;
             if (categories != null) EmployeeCategoriesHtml = RenderEmployeeCategories(categories);
-            DownloadWorkbookLink.Visible = draft; DownloadWorkbookLink.NavigateUrl = "NORM_MappingWorkbook.ashx?release=" + releaseId.ToString(CultureInfo.InvariantCulture);
+            EditorPanel.Visible = false;
+            if (draft)
+            {
+                try
+                {
+                    NORMMappingEditorModel editor = NORMMappingEditor.Load(releaseId);
+                    if (editor.Supported)
+                    {
+                        EditorPanel.Visible = true;
+                        EditorHtml = RenderEditor(editor);
+                        int unmapped = editor.Rows.Count(row => row.Unmapped);
+                        EditorUnmappedLabel = unmapped == 0 ? "All trial balance accounts listed" : unmapped.ToString("N0") + (unmapped == 1 ? " account to map" : " accounts to map");
+                    }
+                }
+                catch (Exception) { EditorPanel.Visible = false; }
+            }
+            DownloadWorkbookLink.Visible = draft;DownloadWorkbookLink.NavigateUrl = "NORM_MappingWorkbook.ashx?release=" + releaseId.ToString(CultureInfo.InvariantCulture);
             ApprovalNote.Text = annual ? "Use Submit and review on the statements to approve this reporting set." : draft ? (IsAdministrator ? "" : "<p class=\"norm-muted\">An active NORM administrator must approve this release.</p>") : "<p class=\"norm-success-copy\">Approved by " + Enc(NORMHelper.Str(release, "ApprovedBy")) + " on " + Enc(Convert.ToString(release["ApprovedUtc"])) + ". This version is locked.</p>";
             RecalculateNote.Text = approved || DraftReviewPanel.Visible ? "" : "<p class=\"norm-muted\">Approval is required before recalculation.</p>";
             ReleaseSummaryHtml = "<strong>" + Enc(NORMHelper.Str(release, "StatusCode")) + " · " + Enc(NORMHelper.Str(release, "VersionCode")) + "</strong><span>Based on " + Enc(NORMHelper.Str(release, "ParentVersion")) + "</span><small>" + Enc(NORMHelper.Str(release, "ChangeReason")) + "</small>";

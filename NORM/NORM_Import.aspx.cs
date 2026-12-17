@@ -124,6 +124,17 @@ namespace CPlatform.NORM
                     }
                     else if (!String.IsNullOrEmpty(outcome.CalculationError))
                     { result.Append("<p>").Append(HttpUtility.HtmlEncode(outcome.CalculationError)).Append("</p>"); }
+                    else
+                    {
+                        object draft = NORMHelper.Scalar("SELECT TOP 1 ConfigurationReleaseId FROM dbo.tblNORM_ConfigurationRelease " +
+                            "WHERE EntityCode=@entity AND FinancialYear=@fy AND StatusCode='Draft' AND IsDeactivated=0 ORDER BY ConfigurationReleaseId DESC",
+                            NORMHelper.P("@entity", accepted.Entity), NORMHelper.P("@fy", accepted.FinancialYear));
+                        int draftId = draft == null || draft == DBNull.Value ? 0 : Convert.ToInt32(draft, CultureInfo.InvariantCulture);
+                        result.Append("<p><strong>Next step:</strong> review the account mapping and calculate the statements. ")
+                            .Append("<a class=\"norm-button\" href=\"NORM_Mapping.aspx")
+                            .Append(draftId > 0 ? "?release=" + draftId.ToString(CultureInfo.InvariantCulture) : "")
+                            .Append("\">Go to mapping and calculate</a></p>");
+                    }
                 }
                 ResultMessage.Text = result.ToString();
                 if (previews[0].UsesAnnualSourceApproval) { ShowAgencyContext(); }
