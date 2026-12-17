@@ -44,7 +44,9 @@ jobs:
           test "$(gh api "$repo/git/commits/$head" --jq .tree.sha)" = "$(gh api "$repo/git/commits/$GITHUB_SHA" --jq .tree.sha)" || {
             echo "The PR tree differs from the merge. Integrate the current UAT branch before release."; exit 1; }
           validation=$(gh api "$repo/actions/workflows/validate-waratah.yml/runs?event=pull_request&head_sha=$head&per_page=100" |
-            jq -er --argjson pr "$number" '[.workflow_runs[] | select(any(.pull_requests[]; .number == $pr))] |
+            jq -er --arg title "WARATAH PR $number at $head" --arg sha "$head" '
+              [.workflow_runs[] | select(.display_title == $title and .head_sha == $sha and
+                .event == "pull_request" and .head_repository.id == 1211196359)] |
               max_by(.run_number) | select(.conclusion == "success") | .id')
           previous=$(gh api "$repo/git/commits/$GITHUB_SHA" --jq '.parents[0].sha')
           [[ "$previous" =~ ^[0-9a-f]{40}$ && "$number" =~ ^[0-9]+$ && "$validation" =~ ^[0-9]+$ ]]

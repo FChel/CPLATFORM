@@ -1,4 +1,5 @@
 name: Validate WARATAH
+run-name: WARATAH PR ${{ github.event.pull_request.number || 'none' }} at ${{ github.event.pull_request.head.sha || github.sha }}
 on:
   pull_request:
     branches: [uat]
