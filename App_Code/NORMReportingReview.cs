@@ -55,7 +55,7 @@ public static class NORMReportingReview
     {
         public int Run, Release, Year, Prior;
         public string Entity, Stream, Exception, Manifest, Inventory, Approval;
-        public bool Annual, Administrator, Rolled;
+        public bool Annual, Administrator, Rolled, NeedsCashOwner, NeedsCashEvidence;
         public List<string> Figures=new List<string>();
         public List<NORMReconciliationDecision> Decisions=new List<NORMReconciliationDecision>();
         public bool Prepare, Review, Approve, Draft, PackIndependent;
@@ -396,14 +396,20 @@ public static class NORMReportingReview
         {
             var owner=Convert.ToString(NORMHelper.Scalar("SELECT BaselineOwner FROM dbo.tblNORM_AnnualSet WHERE ConfigurationReleaseId=@id",NORMHelper.P("@id",v.Release)));
             if(String.IsNullOrWhiteSpace(owner) || !v.Disclosures.Any(d=>d.Code=="CASH-SUPPORT" && v.History.Any(h=>h.Check==d.Code && h.Hash==d.Hash && h.Decision=="Accepted" && String.Equals(h.Actor,owner,StringComparison.OrdinalIgnoreCase))))
+            {
+                v.NeedsCashOwner=true;
                 v.Blockers.Add("Baseline Owner must verify the comparative cash source and accept the cash disclosure.");
+            }
             var codes=NORMHelper.Query("SELECT LineCode FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@r AND StatementCode='SCFREF' AND IsDeactivated=0 AND LineType IN ('cashflow-detail','cashflow-total')",NORMHelper.P("@r",v.Release))
                 .AsEnumerable().Select(r=>NORMHelper.Str(r,"LineCode")).Concat(new[]{"CF_CSH_NET","CF_CSH_OPEN","CF_CSH_CLOSE"});
             var close=lines.AsEnumerable().FirstOrDefault(r=>NORMHelper.Int(r,"CalculationRunId")==prior && NORMHelper.Str(r,"LineCode")=="CF_CSH_CLOSE");
             if(codes.Any(code=>!cash.ContainsKey(code)||!cash[code][1].HasValue) || close==null || close.IsNull("ReportedAmount") ||
                 cash["CF_CSH_CLOSE"][1]!=NORMHelper.Dec(close,"ReportedAmount") || cash["CF_CSH_NET"][1]!=cash["CF_CSH_CLOSE"][1]-cash["CF_CSH_OPEN"][1] ||
                 !v.Disclosures.Any(d=>d.Code=="CASH-SUPPORT" && d.Documented && d.State=="Reviewed"))
+            {
+                v.NeedsCashEvidence=true;
                 v.Blockers.Add("Complete the sourced comparative cash statement, check closing cash and confirm its evidence in review.");
+            }
         }
         foreach(var row in failed)
         {
@@ -434,9 +440,10 @@ public static class NORMReportingReview
             foreach(DataRow row in table.Rows) v.Figures.Add(String.Join(" · ",row.ItemArray.Select(x=>x==DBNull.Value?"—":x is decimal ? ((decimal)x).ToString("N5",CultureInfo.InvariantCulture):Convert.ToString(x))));
         var content=v.Disclosures.Select(d=>new object[]{d.Code,d.Hash,d.Targets.Select(x=>new object[]{x.Kind,x.Key,x.Label,x.Version,x.Original,x.Unit,x.Source,x.Prior,x.Editable,Number(x.Value)}).ToArray(),
             d.Evidence.Where(x=>x.Current).Select(x=>new object[]{x.Id,x.Author,x.RecordedUtc,x.Evidence.Binding,x.Evidence.Result,x.Evidence.Reference,x.Evidence.Reason}).ToArray()}).ToArray();
-        v.Manifest=Serializer().Serialize(new object[]{"Annual statements",v.Entity,v.Stream,v.Year,v.Release,v.Run,v.Prior,v.Inventory,v.PackHash,
-            "Statements",RowValues(lines),"Equity",RowValues(equity),"Adjustments",RowValues(journals),"Cash journals",RowValues(cashEntries),"Published cash (payments positive)",RowValues(adoption),"References",RowValues(refs),external,"Disclosures",content});
-        if(v.Decisions.Count>0) v.Manifest=v.Manifest.Substring(0,v.Manifest.Length-1)+",\"Acknowledgements\","+Serializer().Serialize(v.Decisions)+"]";
+        var manifest=new List<object>{"Annual statements",v.Entity,v.Stream,v.Year,v.Release,v.Run,v.Prior,v.Inventory,v.PackHash,
+            "Statements",RowValues(lines),"Equity",RowValues(equity),"Adjustments",RowValues(journals),"Cash journals",RowValues(cashEntries),"Published cash (payments positive)",RowValues(adoption),"References",RowValues(refs),external,"Disclosures",content};
+        if(v.Decisions.Count>0) manifest.AddRange(new object[]{"Acknowledgements",v.Decisions});
+        v.Manifest=Serializer().Serialize(manifest);
         if(v.PackHash!=null) v.PackHash=NORMCrypto.Sha256(v.Manifest);
     }
 

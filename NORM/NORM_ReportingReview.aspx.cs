@@ -303,7 +303,7 @@ namespace CPlatform.NORM
         {
             html.Append("<h2>Financial reporting approval</h2><p>").Append(Enc(view.PackState)).Append("</p>");
             if(view.Prepare && view.Annual && view.Approval==null)
-                Link(html,"NORM_Statements.aspx?reconcile=soci&run="+run+"&assurance=1","Investigate statement checks");
+                html.Append("<p><a href=\"NORM_Statements.aspx?reconcile=soci&amp;run=").Append(run).Append("&amp;assurance=1\">Investigate statement checks</a></p>");
             html.Append("<details><summary>Approval blockers (").Append(view.Blockers.Count).Append(")</summary><ul>");
             foreach (string blocker in view.Blockers) html.Append("<li>").Append(Enc(blocker)).Append("</li>");
             html.Append("</ul></details><details><summary>Reporting validations and acknowledgement evidence</summary><ul>");

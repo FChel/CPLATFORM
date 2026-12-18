@@ -114,14 +114,20 @@ namespace CPlatform.NORM
                 string detail = failed > 0
                     ? failed.ToString(CultureInfo.InvariantCulture) + " blocking check" + (failed == 1 ? " requires" : "s require") + " attention before accounting sign-off."
                     : (warnings > 0 ? warnings.ToString(CultureInfo.InvariantCulture) + " warning" + (warnings == 1 ? " is" : "s are") + " recorded; no blocking failures." : "All assurance checks passed; open the statements for review.");
-                ControlStatusHtml = "<div class=\"norm-control-status norm-control-status-" + state + "\"><span class=\"norm-status " + state + "\"></span><div><span class=\"norm-kicker\">Selected run \u00B7 " + Enc(Convert.ToString(row["CompletedUtc"])) + "</span><h2>" + heading + "</h2><p>Run " + runId.ToString(CultureInfo.InvariantCulture) + " \u00B7 " + detail + "</p></div><a class=\"norm-button norm-button-small\" href=\"" + LatestStatementsUrl + "\">Review run</a></div>";
-                NextStepsHtml = BuildNextSteps(runId, failed, warnings);
+                if(Draft)
+                {
+                    state="warn";
+                    heading="Draft financial statements";
+                    detail="Open Assurance for outstanding actions, judgements and approval evidence.";
+                }
+                ControlStatusHtml = "<div class=\"norm-control-status norm-control-status-" + state + "\"><span class=\"norm-status " + state + "\"></span><div><span class=\"norm-kicker\">Selected run \u00B7 " + Enc(NORMHelper.Canberra(row["CompletedUtc"])) + "</span><h2>" + heading + "</h2><p>Run " + runId.ToString(CultureInfo.InvariantCulture) + " \u00B7 " + detail + "</p></div><a class=\"norm-button norm-button-small\" href=\"" + LatestStatementsUrl + "\">Review run</a></div>";
+                NextStepsHtml = Draft ? "<a class=\"norm-button\" href=\""+LatestStatementsUrl+"&amp;assurance=1\">Check draft assurance</a>" : BuildNextSteps(runId, failed, warnings);
                 html.Append(Card("Selected run", "Run " + NORMHelper.Int(row, "CalculationRunId").ToString(),
-                    "Import " + NORMHelper.Int(row, "ImportId").ToString() + " completed " + Enc(Convert.ToString(row["CompletedUtc"]))));
+                    "Import " + NORMHelper.Int(row, "ImportId").ToString() + " completed " + Enc(NORMHelper.Canberra(row["CompletedUtc"]))));
                 html.Append(Card("Source rows", NORMHelper.Int(row, "RowCount").ToString("N0"),
                     "Net balance $" + NORMHelper.Dec(row, "NetBalance").ToString("N2")));
-                html.Append(Card("Assurance", NORMHelper.Int(row, "Passed").ToString() + " of " + NORMHelper.Int(row, "Checks").ToString() + " pass",
-                    NORMHelper.Int(row, "Failed") == 0 ? "No blocking failures recorded." : NORMHelper.Int(row, "Failed").ToString() + " checks require attention."));
+                html.Append(Card(Draft?"Raw calculation checks":"Assurance", NORMHelper.Int(row, "Passed").ToString() + " of " + NORMHelper.Int(row, "Checks").ToString() + " pass",
+                    Draft ? "See statement assurance for the current assessment." : NORMHelper.Int(row, "Failed") == 0 ? "No blocking failures recorded." : NORMHelper.Int(row, "Failed").ToString() + " checks require attention."));
                 html.Append(Card("Configuration", Enc(NORMHelper.Str(row, "VersionCode")), "Selected reporting configuration."));
                 BuildLatestActivity(runId, NORMHelper.Int(row, "ImportId"));
                 BuildAuditTrail(runId);
@@ -143,9 +149,12 @@ namespace CPlatform.NORM
             for (int i = 0; i < table.Rows.Count; i++)
             {
                 DataRow row = table.Rows[i];
+                string detail=NORMHelper.Str(row,"DetailText");
+                if(NORMHelper.Str(row,"EventCode")=="IMMATERIAL_DIFFERENCE" && detail.IndexOf(' ')>0)
+                    detail=detail.Substring(detail.IndexOf(' ')+1);
                 html.Append("<article><i></i><div><strong>").Append(Enc(NORMHelper.Str(row, "EventCode").Replace("_", " "))).Append("</strong><span>")
-                    .Append(Enc(NORMHelper.Str(row, "DetailText"))).Append("</span><small>").Append(Enc(NORMHelper.Str(row, "PerformedBy"))).Append(" \u00B7 ")
-                    .Append(Enc(Convert.ToString(row["PerformedUtc"]))).Append("</small></div></article>");
+                    .Append(Enc(detail)).Append("</span><small>").Append(Enc(NORMHelper.Str(row, "PerformedBy"))).Append(" \u00B7 ")
+                    .Append(Enc(NORMHelper.Canberra(row["PerformedUtc"]))).Append("</small></div></article>");
             }
             html.Append("</div>");
             AuditTrailHtml = html.ToString();
@@ -210,7 +219,7 @@ namespace CPlatform.NORM
                     html.Append("<small class=\"norm-run-error\">").Append(Enc(NORMErrorHandling.StoredCalculationFailure(NORMHelper.Str(row, "FailureDetail")))).Append("</small>");
                 }
                 html.Append("</span><span class=\"norm-run-result\">")
-                    .Append(!complete ? Enc(runStatus) : (failed > 0 ? failed.ToString() + " failed" : (warnings > 0 ? warnings.ToString() + " warnings" : "All pass")))
+                    .Append(!complete ? Enc(runStatus) : (failed > 0 ? failed.ToString() + " raw failures" : (warnings > 0 ? warnings.ToString() + " warnings" : "All pass")))
                     .Append("<small>Run ").Append(NORMHelper.Int(row, "CalculationRunId")).Append("</small></span>")
                     .Append(complete ? "</a>" : "</div>");
             }

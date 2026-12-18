@@ -22,7 +22,7 @@
                 <button class="norm-button" type="submit">Open configuration</button>
                 <a href="NORM_Mapping.aspx">Choose a draft to calculate</a>
             </form>
-            <div class="norm-workspace-actions"><small>Accounting · AR07</small><% if(NORMHelper.HasAdminAccess()){ %><a class="norm-button" href="NORM_AdminUsers.aspx">Administration</a><% } %><% if (Draft) { %><a data-open-statements class="norm-button norm-button-dark" href="NORM_Statements.aspx?reconcile=soci<%= Draft ? "&amp;run=" + ActiveRun : "" %>">Reconcile statements</a><% } %><a class="norm-button" href="NORM_Import.aspx">Import trial balance</a><a class="norm-button" href="NORM_SourceHistory.aspx">Source history and originals</a><a class="norm-button" href="<%= ActiveRun == 0 ? "#configuration" : ReportingUrl %>"><%= Draft ? "Disclosure checks" : "Configure reporting set" %></a></div>
+            <div class="norm-workspace-actions"><small>Accounting · AR07.0.1</small><% if(NORMHelper.HasAdminAccess()){ %><a class="norm-button" href="NORM_AdminUsers.aspx">Administration</a><% } %><% if (Draft) { %><a data-open-statements class="norm-button norm-button-dark" href="NORM_Statements.aspx?reconcile=soci<%= Draft ? "&amp;run=" + ActiveRun : "" %>">Reconcile statements</a><% } %><a class="norm-button" href="NORM_Import.aspx">Import trial balance</a><a class="norm-button" href="NORM_SourceHistory.aspx">Source history and originals</a><a class="norm-button" href="<%= ActiveRun == 0 ? "#configuration" : ReportingUrl %>"><%= Draft ? "Disclosure checks" : "Configure reporting set" %></a></div>
         </section>
         <% if (ActiveRun > 0) { %>
         <section class="norm-summary-grid"><%= SummaryHtml %></section>

@@ -414,6 +414,10 @@ namespace CPlatform.NORM
                     try
                     {
                         var review=NORMReportingReview.Load(runId);
+                        if(review.NeedsCashOwner)
+                            AddEnhancementValidation(validations,"CASH_OWNER","FY"+(fy-1)+" · Owner verification of comparative cash","Blocking","Fail","Verify the published source and accept the cash disclosure in Submit and review.");
+                        if(review.NeedsCashEvidence)
+                            AddEnhancementValidation(validations,"CASH_EVIDENCE","FY"+(fy-1)+" · Comparative cash evidence or review outstanding","Blocking","Fail","Check closing cash and record the published comparative source.");
                         var outstanding=review.Disclosures.Where(d=>!d.Documented || d.State!="Reviewed").Select(d=>new {
                             code=d.Code, label=d.Destination+" · "+d.Title, evidence=!d.Documented
                         }).ToList();
@@ -434,7 +438,7 @@ namespace CPlatform.NORM
                     string code=Convert.ToString(item["code"]);
                     if(Equals(item["result"],"Pass")) continue;
                     var d=choices.FirstOrDefault(x=>x.Code==code && (!item.ContainsKey("year") || Equals(item["year"],x.Year)));
-                    if(d!=null) item["decision"]=d;
+                    if(d!=null) { item["decision"]=d; item["year"]=d.Year; }
                     if(d!=null || code=="DRAFT_MAPPING_REVIEW")
                     {
                         item["rawResult"]=item["result"];

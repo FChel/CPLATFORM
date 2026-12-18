@@ -299,6 +299,11 @@ public static class NORMHelper
     [ThreadStatic] private static OleDbConnection reportingReadConnection;
     [ThreadStatic] private static OleDbTransaction reportingReadTransaction;
 
+    public static string Canberra(object utc)
+    {
+        return utc==null || utc==DBNull.Value ? "" : Canberra(Convert.ToDateTime(utc,CultureInfo.InvariantCulture).ToString("u",CultureInfo.InvariantCulture));
+    }
+
     public static string Canberra(string utc)
     {
         DateTime stamp;

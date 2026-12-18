@@ -83,6 +83,17 @@
       }
     });
     if(reconciliation){
+      var returnKey="normReviewReturn."+data.meta.runId;
+      document.addEventListener("click",function(e){
+        if(e.target.closest('a[href*="NORM_ReportingReview.aspx"],a[href*="NORM_Reporting.aspx"]'))
+          sessionStorage.setItem(returnKey,JSON.stringify({hash:location.hash,y:window.scrollY}));
+      });
+      var last=JSON.parse(sessionStorage.getItem(returnKey)||"null");
+      sessionStorage.removeItem(returnKey);
+      if(last && !location.hash && /NORM_Reporting(Review)?\.aspx/i.test(document.referrer) && !new URLSearchParams(location.search).has("assurance")){
+        if(/^#(soce|sofp|scf|soci|note-[a-z0-9-]+)$/.test(last.hash))history.replaceState(null,"",location.pathname+location.search+last.hash);
+        window.addEventListener("load",function(){window.scrollTo(0,last.y);});
+      }
       document.querySelector(".ar-nav").insertAdjacentHTML("beforeend",'<select aria-label="Go to supporting note" id="noteJump"><option value="">Supporting notes</option>'+
         reconciliationNotes.map(function(n){return '<option value="'+noteId(n.note)+'">'+esc(n.note+' · '+n.title)+'</option>';}).join("")+'</select>');
       byId("noteJump").onchange=function(){if(this.value)location.hash=this.value;};
@@ -1436,12 +1447,16 @@
       return '<p>'+esc(t.label)+' · <a href="'+(t.evidence?'NORM_Reporting.aspx?evidence=1&amp;':'NORM_ReportingReview.aspx?')+
         'run='+run+'&amp;check='+encodeURIComponent(t.code)+(t.evidence?'':'#disclosure')+'">'+(t.evidence?'Record evidence':'Review disclosure')+'</a></p>';
     }).join("")+'</details>';
+    if(code==="CASH_OWNER")return ' <a href="NORM_ReportingReview.aspx?run='+run+'&amp;check=CASH-SUPPORT#disclosure">Review cash disclosure</a>';
+    if(code==="CASH_EVIDENCE")return ' <a href="NORM_Reporting.aspx?run='+run+'&amp;evidence=1&amp;check=CASH-SUPPORT">Check cash evidence</a>';
     if(/^DISCLOSURE_/.test(code))return ' <a href="NORM_Reporting.aspx?run='+run+'&amp;evidence=1&amp;check='+encodeURIComponent(code.slice(11))+'">Check disclosure</a>';
     if(/^(DRAFT_MAPPING_REVIEW|REVIEW_|CASH_JOURNAL_APPROVAL)/.test(code))return ' <a href="NORM_ReportingReview.aspx?run='+run+'">Submit and review</a>';
     if(/TRIAL_BALANCE|^TB_/.test(code))return ' <a href="NORM_SourceHistory.aspx">Check source imports</a>';
     var cash=/^CASH_FLOW/.test(code),equity=/EQUITY/.test(code);
+    if(!accounting && !data.baseline)return go(code.indexOf("CASH")>=0?"scf":equity?"soce":"soci","Inspect statement","statementDocument");
     if(!accounting)return ' <a href="NORM_Statements.aspx?run='+run+'&amp;reconcile=soci#'+(cash?'scf':equity?'soce':'soci')+'">Investigate</a>';
     if(/MAPPING|UNMAPPED|CLASSIFICATION/.test(code))return go(cash?"scf":"soci","Check mappings","configuredMappings");
+    if(code==="CASH_FLOW_SOURCE")return go("scf","Inspect cash sources","adopt","CF_CSH_OPEN");
     if(cash)return go("scf","Inspect cash flows","statementDocument","CF_CSH_RECON");
     if(equity)return go("soce","Inspect equity","equityEvidence");
     return ' <a href="NORM_Reporting.aspx?run='+run+'&amp;evidence=1">Check reporting inputs</a>';
@@ -1449,7 +1464,7 @@
   function decisionForm(d){
     if(d.Accepted)return '<p>'+esc(d.Evidence)+'</p>';
     if(!accounting)return "";
-    return '<p>Published total agrees. Review all listed differences before sign-off. Recalculation or new references invalidate this judgement.</p>'+
+    return '<p>Published total agrees. Consider all differences together and any qualitative impact. Recalculation or new references require fresh judgement.</p>'+
       '<label>Why are these differences immaterial?<textarea rows="2" maxlength="500"></textarea></label>'+
       '<button type="button" class="norm-button" data-ack="'+esc(d.Key)+'">Acknowledge as immaterial</button><span role="alert"></span>';
   }
@@ -1463,10 +1478,13 @@
           var d=v.decision;
           return '<article class="norm-validation '+["fail","warning","pass"][i]+'" id="'+esc(decisionId(v))+'"><div><strong>'+esc(v.label)+'</strong> '+
             (d?(d.Accepted?"Acknowledged":"Judgement required"):"")+
-            (i===2?"":actionFor(v))+(d?'<p>'+esc(d.Summary)+'</p>'+decisionForm(d):'')+
+            (i===2?"":actionFor(v))+(d?(d.Accepted?"":'<p>'+esc(d.Summary).split(". ").join("</p><p>")+'</p>')+decisionForm(d):'')+
             '<details><summary>Check evidence</summary>'+esc(v.detail)+'<br><small>'+esc(v.code+" · "+v.severity+" · "+(v.rawResult||v.result))+'</small></details></div></article>';
         }).join("")+'</details>';
     }).join("");
+    byId("validationList").oninput=function(e){
+      if(e.target.tagName==="TEXTAREA")e.target.closest("article").querySelector("[role=alert]").textContent="";
+    };
     byId("validationList").onclick=function(e){
       var b=e.target.closest("[data-ack]");
       if(!b)return;
@@ -1640,7 +1658,7 @@
       '<label>Financial classification<select id="directMapTarget"><option value="">Choose classification</option><option value="~">Keep financial mapping</option>' +
       mappingOptions(accounting.options) + '</select></label><label>Cash-flow classification<select id="directMapCash">' +
       '<option value="~">Keep existing</option><option value="">Clear classification</option>' +
-      mappingOptions(accounting.cashOptions) + '</select></label><label>Reason<input id="directMapReason" maxlength="500"></label>' +
+      mappingOptions(accounting.cashOptions) + '</select></label><label>Reason for mapping change<input id="directMapReason" maxlength="500"></label>' +
       '<button type="button" id="directMapSave">Save mapping and recalculate</button><p role="alert" id="directMapError"></p></details>' : '';
     var roundingEdit = accounting && accounting.installed && rounded.canRound ?
       '<details class="norm-accounting-controls"><summary>Presentation rounding adjustment</summary>' +
@@ -1682,6 +1700,7 @@
       byId("removeRounding").onclick = function () { saveRounding("0"); };
     }
     if (editors) {
+      byId("directMapReason").closest("details").oninput=function(){byId("directMapError").textContent="";};
       byId("directMapGl").onchange = function () {
         var selected = this.value;
         var current = editable.filter(function (account) { return account.gl === selected; })[0];
@@ -1750,6 +1769,12 @@
         return;
       }
       if(restore.hash!==location.hash)return;
+      if(restore.run!==data.meta.runId && /^(map|equityMap)$/.test(restore.action) && byId("mappingSearch") && restore.fields.accountingGl){
+        byId("configuredMappings").open=true;
+        byId("mappingSearch").value=restore.fields.accountingGl;
+        byId("mappingSearch").oninput();
+        byId("mappingCount").textContent+=" · Mapping saved and recalculated.";
+      }
       if(restore.action==="reference" && rejected && byId("refYear") && !/saved/i.test(byId("accountingMessage").textContent)){
         byId("refYear").value=rejected.referenceYear;
         byId("refVersion").value=rejected.version;
@@ -1757,7 +1782,7 @@
         byId("refLines").value=rejected.figures;
         byId("refYear").closest("details").open=true;
       }
-      if(restore.run!==data.meta.runId && /^(map|equityMap|rounding|opening)$/.test(restore.action)){
+      if(restore.run!==data.meta.runId && /^(map|equityMap|rounding|opening|adoptEquity)$/.test(restore.action)){
         byId("runReadiness").insertAdjacentHTML("afterend",'<p role="status">Change saved and statements recalculated.</p>');
       }
       window.scrollTo(0,restore.y);

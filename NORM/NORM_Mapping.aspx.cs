@@ -227,7 +227,7 @@ namespace CPlatform.NORM
             if (EmployeeParent.Items.FindByValue(selectedParent) != null) EmployeeParent.SelectedValue = selectedParent;
             if (categories != null) EmployeeCategoriesHtml = RenderEmployeeCategories(categories);
             DownloadWorkbookLink.Visible = draft; DownloadWorkbookLink.NavigateUrl = "NORM_MappingWorkbook.ashx?release=" + releaseId.ToString(CultureInfo.InvariantCulture);
-            ApprovalNote.Text = annual ? "Use Submit and review on the statements to approve this reporting set." : draft ? (IsAdministrator ? "" : "<p class=\"norm-muted\">An active NORM administrator must approve this release.</p>") : "<p class=\"norm-success-copy\">Approved by " + Enc(NORMHelper.Str(release, "ApprovedBy")) + " on " + Enc(Convert.ToString(release["ApprovedUtc"])) + ". This version is locked.</p>";
+            ApprovalNote.Text = annual ? "Use Submit and review on the statements to approve this reporting set." : draft ? (IsAdministrator ? "" : "<p class=\"norm-muted\">An active NORM administrator must approve this release.</p>") : "<p class=\"norm-success-copy\">Approved by " + Enc(NORMHelper.Str(release, "ApprovedBy")) + " on " + Enc(NORMHelper.Canberra(release["ApprovedUtc"])) + ". This version is locked.</p>";
             RecalculateNote.Text = approved || DraftReviewPanel.Visible ? "" : "<p class=\"norm-muted\">Approval is required before recalculation.</p>";
             ReleaseSummaryHtml = "<strong>" + Enc(NORMHelper.Str(release, "StatusCode")) + " · " + Enc(NORMHelper.Str(release, "VersionCode")) + "</strong><span>Based on " + Enc(NORMHelper.Str(release, "ParentVersion")) + "</span><small>" + Enc(NORMHelper.Str(release, "ChangeReason")) + "</small>";
 
@@ -280,8 +280,8 @@ namespace CPlatform.NORM
             foreach (DataRow row in categories.Rows)
                 html.Append("<article><strong>Category change</strong><p>").Append(Enc(NORMHelper.Str(row, "DetailText")))
                     .Append("</p><small>").Append(Enc(NORMHelper.Str(row, "PerformedBy"))).Append(" · ")
-                    .Append(Enc(Convert.ToString(row["PerformedUtc"]))).Append("</small></article>");
-            foreach (DataRow row in table.Rows) html.Append("<article><strong>").Append(Enc(NORMHelper.Str(row, "GlCode"))).Append("</strong><span>").Append(Enc(NORMHelper.Str(row, "BeforeStatementLine"))).Append(" &rarr; ").Append(Enc(NORMHelper.Str(row, "AfterStatementLine"))).Append("</span><p>").Append(Enc(NORMHelper.Str(row, "ChangeReason"))).Append("</p><small>").Append(Enc(NORMHelper.Str(row, "ChangedBy"))).Append(" · ").Append(Enc(Convert.ToString(row["ChangedUtc"]))).Append(" · SHA-256 ").Append(Enc(NORMHelper.Str(row, "WorkbookHash").Substring(0, 12))).Append("…</small></article>");
+                    .Append(Enc(NORMHelper.Canberra(row["PerformedUtc"]))).Append("</small></article>");
+            foreach (DataRow row in table.Rows) html.Append("<article><strong>").Append(Enc(NORMHelper.Str(row, "GlCode"))).Append("</strong><span>").Append(Enc(NORMHelper.Str(row, "BeforeStatementLine"))).Append(" &rarr; ").Append(Enc(NORMHelper.Str(row, "AfterStatementLine"))).Append("</span><p>").Append(Enc(NORMHelper.Str(row, "ChangeReason"))).Append("</p><small>").Append(Enc(NORMHelper.Str(row, "ChangedBy"))).Append(" · ").Append(Enc(NORMHelper.Canberra(row["ChangedUtc"]))).Append(" · SHA-256 ").Append(Enc(NORMHelper.Str(row, "WorkbookHash").Substring(0, 12))).Append("…</small></article>");
             return html.Append("</div>").ToString();
         }
 

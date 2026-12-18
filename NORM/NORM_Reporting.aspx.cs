@@ -229,7 +229,7 @@ namespace CPlatform.NORM
                     var captured = row.Evidence;
                     string state = !row.Current ? "Superseded context" : i == 0 ? "Latest record for this context" : "Earlier record for this context";
                     html.Append("<li><strong>").Append(Enc("Evidence #" + row.Id + " \u00b7 " + state)).Append("</strong><p>")
-                        .Append(Enc("Run #" + captured.Run + " / comparative #" + captured.ComparativeRun + " \u00b7 " + row.Author + " \u00b7 " + row.RecordedUtc))
+                        .Append(Enc("Run #" + captured.Run + " / comparative #" + captured.ComparativeRun + " \u00b7 " + row.Author + " \u00b7 " + NORMHelper.Canberra(row.RecordedUtc)))
                         .Append("</p><p>").Append(Enc("Preparer result: " + captured.Result + ". " + captured.Reason))
                         .Append("</p><p>").Append(Enc("Evidence reference: " + captured.Reference))
                         .Append("</p><p>").Append(Enc(captured.Automated)).Append("</p></li>");

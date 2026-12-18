@@ -82,7 +82,17 @@
         .norm-reconciliation #runReadiness,.norm-reconciliation #reviewLinks,.norm-reconciliation .ar-nav {padding:6px 12px;margin-bottom:6px}
         .ar-nav {align-items:center}
         .ar-nav select {max-width:min(100%,20rem)}
-        .norm-reconciliation .norm-assurance {grid-row:2}
+        .norm-reconciliation .norm-assurance {grid-row:2;display:block}
+        .norm-reconciliation .norm-document-wrap {padding:12px 14px}
+        .norm-reconciliation #runReadiness {max-width:1120px}
+        .norm-reconciliation .norm-document {min-height:0;padding:14px 20px}
+        .norm-reconciliation .norm-document-head h1 {font-size:1.55rem;margin:5px 0}
+        .norm-reconciliation .norm-document-head p {margin:3px 0}
+        .norm-reconciliation .norm-document-meta {margin:4px auto}
+        .norm-reconciliation .norm-document-head .norm-kicker {font-size:11px}
+        .norm-reconciliation #reviewLinks:not(:has(details[open])) {display:flex;gap:4px 22px;flex-wrap:wrap}
+        .norm-reconciliation .norm-table-scroll {margin-top:8px}
+        .assurance-group [role=alert] {color:#922c20}
         [data-jump], [data-go] {color:#145443;background:white;border:1px solid #9cbab1;border-radius:5px}
         .norm-reconciliation .norm-document details>summary {font-size:14px}
         .norm-reconciliation #statementDocument tr:focus {outline:2px solid #408466}
@@ -202,7 +212,7 @@
     <div id="printBook" class="norm-print-book" aria-hidden="true"></div>
 
     <script>window.NORM_DATA = <%= NormDataJson %>;</script>
-    <script src="../js/norm.js?v=AR07"></script>
+    <script src="../js/norm.js?v=AR07-2"></script>
 </form>
 </body>
 </html>
