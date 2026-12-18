@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Preparer workspace</title>
-    <link rel="stylesheet" href="../css/norm.css?v=20261218-3" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261218-4" />
 </head>
 <body class="norm-page">
 <div id="form1">
@@ -62,7 +62,7 @@
             <aside class="norm-panel"><div class="norm-panel-head"><div><span class="norm-kicker">Audit trail</span><h2>Who changed what and when</h2></div></div><%= AuditTrailHtml %></aside>
         </section>
         <section class="norm-panel norm-process-panel"><div class="norm-panel-head"><div><span class="norm-kicker">Proof-engine workflow</span><h2>What NORM controls</h2></div></div>
-            <div class="norm-process-cards"><article><b>1</b><strong>Immutable import</strong><p>Source file, rows and fingerprints retained.</p></article><article><b>2</b><strong>Entity rules</strong><p>Profile selections drive the required PRIMA content.</p></article><article><b>3</b><strong>Versioned mapping</strong><p>Only approved configuration releases calculate.</p></article><article><b>4</b><strong>Statements and notes</strong><p>Every amount retains its contributing rows and policy context.</p></article><article><b>5</b><strong>Team workflow</strong><p>Preparation and review cover statements, Audit Committee and annual report modules.</p></article><article><b>6</b><strong>Assurance and replay</strong><p>Face and note controls, disclosure completeness and audited comparisons run together.</p></article></div>
+            <div class="norm-process-cards"><article><b>1</b><strong>Immutable import</strong><p>Source file, rows and fingerprints retained.</p></article><article><b>2</b><strong>Entity rules</strong><p>Profile selections drive the required PRIMA content.</p></article><article><b>3</b><strong>Versioned mapping</strong><p>Each mapping is versioned; drafts can be calculated and reviewed.</p></article><article><b>4</b><strong>Statements and notes</strong><p>Every amount retains its contributing rows and policy context.</p></article><article><b>5</b><strong>Team workflow</strong><p>Preparation and review cover statements, Audit Committee and annual report modules.</p></article><article><b>6</b><strong>Assurance and replay</strong><p>Face and note controls, disclosure completeness and audited comparisons run together.</p></article></div>
         </section>
         </details>
         </details>

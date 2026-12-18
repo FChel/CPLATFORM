@@ -4,7 +4,7 @@
 <head runat="server">
     <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>NORM - Edit mapping workbook</title>
-    <link rel="stylesheet" href="../css/norm.css?v=20261218-3" /><link rel="stylesheet" href="../css/norm-mapping.css" /><link rel="stylesheet" href="../css/norm-mapping-simplified.css" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261218-4" /><link rel="stylesheet" href="../css/norm-mapping.css" /><link rel="stylesheet" href="../css/norm-mapping-simplified.css" />
 </head>
 <body class="norm-page">
 <form id="form1" runat="server" enctype="multipart/form-data">
@@ -15,15 +15,15 @@
     <%= NORMWorkflow.StepBar(NORMWorkflow.Mapping, CurrentReleaseId, 0) %>
     <main class="norm-mapping-shell">
         <section class="norm-mapping-hero">
-            <div><span class="norm-kicker">Account mapping</span><h1>Edit mapping workbook</h1><p>Select the agency and financial year, then edit the mappings on screen, or download the workbook and make your changes in Excel.</p></div>
+            <div><span class="norm-kicker">Account mapping</span><h1>Edit mapping workbook</h1><p>Choose the entity and financial year, then edit the mappings on screen, or download the workbook and make your changes in Excel.</p></div>
             <aside class="norm-unmapped-callout"><strong><%= UnmappedAccountCount %></strong><span><%= UnmappedAccountLabel %></span><small>Each G/L account is counted once across the applicable trial balances.</small></aside>
         </section>
         <asp:Panel ID="MessagePanel" runat="server" Visible="false" CssClass="norm-alert"><strong><asp:Literal ID="MessageTitle" runat="server" /></strong><asp:Literal ID="MessageText" runat="server" /></asp:Panel>
         <section class="norm-mapping-card">
-            <asp:Label runat="server" AssociatedControlID="MappingContextList" Text="Agency and financial year" />
+            <asp:Label runat="server" AssociatedControlID="MappingContextList" Text="Entity and financial year" />
             <asp:DropDownList ID="MappingContextList" runat="server" CssClass="norm-input" AutoPostBack="true" OnSelectedIndexChanged="MappingContextList_Changed" />
             <asp:Panel ID="BlankWorkbookPanel" runat="server" Visible="false">
-                <p>Download a blank workbook, or open a mapping draft for the selected agency and year.</p>
+                <p>Download a blank workbook, or open a mapping draft for the selected entity and year.</p>
                 <a class="norm-button" href="NORM_MappingWorkbook.ashx?blank=1">Download blank workbook</a>
                 <asp:Button ID="CreateInitialDraftButton" runat="server" Text="Create initial mapping draft" CssClass="norm-button" Visible="false" OnClick="CreateInitialDraftButton_Click" />
             </asp:Panel>

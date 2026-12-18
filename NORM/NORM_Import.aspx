@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Import trial balance</title>
-    <link rel="stylesheet" href="../css/norm.css?v=20261218-3" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261218-4" />
     <link rel="stylesheet" href="../css/norm-import.css" />
 </head>
 <body class="norm-page">
@@ -28,14 +28,14 @@
             </asp:Panel>
             <asp:Panel ID="ResultPanel" runat="server" EnableViewState="false" Visible="false" CssClass="norm-alert"><asp:Literal ID="ResultMessage" runat="server" /></asp:Panel>
             <asp:Panel ID="AgencySelector" runat="server">
-                <asp:Label runat="server" AssociatedControlID="AgencyList" Text="Agency" />
+                <asp:Label runat="server" AssociatedControlID="AgencyList" Text="Entity" />
                 <asp:DropDownList ID="AgencyList" runat="server" CssClass="norm-input" AutoPostBack="true" OnSelectedIndexChanged="AgencyList_Changed" />
             </asp:Panel>
             <asp:Literal ID="AgencyContext" runat="server" />
             <div id="BatchImport">
-                <label for="TrialBalanceFile">Authoritative trial balance files</label>
-                <div class="norm-file-box"><asp:FileUpload ID="TrialBalanceFile" runat="server" AllowMultiple="true" CssClass="norm-file-input" /><small>Select one or more files for the selected agency. NORM identifies each layout and financial year from its contents and shows its applicable configuration and coverage. Combined maximum 100 MB, subject to the site upload limit.</small></div>
-                <p class="norm-transition-method">Existing sources for the same agency, year, company, ledger and reporting stream require explicit replacement confirmation.</p>
+                <label for="TrialBalanceFile">Trial balance files</label>
+                <div class="norm-file-box"><asp:FileUpload ID="TrialBalanceFile" runat="server" AllowMultiple="true" CssClass="norm-file-input" /><small>Choose one or more files for this entity. NORM reads the layout and financial year from each file and shows what it found before anything is saved. Up to 100 MB in total.</small></div>
+                <p class="norm-transition-method">If a file replaces one already loaded for the same entity, year and stream, you will be asked to confirm the replacement.</p>
             </div>
             <div class="norm-form-actions"><asp:Button ID="ImportButton" runat="server" Text="Inspect files" CssClass="norm-button" OnClick="ImportButton_Click" /></div>
             <asp:Panel ID="PreviewPanel" runat="server" EnableViewState="false" Visible="false">

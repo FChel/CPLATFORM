@@ -227,9 +227,9 @@ namespace CPlatform.NORM
                     ? "AUD dollars (multiplier 1), positive source debit and credit sides"
                     : "AUD dollars (multiplier 1); ending balances debit-positive / credit-negative" },
                 { "Configuration", preview.ConfigurationVersion + (preview.ReleaseId > 0 ? " (release " + preview.ReleaseId + ")" : "") },
-                { "Agency", preview.Entity }, { "Financial year", preview.FinancialYear.ToString() },
+                { "Entity", preview.Entity }, { "Financial year", preview.FinancialYear.ToString() },
                 { "Company", preview.Companies }, { "Ledger", preview.Ledgers }, { "Reporting stream", preview.ReportingStreams },
-                { "Source status", preview.Population.ReportingStream == null ? "Unresolved" : preview.HasReplacement ? "Replacement of accepted population" : "New source population" },
+                { "Source status", preview.Population.ReportingStream == null ? "Unresolved" : preview.HasReplacement ? "Replaces a file already loaded" : "New file" },
                 { "Periods", preview.PeriodStart.ToString("00") + "\u2013" + preview.PeriodEnd.ToString("00") },
                 { "Actual coverage", preview.CoverageStart.HasValue && preview.CoverageEnd.HasValue
                     ? preview.CoverageStart.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + " to " + preview.CoverageEnd.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
@@ -245,7 +245,7 @@ namespace CPlatform.NORM
                 html.Append("<div><dt>").Append(HttpUtility.HtmlEncode(fields[i,0]))
                     .Append("</dt><dd>").Append(HttpUtility.HtmlEncode(fields[i,1])).Append("</dd></div>");
             }
-            html.Append("</dl><p>").Append(preview.CanAccept ? "Source validation passed. This upload has not been accepted." : "Source validation failed. Acceptance is disabled.").Append("</p>");
+            html.Append("</dl><p>").Append(preview.CanAccept ? "Checks passed. Nothing is saved until you accept the file." : "Checks failed, so this file cannot be accepted. See the errors below.").Append("</p>");
             html.Append("<ul><li>Content layout recognised. Identity, coverage and population validation: ")
                 .Append(preview.Errors.Count == 0 ? "Pass" : "Fail; see errors below").Append("</li>");
             if (preview.Layout == "Multi-company trial balance") { html.Append("<li>Detail reconciles to company and grand-total controls: Pass</li>"); }
@@ -278,7 +278,7 @@ namespace CPlatform.NORM
             IList<string> agencies = NORMImportService.ImportAgencies();
             AgencyList.Items.Clear();
             AgencySelector.Visible = agencies.Count > 1;
-            if (agencies.Count > 1) { AgencyList.Items.Add(new ListItem("Select an agency", "")); }
+            if (agencies.Count > 1) { AgencyList.Items.Add(new ListItem("Choose an entity", "")); }
             foreach (string agency in agencies) { AgencyList.Items.Add(new ListItem(agency, agency)); }
             ImportButton.Enabled = agencies.Count > 0;
         }

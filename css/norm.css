@@ -331,3 +331,12 @@ a.norm-flow-step:hover{border-color:var(--norm-orange);box-shadow:0 4px 12px rgb
 .norm-history-filters select{grid-row:2;margin:0}
 .norm-history-filters button{grid-row:2;grid-column:3;margin:0}
 @media (max-width:900px){.norm-history-filters{grid-template-columns:1fr}.norm-history-filters label,.norm-history-filters select,.norm-history-filters button{grid-row:auto;grid-column:auto}}
+.norm-table-wrap{overflow-x:auto;max-width:100%}
+.norm-page .norm-muted{color:var(--norm-muted)}
+.norm-panel table{max-width:100%}
+.norm-panel{overflow-wrap:anywhere}
+@media (max-width:1300px){.norm-flow-step strong{white-space:normal;overflow:visible;line-height:1.2}}
+@media (max-width:900px){.norm-flow{padding:10px 16px}.norm-flow-context{flex-wrap:wrap}.norm-flow-context strong{flex:1 0 100%}.norm-flow-context a{margin-left:0}}
+@media (max-width:700px){.norm-home-steps{padding:16px}.norm-home-steps>header{display:block}.norm-home-steps>header p{margin-top:6px}
+.norm-home-steps .norm-home-step{flex-wrap:wrap}.norm-home-steps .norm-home-step>div{flex:1 1 calc(100% - 60px)}
+.norm-home-steps .norm-home-step>a.norm-button{flex:1 1 100%!important;margin-top:8px!important}}

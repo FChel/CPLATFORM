@@ -77,7 +77,7 @@ namespace CPlatform.NORM
                 "SELECT EntityCode,FinancialYear FROM dbo.tblNORM_ReportingEntity WHERE IsDeactivated=0 " +
                 "UNION SELECT EntityCode,FinancialYear FROM dbo.tblNORM_ConfigurationRelease " +
                 "WHERE IsDeactivated=0 AND StatusCode IN ('Draft','Approved') ORDER BY FinancialYear DESC,EntityCode");
-            MappingContextList.Items.Add(new ListItem("Select agency and financial year", ""));
+            MappingContextList.Items.Add(new ListItem("Choose entity and financial year", ""));
             foreach (DataRow context in contexts.Rows)
             {
                 string entity = NORMHelper.Str(context, "EntityCode");

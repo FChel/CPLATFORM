@@ -123,9 +123,9 @@ namespace CPlatform.NORM
         {
             int changeRelease = ActiveRelease;
             LatestActivityHtml = NORMImportChanges.Cards(importId, changeRelease) +
-                "<p>Review each accepted population's source versions, structural changes and signed balance movements.</p>" +
+                "<p>See every version of this file, what changed and download the originals.</p>" +
                 "<a class=\"norm-button\" href=\"NORM_SourceHistory.aspx?import=" + importId.ToString(CultureInfo.InvariantCulture) +
-                "\">Review this import's source history</a> <a href=\"NORM_SourceHistory.aspx\">Select another population, including sources without a calculation</a>";
+                "\">Open source history</a> <a href=\"NORM_SourceHistory.aspx\">See all files for this entity and year</a>";
         }
         private void BuildAuditTrail(int runId)
         {
@@ -217,7 +217,7 @@ namespace CPlatform.NORM
                 "(SELECT COUNT(*) FROM dbo.tblNORM_AccountMap m WHERE m.ConfigurationReleaseId = c.ConfigurationReleaseId AND m.IsDeactivated = 0) AS MappingCount," +
                 "(SELECT COUNT(*) FROM dbo.tblNORM_StatementLine s WHERE s.ConfigurationReleaseId = c.ConfigurationReleaseId AND s.IsDeactivated = 0) AS LineCount " +
                 "FROM dbo.tblNORM_ConfigurationRelease c WHERE c.IsDeactivated = 0 ORDER BY c.FinancialYear DESC,c.EntityCode,c.VersionCode DESC");
-            if (table.Rows.Count == 0) { ReleasesHtml = "<div class=\"norm-empty\">No configuration releases installed.</div>"; return; }
+            if (table.Rows.Count == 0) { ReleasesHtml = "<div class=\"norm-empty\">No entity has been set up yet. Start with Reporting framework set-up.</div>"; return; }
             StringBuilder html = new StringBuilder("<div class=\"norm-release-list\">");
             for (int i = 0; i < table.Rows.Count; i++)
             {
