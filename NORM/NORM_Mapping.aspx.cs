@@ -76,7 +76,7 @@ namespace CPlatform.NORM
             DataTable contexts = NORMHelper.Query(
                 "SELECT EntityCode,FinancialYear FROM dbo.tblNORM_ReportingEntity WHERE IsDeactivated=0 " +
                 "UNION SELECT EntityCode,FinancialYear FROM dbo.tblNORM_ConfigurationRelease " +
-                "WHERE IsDeactivated=0 AND StatusCode IN ('Draft','Approved') ORDER BY FinancialYear DESC,EntityCode");
+                "WHERE IsDeactivated=0 AND StatusCode IN ('Draft','Approved') AND EntityCode IN (SELECT EntityCode FROM dbo.tblNORM_ReportingEntity WHERE IsDeactivated=0) ORDER BY FinancialYear DESC,EntityCode");
             MappingContextList.Items.Add(new ListItem("Choose entity and financial year", ""));
             foreach (DataRow context in contexts.Rows)
             {

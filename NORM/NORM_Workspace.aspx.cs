@@ -56,7 +56,7 @@ namespace CPlatform.NORM
                 }
                 options.Append("<option value='").Append(run).Append(run == id ? "' selected>" : "'>")
                     .Append(Enc(entity + " FY" + row["FinancialYear"] + " · " + row["StreamName"] + " · " +
-                        row["StatusCode"] + " " + NORMHelper.VersionLabel(row["VersionCode"]) + " · Run " + run)).Append("</option>");
+                        Convert.ToString(row["StatusCode"]).ToLowerInvariant() + " " + NORMHelper.VersionLabel(row["VersionCode"]) + " · calculation " + run)).Append("</option>");
             }
             Options = options.ToString();
             if (ActiveRun > 0) Session[key] = ActiveRun;
@@ -216,7 +216,7 @@ namespace CPlatform.NORM
                 "SELECT c.ConfigurationReleaseId,c.FinancialYear,c.EntityCode,c.VersionCode,c.ReleaseLabel,c.StatusCode,c.ApprovedBy,c.ApprovedUtc," +
                 "(SELECT COUNT(*) FROM dbo.tblNORM_AccountMap m WHERE m.ConfigurationReleaseId = c.ConfigurationReleaseId AND m.IsDeactivated = 0) AS MappingCount," +
                 "(SELECT COUNT(*) FROM dbo.tblNORM_StatementLine s WHERE s.ConfigurationReleaseId = c.ConfigurationReleaseId AND s.IsDeactivated = 0) AS LineCount " +
-                "FROM dbo.tblNORM_ConfigurationRelease c WHERE c.IsDeactivated = 0 ORDER BY c.FinancialYear DESC,c.EntityCode,c.VersionCode DESC");
+                "FROM dbo.tblNORM_ConfigurationRelease c WHERE c.IsDeactivated = 0 AND c.EntityCode IN (SELECT e.EntityCode FROM dbo.tblNORM_ReportingEntity e WHERE e.IsDeactivated=0) ORDER BY c.FinancialYear DESC,c.EntityCode,c.VersionCode DESC");
             if (table.Rows.Count == 0) { ReleasesHtml = "<div class=\"norm-empty\">No entity has been set up yet. Start with Reporting framework set-up.</div>"; return; }
             StringBuilder html = new StringBuilder("<div class=\"norm-release-list\">");
             for (int i = 0; i < table.Rows.Count; i++)
