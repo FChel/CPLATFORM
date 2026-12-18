@@ -29,12 +29,19 @@
         .norm-accounting-controls input, .norm-accounting-controls select { max-width: 100%; padding: 6px; }
         .norm-accounting-controls #directMapTarget, .norm-accounting-controls #journalDescription { width: min(34rem, 100%); }
         .norm-accounting-controls button { margin: 6px 6px 6px 0; }
-        #journalLines { container-type:inline-size }
+        #journalLines, #effects { container-type:inline-size }
+        #effects .norm-journal-line { display:grid; grid-template-columns:minmax(0,1fr) minmax(9rem,14rem) 8rem; align-items:end; gap:.6rem; margin:.7rem 0 }
+        #cashFields label.cash-explanation { display:flex; flex-direction:row; align-items:center; gap:.5rem }
+        #cashReason { width:100%; resize:vertical; font:inherit }
+        @container (max-width:38rem) {
+            #effects .norm-journal-line { grid-template-columns:minmax(0,1fr) 8rem; border-bottom:1px solid #d4dce0; padding-bottom:.6rem }
+            #effects label:first-child { grid-column:1/-1 }
+        }
         #journalLines .norm-journal-line { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr) repeat(2,minmax(8rem,1fr)) 8rem; align-items:end; gap:.6rem; margin:.7rem 0 }
-        #journalLines label, #journalLines button { min-width:0; margin:0 }
-        #journalLines select, #journalLines input { box-sizing:border-box; min-width:0; width:100%; height:2.5rem }
-        #journalLines input { text-align:right; font-variant-numeric:tabular-nums }
-        #journalTotals { display:block; font-weight:700; margin:1rem 0; font-variant-numeric:tabular-nums }
+        :is(#journalLines,#effects) label, :is(#journalLines,#effects) button { min-width:0; margin:0 }
+        :is(#journalLines,#effects) select, :is(#journalLines,#effects) input { box-sizing:border-box; min-width:0; width:100%; height:2.5rem }
+        :is(#journalLines,#effects) input { text-align:right; font-variant-numeric:tabular-nums }
+        #journalTotals, #cashTotals { display:block; font-weight:700; margin:1rem 0; font-variant-numeric:tabular-nums }
         @container (max-width:52rem) {
             #journalLines .norm-journal-line { grid-template-columns:repeat(2,minmax(0,1fr)); border-bottom:1px solid #d4dce0; padding-bottom:.6rem }
             #journalLines button { grid-column:2 }
@@ -132,7 +139,7 @@
                 <div id="reconciliationUnavailable" class="norm-readiness"><% if (Response.StatusCode == 403) { %>The draft is unavailable.
                 <% } else { %>No current calculation is available. <a href="NORM_Mapping.aspx?reconcile=soci">Open Mapping and calculate a draft for review.</a><% } %></div>
             <% } %>
-            <% if (AccountingMessage.Length > 0) { %><div class="norm-readiness" role="alert"><%= Server.HtmlEncode(AccountingMessage) %></div><% } %>
+            <% if (AccountingMessage.Length > 0) { %><div id="accountingMessage" data-action="<%= Server.HtmlEncode(Request.Form["accountingAction"]) %>" class="norm-readiness" role="alert"><%= Server.HtmlEncode(AccountingMessage) %></div><% } %>
             <% if (ReconciliationRequested && EligibleDraft) { %>
             <nav class="ar-nav" aria-label="Compare statements">
                 <a href="#soci">Income</a><a href="#sofp">Financial position</a><a href="#soce">Changes in equity</a><a href="#scf">Cash flows</a>
@@ -174,7 +181,7 @@
     <div id="printBook" class="norm-print-book" aria-hidden="true"></div>
 
     <script>window.NORM_DATA = <%= NormDataJson %>;</script>
-    <script src="../js/norm.js?v=AR06.1.4"></script>
+    <script src="../js/norm.js?v=AR06.1.5"></script>
 </form>
 </body>
 </html>

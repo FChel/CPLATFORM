@@ -383,7 +383,7 @@
       (data.canReference?'<button type="button" id="adopt">Adopt published comparative cash figures</button>':''):'')+
       '<details class="norm-accounting-controls" id="cashBook"><summary>Draft cash flow journals · '+accounting.cashBooks.length+'</summary>'+
       '<p>Enter signed A$ including cents. Positive increases net cash, negative decreases it. Payments appear as positive magnitudes on the face.</p>'+
-      '<select id="cashYear"><option>'+data.meta.yearCurrent+'</option>'+(data.meta.approvedPrior?'':'<option>'+data.meta.yearPrior+'</option>')+'</select> <select id="cashPick"></select><div id="cashFields"></div></details>';
+      '<label>Financial year<select id="cashYear"><option>'+data.meta.yearCurrent+'</option>'+(data.meta.approvedPrior?'':'<option>'+data.meta.yearPrior+'</option>')+'</select></label><label>Journal<select id="cashPick"></select></label><p id="cashResult" role="status"></p><div id="cashFields"></div></details>';
   }
 
   function bindCash(){
@@ -399,26 +399,68 @@
       edit();
     }
     function edit(){
+      byId("cashResult").textContent="";
       var j=accounting.cashBooks.find(function(x){return x.id===Number(pick.value);});
-      byId("cashFields").innerHTML='<label class="journal-description">Reason and non-cash explanation<textarea id="cashReason" rows="4" maxlength="500">'+esc(j?j.description:"")+'</textarea></label><label><input type="checkbox" id="nonCash" '+(j&&j.nonCash?'checked':'')+'>Explained non-cash adjustment (otherwise balance to zero)</label><div id="effects"></div><button type="button" id="moreCash">Add line</button><button type="button" id="saveCash">Save and recalculate</button>'+(j?'<button type="button" id="removeCash">Remove journal</button>':'');
+      byId("cashFields").innerHTML='<label class="journal-description">Reason and non-cash explanation<textarea id="cashReason" rows="4" maxlength="500">'+esc(j?j.description:"")+'</textarea></label><label class="cash-explanation"><input type="checkbox" id="nonCash" '+(j&&j.nonCash?'checked':'')+'>Explained non-cash adjustment (otherwise balance to zero)</label><div id="effects"></div><output id="cashTotals" aria-live="polite"></output><p id="cashError" role="alert"></p><button type="button" id="moreCash">Add line</button><button type="button" id="saveCash">Save and recalculate</button>'+(j?'<button type="button" id="removeCash">Remove journal</button>':'');
       function add(entry){
-        byId("effects").insertAdjacentHTML("beforeend",'<div><select aria-label="Cash flow category">'+accounting.cashOptions.filter(function(o){return /^CF_/.test(o.code);}).map(function(o){
+        byId("effects").insertAdjacentHTML("beforeend",'<div class="norm-journal-line"><label>Cash flow category<select aria-label="Cash flow category">'+accounting.cashOptions.filter(function(o){return /^CF_/.test(o.code);}).map(function(o){
           return '<option value="'+esc(o.code)+'" '+(o.code===entry.Category?'selected':'')+'>'+esc(o.label)+'</option>';
-        }).join("")+'</select> <label>Effect A$<input type="number" step="0.01" value="'+(entry.Effect==null?"":Number(entry.Effect).toFixed(2))+'"></label> <button type="button">Delete line</button></div>');
+        }).join("")+'</select></label><label>Effect A$<input type="text" inputmode="decimal" autocomplete="off" value="'+(entry.Effect==null?"":Number(entry.Effect).toFixed(2))+'"></label> <button type="button">Delete line</button></div>');
         var line=byId("effects").lastElementChild;
-        line.querySelector("button").onclick=function(){line.remove();};
+        line.querySelector("button").onclick=function(){line.remove();byId("cashResult").textContent="";readLines();};
+        readLines();
       }
+      function readLines(){
+        var entries=[],net=0,error="",categories=new Set(),explained=byId("nonCash").checked;
+        Array.from(byId("effects").children).forEach(function(line,index){
+          var raw=line.querySelector("input").value.trim(),category=line.querySelector("select").value;
+          if(!raw)return;
+          var amount=raw.replace(/,/g,""),cents=Math.round(Number(amount)*100);
+          if(!/^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(raw) || !Number.isSafeInteger(cents) || !cents || !Number.isSafeInteger(net+cents)){
+            error=error || "Line "+(index+1)+" needs a non-zero amount in dollars with up to two decimal places.";
+            return;
+          }
+          net+=cents;
+          categories.add(category);
+          entries.push({Category:category,Effect:amount});
+        });
+        var status=!entries.length?"No amounts":explained?"Explained non-cash adjustment":net?"Out of balance":categories.size<2?"Choose two different categories":"Balanced";
+        byId("cashTotals").textContent=error?"Check amounts":"Net cash effect "+(net/100).toLocaleString("en-AU",{style:"currency",currency:"AUD"})+" · "+status;
+        byId("cashError").textContent=error;
+        if(!error && (!entries.length || entries.length>100)) error="Enter between 1 and 100 cash flow effects.";
+        if(!error && !explained && (net || categories.size<2)) error="Reclassifications must total zero across at least two different cash flow categories.";
+        if(!error && byId("cashReason").value.trim().length<5) error="Enter a reason of at least five characters.";
+        return {entries:entries,error:error};
+      }
+      byId("cashFields").oninput=function(){byId("cashResult").textContent="";readLines();};
       (j?JSON.parse(j.entries):[{},{}]).forEach(add);
       byId("moreCash").onclick=function(){add({});};
       function save(remove){
-        var entries=Array.from(byId("effects").children).map(function(l){return {Category:l.querySelector("select").value,Effect:l.querySelector("input").value};}).filter(function(e){return e.Effect!=="";});
+        var lines=readLines();
+        if(!remove && lines.error){byId("cashError").textContent=lines.error;return;}
+        var entries=remove?[]:lines.entries;
+        byId("saveCash").disabled=true;
+        if(j)byId("removeCash").disabled=true;
+        byId("cashResult").textContent="Recalculating cash flows…";
         postAccounting(remove?"removeCash":"cash",{accountingPrior:Number(year.value)===data.meta.yearPrior?1:0,accountingJournalId:pick.value,
           nonCash:byId("nonCash").checked?1:0,reason:byId("cashReason").value,accountingEntries:JSON.stringify(entries)});
       }
       byId("saveCash").onclick=function(){save(false);};
       if(j)byId("removeCash").onclick=function(){if(confirm("Remove this cash journal?"))save(true);};
     }
+    var query=new URLSearchParams(location.search),saved=query.get("cashJournal");
+    if(saved!==null && query.get("cashPrior")==="1" && year.options.length>1)year.selectedIndex=1;
     year.onchange=list;pick.onchange=edit;list();
+    var message=byId("accountingMessage");
+    if(message && /^(cash|removeCash)$/.test(message.dataset.action)){
+      byId("cashBook").open=true;
+      byId("cashError").textContent=message.textContent;
+    }else if(saved!==null && Array.from(pick.options).some(function(o){return o.value===saved;})){
+      byId("cashBook").open=true;
+      pick.value=saved;
+      edit();
+      byId("cashResult").textContent=saved==="0"?"Journal removed and cash flows recalculated.":"Journal #"+saved+" saved and cash flows recalculated.";
+    }
   }
 
   document.addEventListener("dblclick",function(e){

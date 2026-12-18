@@ -52,6 +52,7 @@ namespace CPlatform.NORM
                 NORMHelper.P("@run", selectedRunId)));
             bool prior = Request.Form["accountingPrior"] == "1";
             string action = Request.Form["accountingAction"];
+            string cashSelection = "";
             try
             {
                 if(action=="preview" || action=="template")
@@ -81,8 +82,9 @@ namespace CPlatform.NORM
                     int id;
                     string json=Request.Form["accountingEntries"]??"[]";
                     if(!Int32.TryParse(Request.Form["accountingJournalId"],out id)||json.Length>24000) throw new NORMMappingManagement.DraftAccountingException("Check journal and line count.");
-                    NORMMappingManagement.SaveCash(selectedRunId,release,prior,id,Request.Form["reason"],Request.Form["nonCash"]=="1",
+                    int saved=NORMMappingManagement.SaveCash(selectedRunId,release,prior,id,Request.Form["reason"],Request.Form["nonCash"]=="1",
                         new JavaScriptSerializer().Deserialize<NORMMappingManagement.CashEntry[]>(json),action=="removeCash");
+                    cashSelection="&cashJournal="+saved+"&cashPrior="+(prior?"1":"0");
                 }
                 else if (action == "rounding")
                 {
@@ -129,7 +131,7 @@ namespace CPlatform.NORM
             int updated = NORMMappingManagement.CalculateDraftReview(release, user);
             string fragment = Request.Form["accountingReturn"] ?? "";
             if (!System.Text.RegularExpressions.Regex.IsMatch(fragment, "^(note-[a-z0-9-]{1,12}|sofp|soce|scf|soci)$")) fragment = "soci";
-            Response.Redirect("NORM_Statements.aspx?reconcile=soci&run=" + updated.ToString(CultureInfo.InvariantCulture) + "#" + fragment, true);
+            Response.Redirect("NORM_Statements.aspx?reconcile=soci&run=" + updated.ToString(CultureInfo.InvariantCulture) + cashSelection + "#" + fragment, true);
         }
 
         private object preview;

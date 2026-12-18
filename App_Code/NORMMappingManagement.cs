@@ -811,8 +811,9 @@ namespace CPlatform.NORM
 
         public sealed class CashEntry { public string Category; public decimal Effect; }
 
-        public static void SaveCash(int run,int release,bool prior,int id,string reason,bool nonCash,CashEntry[] entries,bool remove)
+        public static int SaveCash(int run,int release,bool prior,int id,string reason,bool nonCash,CashEntry[] entries,bool remove)
         {
+            int savedId=0;
             EditAccountingDraft(run,release,prior,(c,t,draft,import,year)=>{
                 if(id<0 || (remove && id==0)) throw new DraftAccountingException("Choose a journal.");
                 if(id>0 && NORMHelper.Exec(c,t,"UPDATE dbo.tblNORM_DraftCash SET Active=0 WHERE JournalId=@id AND ConfigurationReleaseId=@r AND FinancialYear=@y AND Active=1",
@@ -822,16 +823,20 @@ namespace CPlatform.NORM
                 if(!remove)
                 {
                     var valid=new HashSet<string>(NORMHelper.Query(c,t,"SELECT LineCode FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@r AND IsDeactivated=0 AND "+CashFlowReferenceDetail,NORMHelper.P("@r",release)).AsEnumerable().Select(r=>Text(r,"LineCode")));
-                    if(String.IsNullOrWhiteSpace(reason)||reason.Trim().Length<5||reason.Length>500||entries==null||entries.Length>100||entries.Length<(nonCash?1:2)||
-                        entries.Any(e=>e==null||!valid.Contains(e.Category)||e.Effect==0||Decimal.Round(e.Effect,2)!=e.Effect||Math.Abs(e.Effect)>=1e17m)||
-                        (!nonCash && (entries.Sum(e=>e.Effect)!=0 || entries.Select(e=>e.Category).Distinct().Count()<2)))
-                        throw new DraftAccountingException("Explain the adjustment and use signed dollars and cents. Reclassifications must balance across categories.");
-                    NORMHelper.Exec(c,t,"INSERT dbo.tblNORM_DraftCash(ConfigurationReleaseId,FinancialYear,Description,NonCash,Actor,Entries) VALUES(@r,@y,@d,@n,@a,@e)",
+                    if(String.IsNullOrWhiteSpace(reason)||reason.Trim().Length<5||reason.Length>500)
+                        throw new DraftAccountingException("Enter a reason of 5 to 500 characters.");
+                    if(entries==null||entries.Length>100||entries.Length==0||
+                        entries.Any(e=>e==null||!valid.Contains(e.Category)||e.Effect==0||Decimal.Round(e.Effect,2)!=e.Effect||Math.Abs(e.Effect)>=1e17m))
+                        throw new DraftAccountingException("Enter 1 to 100 cash lines with a category and a non-zero effect in dollars and cents.");
+                    if(!nonCash && (entries.Sum(e=>e.Effect)!=0 || entries.Select(e=>e.Category).Distinct().Count()<2))
+                        throw new DraftAccountingException("Reclassifications must total zero across at least two different cash flow categories.");
+                    savedId=NORMHelper.InsertId(c,t,"INSERT dbo.tblNORM_DraftCash(ConfigurationReleaseId,FinancialYear,Description,NonCash,Actor,Entries) VALUES(@r,@y,@d,@n,@a,@e)",
                         NORMHelper.P("@r",release),NORMHelper.P("@y",year),NORMHelper.P("@d",reason),NORMHelper.P("@n",nonCash),NORMHelper.P("@a",user),
                         NORMHelper.P("@e",new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(entries)));
                 }
-                Audit(c,t,"DRAFT_CASH_CHANGED",release,"FY"+year+" previous journal "+id,user);
+                Audit(c,t,"DRAFT_CASH_CHANGED",release,"FY"+year+" previous journal "+id+(remove?" removed":" saved as "+savedId),user);
             });
+            return savedId;
         }
 
         public static void SavePresentationAdjustment(int runId, int releaseId, bool prior, string line, int amount)
