@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Help and control guide</title>
-    <link rel="stylesheet" href="../css/norm.css?v=20261218-4" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261218-5" />
 </head>
 <body class="norm-page">
 <form id="form1" runat="server">
@@ -23,7 +23,7 @@
             <article class="norm-help-intro">
                 <span class="norm-kicker">How NORM works</span>
                 <h1>Fast preparation. Visible evidence. Accounting stays in control.</h1>
-                <p>NORM replaces the repetitive spreadsheet assembly process with a controlled reporting cycle. It retains the original source, applies an approved mapping release and entity reporting profile, generates the PRIMA statement and note set, runs assurance checks and lets reviewers open every current-year figure back to its contributing G/L rows.</p>
+                <p>NORM replaces the repetitive spreadsheet assembly process with a controlled reporting cycle. It retains the original source, applies the entity's account mapping and reporting profile, generates the PRIMA statement and note set, runs assurance checks and lets reviewers open every current-year figure back to its contributing G/L rows.</p>
                 <div class="norm-help-path"><span>Profile</span><i>→</i><span>Import</span><i>→</i><span>Generate</span><i>→</i><span>Validate</span><i>→</i><span>Review</span><i>→</i><span>Publish</span></div>
             </article>
             <aside class="norm-help-proof">
@@ -106,7 +106,7 @@
         </section>
 
         <section class="norm-help-footer">
-            <p>Configuration owners: keep SAP host settings, preparer access and the approved mapping release current before each reporting cycle.</p>
+            <p>Configuration owners: keep SAP host settings, preparer access and the account mapping current before each reporting cycle.</p>
             <a href="NORM_Statements.aspx">Return to statements →</a>
         </section>
     </main>

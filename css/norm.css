@@ -340,3 +340,6 @@ a.norm-flow-step:hover{border-color:var(--norm-orange);box-shadow:0 4px 12px rgb
 @media (max-width:700px){.norm-home-steps{padding:16px}.norm-home-steps>header{display:block}.norm-home-steps>header p{margin-top:6px}
 .norm-home-steps .norm-home-step{flex-wrap:wrap}.norm-home-steps .norm-home-step>div{flex:1 1 calc(100% - 60px)}
 .norm-home-steps .norm-home-step>a.norm-button{flex:1 1 100%!important;margin-top:8px!important}}
+.norm-hero-actions{display:flex;align-items:center;gap:16px;margin-top:12px}
+.norm-hero-actions .norm-button{margin:0}
+.norm-hero-actions a:not(.norm-button){color:var(--norm-muted);font-size:13px}

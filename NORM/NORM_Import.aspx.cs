@@ -226,7 +226,7 @@ namespace CPlatform.NORM
                 { "Currency / units", preview.ProfileVersion == NihracsTrialBalanceImporter.Profile
                     ? "AUD dollars (multiplier 1), positive source debit and credit sides"
                     : "AUD dollars (multiplier 1); ending balances debit-positive / credit-negative" },
-                { "Configuration", preview.ConfigurationVersion + (preview.ReleaseId > 0 ? " (release " + preview.ReleaseId + ")" : "") },
+                { "Mapping", NORMHelper.VersionLabel(preview.ConfigurationVersion) },
                 { "Entity", preview.Entity }, { "Financial year", preview.FinancialYear.ToString() },
                 { "Company", preview.Companies }, { "Ledger", preview.Ledgers }, { "Reporting stream", preview.ReportingStreams },
                 { "Source status", preview.Population.ReportingStream == null ? "Unresolved" : preview.HasReplacement ? "Replaces a file already loaded" : "New file" },
