@@ -1,0 +1,154 @@
+name: Deploy HSRA Demo
+run-name: HSRA demo • ${{ inputs.release || 'package validation' }}
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/deploy-hsra.yml
+      - tools/banksia/**
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Enter uat for current green UAT, 40-character tested UAT merge SHA for rollback, or initial for Nirmit 9fd9ee6'
+        type: string
+        default: uat
+        required: true
+
+permissions:
+  contents: read
+concurrency:
+  group: banksia-hsra
+  cancel-in-progress: false
+
+jobs:
+  select:
+    name: Select tested release
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      source: ${{ steps.pin.outputs.source }}
+    steps:
+      - id: pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release || 'initial' }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+            case "$GITHUB_ACTOR_ID" in 166097141|226618065|336918593) ;; *) exit 1 ;; esac
+          fi
+          if [[ "$RELEASE" == initial ]]; then
+            sha=9fd9ee661f6b8480cdf8b52bfe5e46da27561f31
+            gh api "$repo/actions/runs/50238795391" | jq -e --arg sha "$sha" '.conclusion=="success" and .head_branch=="dev/nirmit" and .head_sha==$sha'
+          else
+            if [[ "$RELEASE" == uat ]]; then
+              sha=$(gh api "$repo/git/ref/heads/uat" --jq .object.sha)
+            else
+              sha="$RELEASE"
+            fi
+            [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+            id=$(gh api "$repo/actions/workflows/deploy-waratah.yml/runs?head_sha=$sha&branch=uat&status=success" |
+              jq -er --arg sha "$sha" '[.workflow_runs[] | select(.head_sha==$sha and .head_branch=="uat" and .conclusion=="success")][0].id')
+            gh api "$repo/actions/runs/$id/jobs" | jq -e 'any(.jobs[]; (.name|endswith("Authorise and verify WARATAH")) and .conclusion=="success")'
+          fi
+          echo "source=$sha" >> "$GITHUB_OUTPUT"
+          echo "Selected $sha for HSRA by $GITHUB_ACTOR" >> "$GITHUB_STEP_SUMMARY"
+  package:
+    name: Compile NORM only
+    needs: select
+    runs-on: windows-2022
+    timeout-minutes: 15
+    outputs:
+      archive: ${{ steps.compile.outputs.archive }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          path: control
+          sparse-checkout: tools/banksia
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ needs.select.outputs.source }}
+          path: src
+          persist-credentials: false
+      - name: Compile source with the dedicated demo packager
+        id: compile
+        working-directory: src
+        shell: powershell
+        env:
+          SOURCE_SHA: ${{ needs.select.outputs.source }}
+        run: ../control/tools/banksia/Build-Demo.ps1 -OutputDirectory "$env:RUNNER_TEMP/hsra"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: hsra
+          path: ${{ runner.temp }}/hsra/norm.zip
+          if-no-files-found: error
+          retention-days: 3
+  publish:
+    name: Publish private HSRA demo
+    needs: [select, package]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    environment: banksia-hsra
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      SOURCE: ${{ needs.select.outputs.source }}
+      DIGEST: ${{ needs.package.outputs.archive }}
+      TARGET: i-04df1b6413518ba33
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: hsra
+          path: package
+      - name: Verify package and release workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          [[ "$SOURCE" =~ ^[a-f0-9]{40}$ && "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          test "$(sha256sum package/norm.zip | cut -d' ' -f1)" = "$DIGEST"
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
+        with:
+          role-to-assume: arn:aws:iam::663358704059:role/GitHub-CPLATFORM-BANKSIA-HSRA
+          role-session-name: hsra-${{ github.run_id }}
+          aws-region: ap-southeast-2
+          allowed-account-ids: '663358704059'
+      - name: Back up, publish and verify on BANKSIA
+        run: |
+          set -euo pipefail
+          run="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          aws s3api put-object --bucket callida-banksia-663358704059-ap-southeast-2 \
+            --key "hsra/$SOURCE/$run.zip" --body package/norm.zip \
+            --if-none-match '*' --server-side-encryption AES256 >/dev/null
+          id=$(aws ssm send-command --document-name BANKSIA-Publish-HSRA-v1 --document-version 1 \
+            --instance-ids "$TARGET" --timeout-seconds 90 --comment "HSRA $SOURCE $run actor $GITHUB_ACTOR_ID" \
+            --parameters "Commit=$SOURCE,Digest=$DIGEST,RunId=$run" --query Command.CommandId --output text)
+          echo "Sydney SSM $id" | tee -a "$GITHUB_STEP_SUMMARY"
+          for n in $(seq 1 186); do
+            sleep 6
+            if ! aws ssm get-command-invocation --instance-id "$TARGET" --command-id "$id" > result.json; then
+              if (( n < 4 )); then continue; fi
+              exit 1
+            fi
+            case "$(jq -r .Status result.json)" in
+              Pending|Delayed|InProgress) continue ;;
+              Success)
+                jq -r .StandardOutputContent result.json | tee -a "$GITHUB_STEP_SUMMARY"
+                jq -er .StandardOutputContent result.json | grep -F "Verified BANKSIA-HSRA commit $SOURCE run $run,"
+                jq -er .StandardOutputContent result.json | grep -F "Verified SQL backup $run"
+                exit 0 ;;
+              *) jq -r '.Status, .StandardOutputContent, .StandardErrorContent' result.json; exit 1 ;;
+            esac
+          done
+          echo "Check SSM command $id before retrying."
+          exit 1
