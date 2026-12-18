@@ -198,9 +198,9 @@ public static class NORMStartOfYearSetup
         object value = NORMHelper.Scalar(connection, transaction,
             "SELECT TOP 1 c.ConfigurationReleaseId FROM dbo.tblNORM_ConfigurationRelease c WITH (HOLDLOCK) " +
             "INNER JOIN dbo.tblNORM_ReportingEntity e WITH (HOLDLOCK) ON e.EntityCode=c.EntityCode AND e.FinancialYear=c.FinancialYear " +
-            "WHERE c.EntityCode=@entity AND c.FinancialYear=@year AND c.StatusCode='Approved' AND c.IsDeactivated=0 AND e.IsDeactivated=0 " +
-            "ORDER BY c.ConfigurationReleaseId DESC", NORMHelper.P("@entity", entity), NORMHelper.P("@year", year));
-        if (value == null) throw new InvalidOperationException("An active entity and approved configuration for the selected financial year are required.");
+            "WHERE c.EntityCode=@entity AND c.FinancialYear=@year AND c.StatusCode IN ('Approved','Draft') AND c.IsDeactivated=0 AND e.IsDeactivated=0 " +
+            "ORDER BY CASE c.StatusCode WHEN 'Approved' THEN 0 ELSE 1 END, c.ConfigurationReleaseId DESC", NORMHelper.P("@entity", entity), NORMHelper.P("@year", year));
+        if (value == null) throw new InvalidOperationException("An active entity and a configuration (approved or draft) for the selected financial year are required.");
         return Convert.ToInt32(value);
     }
 
@@ -494,9 +494,9 @@ public static class NORMStartOfYearSetup
     {
         object value = NORMHelper.Scalar(
             "SELECT TOP 1 ConfigurationReleaseId FROM dbo.tblNORM_ConfigurationRelease WHERE EntityCode=@entity " +
-            "AND FinancialYear=@year AND StatusCode='Approved' AND IsDeactivated=0 ORDER BY ConfigurationReleaseId DESC",
+            "AND FinancialYear=@year AND StatusCode IN ('Approved','Draft') AND IsDeactivated=0 ORDER BY CASE StatusCode WHEN 'Approved' THEN 0 ELSE 1 END, ConfigurationReleaseId DESC",
             NORMHelper.P("@entity", entity), NORMHelper.P("@year", financialYear));
-        if (value == null) { throw new InvalidOperationException("No approved NORM configuration release is available for " + entity + "."); }
+        if (value == null) { throw new InvalidOperationException("No NORM configuration (approved or draft) is available for " + entity + "."); }
         object configured = NORMHelper.Scalar("SELECT EntityCode FROM dbo.tblNORM_ReportingEntity WHERE EntityCode=@entity AND FinancialYear=@year AND IsDeactivated=0",
             NORMHelper.P("@entity", entity), NORMHelper.P("@year", financialYear));
         if (configured == null) throw new InvalidOperationException("The entity is not configured for the selected year.");

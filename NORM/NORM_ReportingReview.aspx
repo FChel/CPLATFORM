@@ -5,13 +5,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM &middot; Reporting review</title>
-    <link rel="stylesheet" href="../css/norm.css" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261218-1" />
 </head>
 <body class="norm-page norm-reporting-page">
     <header class="norm-topbar">
         <a class="norm-brand" href="NORM_ReportingReview.aspx"><span class="norm-brand-mark">N</span><span><strong>NORM</strong><small>Reporting review</small></span></a>
         <nav class="norm-top-actions"><a href="../Default.aspx">FinHub</a><a href="NORM_ReportingReview.aspx">Choose calculation</a></nav>
     </header>
+    <%= NORMWorkflow.StepBarFromRequest(NORMWorkflow.Review) %>
     <main class="norm-reporting-shell">
         <section class="norm-reporting-panel">
             <header><div><h1>Reporting review</h1><p>Annual reporting set</p></div></header>

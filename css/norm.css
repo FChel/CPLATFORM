@@ -282,7 +282,7 @@ body.norm-upload-busy{overflow:hidden}
 
 /* Preparation step bar (Import > Mapping > Notes and policies > Statements) */
 .norm-flow{background:#fff;border-bottom:1px solid var(--norm-line);padding:10px 28px;position:relative;z-index:15}
-.norm-flow ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;counter-reset:none}
+.norm-flow ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;counter-reset:none}
 .norm-flow li{position:relative;min-width:0}
 .norm-flow li:not(:last-child)::after{content:"";position:absolute;top:50%;right:-9px;width:8px;height:2px;background:var(--norm-line)}
 .norm-flow-step{position:relative;display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--norm-line);border-radius:10px;background:var(--norm-bg);text-decoration:none;color:var(--norm-ink);min-height:52px;transition:border-color .15s,box-shadow .15s}
@@ -295,5 +295,31 @@ a.norm-flow-step:hover{border-color:var(--norm-orange);box-shadow:0 4px 12px rgb
 .norm-flow-current .norm-flow-step{background:#fff4ec;border-color:var(--norm-orange);box-shadow:inset 0 -3px 0 var(--norm-orange)}
 .norm-flow-current .norm-flow-step b{background:var(--norm-orange);border-color:var(--norm-orange);color:#fff}
 .norm-flow-done .norm-flow-step b{background:var(--norm-green-bg);border-color:var(--norm-green);color:var(--norm-green)}
+@media (max-width:1300px){.norm-flow-step small{display:none}.norm-flow-step{min-height:44px;padding:6px 8px;gap:6px}.norm-flow-step strong{font-size:12px}}
 @media (max-width:900px){.norm-flow ol{grid-template-columns:repeat(2,minmax(0,1fr))}.norm-flow li::after{display:none}}
 @media print{.norm-flow{display:none!important}}
+/* Guided flow: entity context and next-step button */
+.norm-flow-context{display:flex;align-items:center;gap:10px;margin:0 0 8px;font-size:13px;color:var(--norm-muted)}
+.norm-flow-context strong{color:var(--norm-ink);font-size:14px}
+.norm-flow-context span{padding:2px 9px;border-radius:999px;background:var(--norm-bg);border:1px solid var(--norm-line)}
+.norm-flow-context .norm-flow-approved{background:var(--norm-green-bg);color:var(--norm-green);border-color:var(--norm-green)}
+.norm-flow-context a{margin-left:auto;color:var(--norm-muted);font-size:12px}
+.norm-flow-next{display:inline-flex;align-items:center;gap:6px;margin-top:8px;float:right;padding:7px 14px;border-radius:8px;background:var(--norm-orange);color:#fff!important;font-weight:700;font-size:13px;text-decoration:none}
+.norm-flow-next:hover{filter:brightness(.95)}
+.norm-flow::after{content:"";display:block;clear:both}
+/* Home page: step checklist and Advanced */
+.norm-home-steps{margin:20px 0;padding:22px;border:1px solid var(--norm-line);border-radius:16px;background:#fff}
+.norm-home-steps>header{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:14px}
+.norm-home-steps>header h2{margin:2px 0 0}.norm-home-steps>header p{margin:0;color:var(--norm-muted);max-width:420px;font-size:13px}
+.norm-home-steps ol{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.norm-home-step{display:flex;align-items:center;gap:14px;padding:12px 14px;border:1px solid var(--norm-line);border-radius:12px;background:var(--norm-bg)}
+.norm-home-step>b{flex:0 0 30px;height:30px;border-radius:50%;display:grid;place-items:center;background:#fff;border:2px solid #b9c2ca;color:var(--norm-muted);font-size:13px}
+.norm-home-step>div{flex:1;display:flex;flex-direction:column;min-width:0}.norm-home-step>div strong{font-size:14px}.norm-home-step>div span{font-size:13px;color:var(--norm-muted)}
+.norm-home-step .norm-button{white-space:nowrap}
+.norm-home-done>b{background:var(--norm-green-bg);border-color:var(--norm-green);color:var(--norm-green)}
+.norm-home-current{background:#fff4ec;border-color:var(--norm-orange)}.norm-home-current>b{background:var(--norm-orange);border-color:var(--norm-orange);color:#fff}
+.norm-advanced{margin:22px 0;border:1px solid var(--norm-line);border-radius:14px;background:#fff;padding:4px 18px}
+.norm-advanced>summary{cursor:pointer;padding:12px 0;font-weight:700;color:var(--norm-ink)}
+.norm-advanced-links{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 14px}
+.norm-advanced-links a{padding:6px 12px;border:1px solid var(--norm-line);border-radius:999px;background:var(--norm-bg);color:var(--norm-ink);text-decoration:none;font-size:13px}
+.norm-advanced-links a:hover{border-color:var(--norm-orange)}

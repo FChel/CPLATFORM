@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Help and control guide</title>
-    <link rel="stylesheet" href="../css/norm.css" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261218-1" />
 </head>
 <body class="norm-page">
 <form id="form1" runat="server">
@@ -36,17 +36,19 @@
         <section class="norm-help-grid">
             <article class="norm-help-card">
                 <span class="norm-kicker">Preparer workflow</span>
-                <h2>Run the reporting cycle</h2>
+                <h2>The seven steps</h2>
+                <p>The step bar at the top of every page follows these steps. A tick means the step is done; the orange <strong>Next</strong> button takes you to the following one.</p>
                 <ol>
-                    <li>Choose the approved configuration for the reporting year.</li>
-                    <li>Confirm entity type, reporting basis and activities in the reporting framework. These selections drive conditional PRIMA disclosures.</li>
-                    <li>Upload the trial balance. NORM validates its structure and internal arithmetic before committing anything.</li>
-                    <li>Review all four primary statements, generated note tables, policy wording and the disclosure-completeness check.</li>
-                    <li>Open statement figures to inspect classifications and contributing source rows.</li>
-                    <li>Assign preparers and reviewers for statements, Audit Committee and annual report modules.</li>
-                    <li>Download the editable Word set, the linked financial-statements Excel workpaper and the Excel review pack for the accounting review record.</li>
+                    <li><strong>Set up year.</strong> Choose the entity and year, and load the Portfolio Budget Statements and, if available, last year's published statements.</li>
+                    <li><strong>Import trial balance.</strong> NORM checks the file's structure and that it balances before accepting it.</li>
+                    <li><strong>Map and fix.</strong> Every account must sit on a statement line. Fix new or wrongly mapped accounts on screen, or download and upload the Excel workbook.</li>
+                    <li><strong>Calculate draft.</strong> Produce the draft statements and notes from the mapped trial balance.</li>
+                    <li><strong>Notes and inputs.</strong> Review note and policy wording, budget figures and manual entries. Blocks marked draft are counted on the step.</li>
+                    <li><strong>Review and approve.</strong> A reviewer checks the statements, disclosures and evidence and signs off.</li>
+                    <li><strong>Publish and export.</strong> Print the statements or download the Word set and Excel workpapers.</li>
                 </ol>
-                <div class="norm-help-callout"><strong>Accounting judgement is not automated.</strong><p>NORM does the assembly, arithmetic and evidence work. DFG accounting staff approve mappings, investigate variances and sign off the result.</p></div>
+                <p>Everything else, such as source history, users and reconciliations, is under <strong>Advanced</strong> on the home page.</p>
+                <div class="norm-help-callout"><strong>Accounting judgement is not automated.</strong><p>NORM does the assembly, arithmetic and evidence work. The entity's accounting staff approve mappings, investigate variances and sign off the result.</p></div>
             </article>
 
             <article class="norm-help-card">

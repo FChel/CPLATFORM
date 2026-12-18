@@ -5,14 +5,15 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Start of Financial Year Setup</title>
-    <link rel="stylesheet" href="../css/norm.css?v=20260817-3" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261218-1" />
 </head>
 <body class="norm-page">
 <form id="form1" runat="server" enctype="multipart/form-data">
     <header class="norm-topbar">
-        <a class="norm-brand" href="NORM_Workspace.aspx"><span class="norm-brand-mark">N</span><span><strong>NORM</strong><small>Start of Financial Year Setup</small></span></a>
+        <a class="norm-brand" href="NORM_Workspace.aspx"><span class="norm-brand-mark">N</span><span><strong>NORM</strong><small>Set up year</small></span></a>
         <nav class="norm-top-actions"><a href="../Default.aspx">FinHub</a><a href="NORM_Workspace.aspx">Control Centre</a><a href="NORM_Statements.aspx">Financial statements</a><a href="NORM_Help.aspx">Help</a><span class="norm-chip norm-env"><%= Server.HtmlEncode(CurrentEnvironment) %></span><span class="norm-user"><%= Server.HtmlEncode(CurrentUser) %></span></nav>
     </header>
+    <%= NORMWorkflow.StepBarForEntity(NORMWorkflow.Setup, EntitySelection.SelectedValue, SetupYear) %>
 
     <main class="norm-year-setup-shell">
         <section class="norm-year-setup-hero">

@@ -262,7 +262,7 @@ namespace CPlatform.NORM
                 throw new HttpException(403, "You do not have access to an eligible narrative release.");
             DataRow release = releases.Rows[0];
             RunLabel = NORMHelper.Str(release, "EntityCode") + " · FY" + NORMHelper.Int(release, "FinancialYear") +
-                " · " + NORMHelper.Str(release, "VersionCode");
+                " · " + NORMHelper.VersionLabel(NORMHelper.Str(release, "VersionCode"));
             PlatformInstalled = NORMReportingFramework.IsInstalled() && NORMNarrativeBlocks.Installed();
             NarrativeCanEdit = PlatformInstalled && NORMHelper.Str(release, "StatusCode") == "Draft";
         }
@@ -278,7 +278,7 @@ namespace CPlatform.NORM
                 pending = postedNarrative,
                 previous = prior.AsEnumerable().Select(row => new {
                     id = NORMHelper.Int(row, "ConfigurationReleaseId"),
-                    label = "FY" + NORMHelper.Int(row, "FinancialYear") + " · " + NORMHelper.Str(row, "VersionCode")
+                    label = "FY" + NORMHelper.Int(row, "FinancialYear") + " · " + NORMHelper.VersionLabel(NORMHelper.Str(row, "VersionCode"))
                 })
             };
             NarrativeEditorData = new JavaScriptSerializer { MaxJsonLength = 50 * 1024 * 1024 }.Serialize(data).Replace("<", "\\u003c");

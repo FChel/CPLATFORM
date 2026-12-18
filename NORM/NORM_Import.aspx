@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Import trial balance</title>
-    <link rel="stylesheet" href="../css/norm.css?v=20261217-1" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261218-1" />
     <link rel="stylesheet" href="../css/norm-import.css" />
 </head>
 <body class="norm-page">

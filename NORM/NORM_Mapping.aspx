@@ -4,7 +4,7 @@
 <head runat="server">
     <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>NORM - Edit mapping workbook</title>
-    <link rel="stylesheet" href="../css/norm.css?v=20261217-1" /><link rel="stylesheet" href="../css/norm-mapping.css" /><link rel="stylesheet" href="../css/norm-mapping-simplified.css" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261218-1" /><link rel="stylesheet" href="../css/norm-mapping.css" /><link rel="stylesheet" href="../css/norm-mapping-simplified.css" />
 </head>
 <body class="norm-page">
 <form id="form1" runat="server" enctype="multipart/form-data">
@@ -84,7 +84,7 @@
                     <asp:Literal ID="ApprovalNote" runat="server" />
                 </article>
                 <article class="norm-mapping-card">
-                    <asp:Panel ID="DraftReviewPanel" runat="server" Visible="false">
+                    <span id="norm-calculate"></span><asp:Panel ID="DraftReviewPanel" runat="server" Visible="false">
                         <span class="norm-kicker">Draft review</span><h2>Calculate with draft mappings</h2>
                         <p>Review both years and their unmapped source amounts using this draft and the retained trial balances.</p>
                         <asp:Button ID="DraftReviewButton" runat="server" Text="Calculate draft for review" CssClass="norm-button norm-button-dark" OnClick="DraftReviewButton_Click" />

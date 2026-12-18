@@ -5,34 +5,36 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Preparer workspace</title>
-    <link rel="stylesheet" href="../css/norm.css?v=20261217-1" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261218-1" />
 </head>
 <body class="norm-page">
 <div id="form1">
     <header class="norm-topbar">
-        <a class="norm-brand" href="NORM_Workspace.aspx<%= RunQuery %>"><span class="norm-brand-mark">N</span><span><strong>NORM</strong><small>Preparer workspace</small></span></a>
+        <a class="norm-brand" href="NORM_Workspace.aspx<%= RunQuery %>"><span class="norm-brand-mark">N</span><span><strong>NORM</strong><small>Home</small></span></a>
         <nav class="norm-top-actions"><a href="../Default.aspx">FinHub</a><a href="<%= ActiveRun == 0 ? "#configuration" : LatestStatementsUrl %>">Financial statements</a><a href="<%= ActiveRun == 0 ? "#configuration" : ReportingUrl %>">Reporting framework</a><a href="NORM_Help.aspx">Help</a><span class="norm-chip norm-env"><%= Server.HtmlEncode(CurrentEnvironment) %></span><span class="norm-user"><%= Server.HtmlEncode(CurrentUser) %></span></nav>
     </header>
     <%= NORMWorkflow.StepBar(0, ActiveRelease, ActiveRun) %>
     <main class="norm-workspace">
         <section class="norm-workspace-hero">
             <form id="configuration" action="NORM_Workspace.aspx" method="get">
-                <h1>Reporting configuration</h1>
-                <label for="run">Entity, year, stream and calculation</label>
+                <h1>Choose entity and year</h1>
+                <label for="run">Pick the entity, year and calculation to work on</label>
                 <select class="norm-input" id="run" name="run" required><option value="">Choose a run</option><%= Options %></select>
-                <button class="norm-button" type="submit">Open configuration</button>
+                <button class="norm-button" type="submit">Open</button>
                 <a href="NORM_Mapping.aspx">Choose a draft to calculate</a>
             </form>
-            <div class="norm-workspace-actions"><% if (Draft) { %><a class="norm-button norm-button-dark" href="NORM_Statements.aspx?reconcile=soci<%= Draft ? "&amp;run=" + ActiveRun : "" %>">Reconcile statements</a><% } %><a class="norm-button" href="NORM_Import.aspx">Import trial balance</a><a class="norm-button" href="NORM_SourceHistory.aspx">Source history and originals</a><a class="norm-button" href="<%= ActiveRun == 0 ? "#configuration" : ReportingUrl %>"><%= Draft ? "Disclosure checks" : "Configure reporting set" %></a></div>
         </section>
+        <%= NORMWorkflow.HomeChecklist(ActiveRelease, ActiveRun) %>
         <% if (ActiveRun > 0) { %>
         <section class="norm-summary-grid"><%= SummaryHtml %></section>
         <section class="norm-control-strip"><%= ControlStatusHtml %></section>
         <section class="norm-latest-import">
-            <header><div><span class="norm-kicker">Latest trial-balance activity</span><h2>Accepted source history and changes</h2></div><a class="norm-button norm-button-dark" href="NORM_Import.aspx">Import a new trial balance</a></header>
+            <header><div><span class="norm-kicker">Latest trial balance</span><h2>What changed since the last import</h2></div><a class="norm-button norm-button-dark" href="NORM_Import.aspx">Import a new trial balance</a></header>
             <%= LatestActivityHtml %>
         </section>
         <% } %>
+        <details class="norm-advanced"><summary>Advanced: all modules, history and administration</summary>
+        <nav class="norm-advanced-links"><a href="NORM_SourceHistory.aspx">Source history and original files</a><a href="NORM_ManualEntry.aspx<%= RunQuery %>">Manual Entry</a><a href="<%= ActiveRun == 0 ? "NORM_Reporting.aspx" : ReportingUrl %>">Reporting framework set-up</a><% if (Draft) { %><a href="NORM_Statements.aspx?reconcile=soci&amp;run=<%= ActiveRun %>">Reconcile statements</a><% } %><a href="NORM_AdminUsers.aspx">Users and access</a><a href="NORM_Help.aspx">Help</a></nav>
         <section class="norm-module-centre">
             <header><div><span class="norm-kicker">NORM Control Centre</span><h2>Prepare, assure and publish the complete reporting set</h2></div><p>Core financial-statement modules are active. Phase 2 deliverables are separated so the roadmap is visible without crowding the statutory accounts workflow.</p></header>
             <div class="norm-module-grid">
@@ -62,6 +64,7 @@
         <section class="norm-panel norm-process-panel"><div class="norm-panel-head"><div><span class="norm-kicker">Proof-engine workflow</span><h2>What NORM controls</h2></div></div>
             <div class="norm-process-cards"><article><b>1</b><strong>Immutable import</strong><p>Source file, rows and fingerprints retained.</p></article><article><b>2</b><strong>Entity rules</strong><p>Profile selections drive the required PRIMA content.</p></article><article><b>3</b><strong>Versioned mapping</strong><p>Only approved configuration releases calculate.</p></article><article><b>4</b><strong>Statements and notes</strong><p>Every amount retains its contributing rows and policy context.</p></article><article><b>5</b><strong>Team workflow</strong><p>Preparation and review cover statements, Audit Committee and annual report modules.</p></article><article><b>6</b><strong>Assurance and replay</strong><p>Face and note controls, disclosure completeness and audited comparisons run together.</p></article></div>
         </section>
+        </details>
         </details>
     </main>
 </div>

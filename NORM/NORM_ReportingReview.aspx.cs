@@ -40,7 +40,7 @@ namespace CPlatform.NORM
                     {
                         int id = NORMHelper.Int(row, "CalculationRunId");
                         Link(list, "NORM_ReportingReview.aspx?run=" + id, "Run #" + id + " \u00b7 " +
-                            NORMHelper.Str(row,"EntityCode")+" FY"+row["FinancialYear"]+" "+row["ReportingStream"]+" "+NORMHelper.Str(row, "VersionCode") + " \u00b7 " + NORMHelper.Str(row, "StatusCode"));
+                            NORMHelper.Str(row,"EntityCode")+" FY"+row["FinancialYear"]+" "+row["ReportingStream"]+" "+NORMHelper.VersionLabel(NORMHelper.Str(row, "VersionCode")) + " \u00b7 " + NORMHelper.Str(row, "StatusCode"));
                     }
                     ReviewHtml = list.Append("</ul><p><a href=\"NORM_ReportingReview.aspx?history=1\">Decision archive</a></p>").ToString();
                     return;

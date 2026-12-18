@@ -56,7 +56,7 @@ namespace CPlatform.NORM
                 }
                 options.Append("<option value='").Append(run).Append(run == id ? "' selected>" : "'>")
                     .Append(Enc(entity + " FY" + row["FinancialYear"] + " · " + row["StreamName"] + " · " +
-                        row["VersionCode"] + " " + row["StatusCode"] + " · Run " + run)).Append("</option>");
+                        row["StatusCode"] + " " + NORMHelper.VersionLabel(row["VersionCode"]) + " · Run " + run)).Append("</option>");
             }
             Options = options.ToString();
             if (ActiveRun > 0) Session[key] = ActiveRun;
@@ -112,7 +112,7 @@ namespace CPlatform.NORM
                     "Net balance $" + NORMHelper.Dec(row, "NetBalance").ToString("N2")));
                 html.Append(Card("Assurance", NORMHelper.Int(row, "Passed").ToString() + " of " + NORMHelper.Int(row, "Checks").ToString() + " pass",
                     NORMHelper.Int(row, "Failed") == 0 ? "No blocking failures recorded." : NORMHelper.Int(row, "Failed").ToString() + " checks require attention."));
-                html.Append(Card("Configuration", Enc(NORMHelper.Str(row, "VersionCode")), "Selected reporting configuration."));
+                html.Append(Card("Mapping", Enc(NORMHelper.VersionLabel(NORMHelper.Str(row, "VersionCode"))), "Selected reporting configuration."));
                 BuildLatestActivity(runId, NORMHelper.Int(row, "ImportId"));
                 BuildAuditTrail(runId);
             }
@@ -121,7 +121,9 @@ namespace CPlatform.NORM
 
         private void BuildLatestActivity(int runId, int importId)
         {
-            LatestActivityHtml = "<p>Review each accepted population's source versions, structural changes and signed balance movements.</p>" +
+            int changeRelease = ActiveRelease;
+            LatestActivityHtml = NORMImportChanges.Cards(importId, changeRelease) +
+                "<p>Review each accepted population's source versions, structural changes and signed balance movements.</p>" +
                 "<a class=\"norm-button\" href=\"NORM_SourceHistory.aspx?import=" + importId.ToString(CultureInfo.InvariantCulture) +
                 "\">Review this import's source history</a> <a href=\"NORM_SourceHistory.aspx\">Select another population, including sources without a calculation</a>";
         }
@@ -194,7 +196,7 @@ namespace CPlatform.NORM
                 html.Append("<span class=\"norm-status ").Append(state).Append("\"></span><span><strong>")
                     .Append(test ? "Test break" : Enc(NORMHelper.Str(row, "SourceFileName"))).Append("</strong><small>Import ")
                     .Append(NORMHelper.Int(row, "ImportId")).Append(" · ").Append(NORMHelper.Int(row, "RowCount").ToString("N0"))
-                    .Append(" rows · ").Append(Enc(NORMHelper.Str(row, "VersionCode"))).Append("</small>");
+                    .Append(" rows · ").Append(Enc(NORMHelper.VersionLabel(NORMHelper.Str(row, "VersionCode")))).Append("</small>");
                 if (!complete && !String.IsNullOrWhiteSpace(NORMHelper.Str(row, "FailureDetail")))
                 {
                     html.Append("<small class=\"norm-run-error\">").Append(Enc(NORMErrorHandling.StoredCalculationFailure(NORMHelper.Str(row, "FailureDetail")))).Append("</small>");

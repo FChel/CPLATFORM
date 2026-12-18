@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Manual Entry</title>
-    <link rel="stylesheet" href="../css/norm.css" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261218-1" />
     <style>
         .norm-manual-panel { max-width: 1050px; margin-inline: auto; }
         .norm-manual-table { table-layout: fixed; }
@@ -29,6 +29,7 @@
             <span class="norm-chip norm-env"><%= Enc(CurrentEnvironment) %></span>
         </nav>
     </header>
+    <%= NORMWorkflow.StepBarFromRequest(NORMWorkflow.Notes) %>
     <main class="norm-reporting-shell">
         <section class="norm-reporting-panel norm-manual-panel">
             <header><div><h1>Manual Entry</h1><p><%= Enc(ContextLabel) %></p></div></header>

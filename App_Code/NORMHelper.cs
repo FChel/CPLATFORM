@@ -452,6 +452,17 @@ public static class NORMHelper
     }
 
     /// <summary>Display label for a stored source-type code; stored codes are unchanged.</summary>
+    /// <summary>Readable label for a configuration version code such as "map-20261216122320135".</summary>
+    public static string VersionLabel(object versionCode)
+    {
+        string code = Convert.ToString(versionCode ?? "", CultureInfo.InvariantCulture);
+        System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(code, @"^map-(\d{8})(\d{4})");
+        DateTime when;
+        if (m.Success && DateTime.TryParseExact(m.Groups[1].Value + m.Groups[2].Value, "yyyyMMddHHmm", CultureInfo.InvariantCulture, DateTimeStyles.None, out when))
+            return "mapping of " + when.ToString("d MMM yyyy", CultureInfo.GetCultureInfo("en-AU"));
+        return code;
+    }
+
     public static string SourceTypeLabel(string code)
     {
         switch ((code ?? "").Trim().ToUpperInvariant())

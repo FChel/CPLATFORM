@@ -13,6 +13,7 @@ namespace CPlatform.NORM
     {
         protected string CurrentYearDisplay = "—";
         protected string PriorYearDisplay = "—";
+        protected int SetupYear { get { int y; return Int32.TryParse((CurrentFinancialYear.Text ?? "").Trim(), out y) ? y : 0; } }
         protected string PriorDocumentHtml = "";
         protected string BudgetDocumentHtml = "";
         protected string FigurePreviewHtml = "";
@@ -37,6 +38,9 @@ namespace CPlatform.NORM
                 foreach (DataRow row in NORMStartOfYearSetup.Entities().Rows)
                     EntitySelection.Items.Add(new ListItem(NORMHelper.Str(row, "EntityCode"), NORMHelper.Str(row, "EntityCode")));
                 if (EntitySelection.Items.Count == 0) throw new UnauthorizedAccessException();
+                string wanted = Request.QueryString["entity"];
+                if (String.IsNullOrEmpty(wanted)) wanted = NORMWorkflow.CurrentEntity();
+                if (!String.IsNullOrEmpty(wanted) && EntitySelection.Items.FindByValue(wanted) != null) EntitySelection.SelectedValue = wanted;
                 LoadEntity();
             }
             catch (Exception error) { ShowError(error); }

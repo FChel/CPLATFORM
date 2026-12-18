@@ -212,7 +212,7 @@ namespace CPlatform.NORM
             meta["fy"] = (fy - 1).ToString() + "\u2013" + (fy % 100).ToString("D2");
             meta["yearCurrent"] = fy;
             meta["yearPrior"] = fy - 1;
-            meta["release"] = NORMHelper.Str(context, "VersionCode");
+            meta["release"] = NORMHelper.VersionLabel(NORMHelper.Str(context, "VersionCode"));
             meta["releaseLabel"] = NORMHelper.Str(context, "ReleaseLabel");
             meta["file"] = NORMHelper.Str(context, "SourceFileName");
             meta["fileHash"] = NORMHelper.Str(context, "SourceFileHash");
