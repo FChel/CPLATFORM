@@ -95,13 +95,18 @@ public static class NORMReconciliationReference
         return result;
     }
 
-    // A revision contains only the lines changed. Earlier entries remain visible.
-    public static void Save(OleDbConnection c,OleDbTransaction t,int release,int fy,int year,string version,string source,string text)
+    public static void RequireReferenceAccess(OleDbConnection c,OleDbTransaction t,int release)
     {
         string actor=NORMHelper.CurrentUserId();
         if (Convert.ToInt32(NORMHelper.Scalar(c,t,"SELECT COUNT(*) FROM dbo.tblNORM_AdminUser u CROSS JOIN dbo.tblNORM_AnnualSet s "+
             "WHERE u.UserId=@actor AND u.RoleCode='Administrator' AND u.IsDeactivated=0 AND s.ConfigurationReleaseId=@r AND s.AllowExternal=1 AND s.PreviousReleaseId IS NULL",
             NORMHelper.P("@actor",actor),NORMHelper.P("@r",release)))!=1) throw new Error("External references are restricted to an enabled baseline and its administrator.");
+    }
+
+    // A revision contains only the lines changed. Earlier entries remain visible.
+    public static void Save(OleDbConnection c,OleDbTransaction t,int release,int fy,int year,string version,string source,string text)
+    {
+        RequireReferenceAccess(c,t,release);
         if((year!=fy && year!=fy-1) || String.IsNullOrWhiteSpace(version) || version.Length>100 || String.IsNullOrWhiteSpace(source) || source.Trim().Length<5 || source.Length>500 || String.IsNullOrWhiteSpace(text) || text.Length>60000)
             throw new Error("Enter the reporting or prior year, a new version, source location and amounts.");
         var valid=new HashSet<string>(NORMHelper.Query(c,t,"SELECT LineCode FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@r AND IsDeactivated=0 AND LineCode IS NOT NULL",
@@ -117,6 +122,12 @@ public static class NORMReconciliationReference
                 throw new Error("Use one unique listed code, a tab and whole A$ thousands per line. Check "+fields[0]+".");
             entries.Add(fields[0],amount);
         }
+        Store(c,t,release,year,version,source,entries);
+    }
+
+    public static void Store(OleDbConnection c,OleDbTransaction t,int release,int year,string version,string source,Dictionary<string,int> entries)
+    {
+        string actor=NORMHelper.CurrentUserId();
         if(Convert.ToInt32(NORMHelper.Scalar(c,t,"SELECT COUNT(*) FROM dbo.tblNORM_ReferenceVersion WHERE ConfigurationReleaseId=@r AND FinancialYear=@y AND VersionLabel=@v",
             NORMHelper.P("@r",release),NORMHelper.P("@y",year),NORMHelper.P("@v",version)))!=0) throw new Error("That version already exists. Use a new version.");
         int id=Convert.ToInt32(NORMHelper.Scalar(c,t,"INSERT dbo.tblNORM_ReferenceVersion(ConfigurationReleaseId,FinancialYear,VersionLabel,SourceLocation,Actor) OUTPUT inserted.ReferenceId VALUES(@r,@y,@v,@s,@a)",

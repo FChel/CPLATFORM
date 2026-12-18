@@ -778,6 +778,30 @@ namespace CPlatform.NORM
             return NORMImportService.FindAnnualDepartmentalImport(entity,fy,fy-2,cashFlowOpening:true);
         }
 
+        public static void AdoptEquity(int run,int release,string source,string[] amounts,bool formal)
+        {
+            EditAccountingDraft(run,release,true,(c,t,draft,import,year)=>{
+                string actor=NORMHelper.CurrentUserId();
+                NORMReconciliationReference.RequireReferenceAccess(c,t,release);
+                if(String.IsNullOrWhiteSpace(source) || source.Trim().Length<5 || source.Length>500)
+                    throw new DraftAccountingException("Identify the published statements and page.");
+                var entries=new Dictionary<string,int>();
+                foreach(string key in new[]{"EQU_CON","EQU_RET","EQU_RES"})
+                {
+                    int amount;
+                    if(!Int32.TryParse(amounts[entries.Count],out amount))
+                        throw new DraftAccountingException("Enter all three closing balances in whole A$ thousands, including zero where applicable.");
+                    entries.Add(key,amount);
+                }
+                if(!formal && Convert.ToInt32(NORMHelper.Scalar(c,t,
+                    "SELECT COUNT(*) FROM dbo.tblNORM_AccountingJournal j JOIN dbo.tblNORM_AccountingJournalLine l ON l.JournalId=j.JournalId WHERE j.ConfigurationReleaseId=@r AND j.FinancialYear=@y AND j.IsDeactivated=0 AND l.EquityMovement IN ('EQU_CON_ADJ','EQU_RET_ADJ','EQU_RES_ADJ')",
+                    NORMHelper.P("@r",release),NORMHelper.P("@y",year)))>0)
+                    throw new DraftAccountingException("Remove the duplicate opening journal first or confirm a separate formal restatement.");
+                NORMReconciliationReference.Store(c,t,release,year-1,"Equity close "+run,source.Trim(),entries);
+                Audit(c,t,"EQUITY_ADOPTED",release,"FY"+(year-1)+" closing equity from "+source+(formal?" with separate restatement":""),actor);
+            });
+        }
+
         public static void AdoptCash(int run,int release,string source)
         {
             int prior=NORMStatementEngine.ComparativeRunId(run);
@@ -816,6 +840,7 @@ namespace CPlatform.NORM
             {
                 if(NORMDisclosureEvidence.FindNihracsDraftStatementRun(runId)!=runId) throw new DraftAccountingException("Open a current draft.");
                 var period=NORMEquity.Calculate(runId,NORMStatementEngine.ComparativeRunId(runId))[prior?1:0];
+                if(period.Adoption!=null && line.EndsWith("_OPB")) throw new DraftAccountingException("Update the historical source instead of rounding an adopted opening.");
                 if(!period.Lines[line].Amount.HasValue || period.Lines[line].Sources.Count==0)
                     throw new DraftAccountingException("Select a sourced equity detail.");
             }
@@ -896,7 +921,7 @@ namespace CPlatform.NORM
         }
 
         public static void SaveAccountingJournal(int runId, int releaseId, bool prior, int id, string description,
-            DraftJournalLine[] entries, bool remove)
+            DraftJournalLine[] entries, bool remove, bool formal)
         {
             description = (description ?? "").Trim();
             if (!remove && (description.Length == 0 || description.Length > 240 || entries == null || entries.Length < 2 ||
@@ -909,6 +934,10 @@ namespace CPlatform.NORM
             EditAccountingDraft(runId, releaseId, prior, (c, t, draft, import, year) =>
             {
                 if (!NORMStatementEngine.HasDraftAccounting(c, t)) throw new DraftAccountingException("Draft accounting storage is unavailable.");
+                if(prior && !remove && !formal && entries.Any(x=>x.Movement!=null && x.Movement.EndsWith("_ADJ")) &&
+                    Convert.ToInt32(NORMHelper.Scalar(c,t,"SELECT COUNT(*) FROM dbo.tblNORM_ReferenceVersion WHERE ConfigurationReleaseId=@r AND FinancialYear=@y AND VersionLabel LIKE 'Equity close %'",
+                        NORMHelper.P("@r",releaseId),NORMHelper.P("@y",year-1)))>0)
+                    throw new DraftAccountingException("Confirm a separate formal restatement before posting over adopted equity.");
                 if (!remove)
                     foreach (var line in entries)
                     {

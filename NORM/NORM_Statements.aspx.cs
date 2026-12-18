@@ -73,7 +73,10 @@ namespace CPlatform.NORM
                     AccountingMessage = "Reference saved. Calculated figures are unchanged.";
                     return;
                 }
-                if(action=="cash" || action=="removeCash")
+                if(action=="adoptEquity")
+                    NORMMappingManagement.AdoptEquity(selectedRunId,release,Request.Form["reason"],
+                        new[]{Request.Form["con"],Request.Form["ret"],Request.Form["res"]},Request.Form["formal"]=="1");
+                else if(action=="cash" || action=="removeCash")
                 {
                     int id;
                     string json=Request.Form["accountingEntries"]??"[]";
@@ -107,7 +110,7 @@ namespace CPlatform.NORM
                     if (String.IsNullOrEmpty(json) || json.Length > 24000) throw new InvalidOperationException("Journal lines are unavailable.");
                     var entries = new JavaScriptSerializer().Deserialize<NORMMappingManagement.DraftJournalLine[]>(json);
                     NORMMappingManagement.SaveAccountingJournal(selectedRunId, release, prior, id,
-                        Request.Form["accountingDescription"], entries, action == "removeJournal");
+                        Request.Form["accountingDescription"], entries, action == "removeJournal", Request.Form["formal"]=="1");
                 }
                 else throw new InvalidOperationException("This accounting action is unavailable.");
             }
@@ -335,6 +338,7 @@ namespace CPlatform.NORM
                 {
                     equityPeriods=NORMEquity.Calculate(runId,comparativeRun);
                     AddDraftEquity(statements);
+                    payload["openingEquity"]=equityPeriods[1].Adoption;
                     payload["equityChecks"]=equityPeriods.Select(p=>new {
                         accounting=p.Accounting, presentation=p.Presentation, ok=p.Balanced,
                         displayOk=p.DisplayDifference==0, notes=p.Notes
@@ -1230,7 +1234,7 @@ namespace CPlatform.NORM
                 row["equity"] = true;
                 row["manual"]=periods.Select(p=>p.Manual.ContainsKey(code)?p.Manual[code]:0).ToArray();
                 row["canRound"]=new[]{NORMEquity.CanRound(code,false) && a.Sources.Count>0,
-                    NORMEquity.CanRound(code,true) && b.Sources.Count>0};
+                    NORMEquity.CanRound(code,true) && b.Sources.Count>0 && (periods[1].Adoption==null || !code.EndsWith("_OPB") || periods[1].Manual.ContainsKey(code))};
                 row["computed"] = a.Amount;
                 row["reported"] = a.Reported;
                 row["priorComputed"] = b.Amount;

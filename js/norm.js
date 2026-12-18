@@ -506,9 +506,24 @@
       rows.get(a.gl)[a.prior?'prior':'current']=a.balance;
     });
     function amount(n){return n==null?'Absent':decimal(n,2);}
-    return checks+'<details class="norm-accounting-controls" id="equityRules"><summary>Equity account mappings</summary>'+
+    var history="";
+    if(data.canReference && accounting.hasPrior && !data.meta.approvedPrior){
+      var previous=data.openingEquity || {};
+      function field(key,label){
+        var value=previous[key];
+        if(value==null) value=(reconciliation[key+"_AOB_OPB"]||[])[1];
+        return '<label>'+label+'<input type="number" step="1" id="'+key+'Close" value="'+esc(value)+'"></label>';
+      }
+      history='<details class="norm-accounting-controls"><summary>Adopt FY'+(data.meta.yearPrior-1)+' closing equity</summary>'+
+        '<p>Check the published close in whole A$ thousands. Values default to the last adoption or the published comparative opening. Enter zero explicitly. The calculation retains the unrounded TB remainder where available.</p>'+
+        '<p>Remove duplicate opening journals first. Use opening adjustments only for separate reportable restatements.</p>'+
+        field("EQU_CON","Contributed equity")+field("EQU_RET","Retained earnings")+field("EQU_RES","Reserves")+
+        '<label>Source document and page<input id="closeSource" maxlength="500"></label>'+
+        '<button type="button" id="adoptEquity">Adopt and recalculate</button></details>';
+    }
+    return checks+history+'<details class="norm-accounting-controls" id="equityRules"><summary>Equity account mappings</summary>'+
       '<p>Choose a role for each equity GL. Rules apply to both years. Required accounts must have a source row. Balances below are signed TB dollars.</p>'+
-      '<p>The current opening is the previous close. Use opening adjustments for corrections. A source-only journal leg reconciles a TB opening to the carried balance without posting it twice. Select revaluation only when the entire reserve change represents OCI. For a mixed change, use reserve balance and a balanced journal to reclassify the unassigned amount.</p>'+
+      '<p>The current opening is the previous close. Correct the source or adopt historical balances. Use opening adjustments for reportable restatements. A source-only journal leg reconciles a TB opening to the carried balance without posting it twice. Select revaluation only when the entire reserve change represents OCI. For a mixed change, use reserve balance and a balanced journal to reclassify the unassigned amount.</p>'+
       '<div class="norm-table-scroll"><table class="norm-source-table"><thead><tr><th>Account</th><th>Current</th><th>Comparative</th><th>Equity role</th><th>Required</th></tr></thead><tbody>'+
       Array.from(rows.values()).map(function(a){
         var code=a.rule?a.rule.code:"";
@@ -521,7 +536,19 @@
       '<button type="button" id="saveEquity">Save equity mappings and recalculate</button><p id="equityError" role="alert"></p></details>';
   }
 
+  function confirmRestatement(){
+    return confirm("Opening adjustments will be added to adopted balances. Cancel if they cover the same correction. Confirm only for a separate formal restatement.");
+  }
+
   function bindEquity(){
+    if(byId("adoptEquity")) byId("adoptEquity").onclick=function(){
+      var formal=accounting.journals.some(function(j){
+        return j.prior && j.entries.some(function(e){return /_ADJ$/.test(e.movement);});
+      });
+      if(formal && !confirmRestatement()) return;
+      postAccounting("adoptEquity",{con:byId("EQU_CONClose").value,ret:byId("EQU_RETClose").value,
+        res:byId("EQU_RESClose").value,reason:byId("closeSource").value,formal:formal?1:0});
+    };
     byId("saveEquity").onclick=function(){
       var changes=[],reason=byId("equityReason").value.trim();
       byId("equityRules").querySelectorAll("[data-equity-gl]").forEach(function(row){
@@ -570,10 +597,21 @@
           accounting.options.some(function (option) { return option.code === account.line; });
       });
       fields.innerHTML = '<label class="journal-description">Description<textarea id="journalDescription" rows="3" maxlength="240">' +
-        esc(chosen && chosen.description) + '</textarea></label><div id="journalLines"></div>' +
+        esc(chosen && chosen.description) + '</textarea></label><div id="journalLines"></div><output id="journalTotals" aria-live="polite"></output>' +
         '<button type="button" id="addJournalLine">Add line</button><button type="button" id="saveJournal">Save journal and recalculate</button>' +
         (chosen ? '<button type="button" id="removeJournal">Remove journal</button>' : '') + '<p id="journalError" role="alert"></p>';
-      fields.oninput = function () { byId("journalError").textContent = ""; };
+      function totals(){
+        var debit=0, credit=0, valid=true;
+        byId("journalLines").querySelectorAll("input").forEach(function(input){
+          if(!input.validity.valid) valid=false;
+          var cents=Math.round(Number(input.value)*100);
+          if(input.dataset.side==="debit") debit+=cents; else credit+=cents;
+        });
+        function dollars(n){return (n/100).toLocaleString("en-AU",{style:"currency",currency:"AUD"});}
+        byId("journalTotals").textContent="Debits "+dollars(debit)+" · Credits "+dollars(credit)+" · "+
+          (!valid?"Check amounts":debit!==credit?"Out of balance by "+dollars(Math.abs(debit-credit)):debit?"Balanced":"No amounts");
+      }
+      fields.oninput = function () { byId("journalError").textContent = ""; totals(); };
       function append(entry) {
         var group = document.createElement("div");
         group.className = "norm-journal-line";
@@ -587,7 +625,10 @@
         function classify(selected){
           var a=options.find(function(item){return item.gl===account.value;});
           movement.innerHTML="";
-          if(!a || !a.equity)return;
+          if(!a || !a.equity){
+            movement.innerHTML='Equity movement<select disabled><option>Not applicable</option></select>';
+            return;
+          }
           var role=a.equity.code;
           movement.innerHTML='Equity movement<select class="equityMovement"><option value="">Choose movement</option>'+
             Object.keys(accounting.movements).filter(function(code){
@@ -598,8 +639,9 @@
         }
         account.onchange=function(){classify("");};
         classify(entry.movement);
-        group.querySelector("button").onclick = function () { group.remove(); };
+        group.querySelector("button").onclick = function () { group.remove(); totals(); };
         byId("journalLines").appendChild(group);
+        totals();
       }
       (chosen ? chosen.entries : [{}, {}]).forEach(append);
       byId("addJournalLine").onclick = function () { append({}); };
@@ -625,7 +667,9 @@
           byId("journalError").textContent = "Enter a description and balanced debit and credit lines in dollars and cents.";
           return;
         }
-        postAccounting("journal", { accountingPrior: year.value, accountingJournalId: picker.value,
+        var formal=data.openingEquity && year.value==="1" && lines.some(function(l){return /_ADJ$/.test(l.Movement);});
+        if(formal && !confirmRestatement()) return;
+        postAccounting("journal", { formal:formal?1:0, accountingPrior: year.value, accountingJournalId: picker.value,
           accountingDescription: description, accountingEntries: JSON.stringify(lines) });
       };
     }

@@ -82,6 +82,7 @@ public static class NORMEquity
         public Dictionary<string,int> Manual=new Dictionary<string,int>();
         public List<string> Issues=new List<string>();
         public List<string> Notes=new List<string>();
+        public Dictionary<string,int> Adoption;
         public Value Assets;
         public decimal? Difference { get { return Assets.Amount-Lines["EQU_TOT"].Amount; } }
         public decimal? DisplayDifference { get { return Assets.Reported-Lines["EQU_TOT"].Reported; } }
@@ -115,6 +116,39 @@ public static class NORMEquity
         int prior=Convert.ToInt32(NORMHelper.Scalar("SELECT PriorRunId FROM dbo.tblNORM_AnnualApproval WHERE CalculationRunId=@id",NORMHelper.P("@id",run)));
         return Read(run,prior>0 ? ReadComparative(prior,visited) : null);
     }
+    // Published balances are whole thousands. Retain the TB precision below that
+    // unit and expose the bridge separately from reportable journal movements.
+    static void LoadOpening(Period p)
+    {
+        var rows=NORMHelper.Query("SELECT v.ReferenceId,v.SourceLocation,v.Actor,a.LineCode,a.Amount FROM dbo.tblNORM_ReferenceVersion v "+
+            "JOIN dbo.tblNORM_ReferenceAmount a ON a.ReferenceId=v.ReferenceId WHERE v.ReferenceId=(SELECT MAX(ReferenceId) FROM dbo.tblNORM_ReferenceVersion "+
+            "WHERE ConfigurationReleaseId=@r AND FinancialYear=@y AND VersionLabel LIKE 'Equity close %')",
+            NORMHelper.P("@r",p.Release),NORMHelper.P("@y",p.Year-1));
+        if(rows.Rows.Count==0) return;
+        p.Adoption=rows.AsEnumerable().ToDictionary(r=>NORMHelper.Str(r,"LineCode"),r=>NORMHelper.Int(r,"Amount"));
+        var row=rows.Rows[0];
+        p.Notes.Add("FY"+(p.Year-1)+" published close #"+row["ReferenceId"]+" · "+row["SourceLocation"]+" · "+row["Actor"]);
+    }
+
+    static Value Opening(Period p,string key,Value tb)
+    {
+        if(p.Adoption==null) return tb;
+        int published;
+        string label=Accounts[key+"_AOB_OPB"];
+        if(!p.Adoption.TryGetValue(key,out published))
+        {
+            p.Issues.Add("Missing published "+label);
+            return new Value(null);
+        }
+        decimal change=published-(tb.Reported??0);
+        p.Notes.Add(label+" "+published+" A$000 · "+(tb.Amount.HasValue ?
+            "adopted less rounded TB "+Money(change) : "no independent opening TB"));
+        var bridge=new Value(change);
+        bridge.Sources.Add(new Dictionary<string,object>{
+            {"year",p.Year-1},{"gl",key+" published close"},{"text",p.Notes[0]},{"statementLine",label},{"amount",change},{"sourceAmount",-1000m*change}});
+        return tb.Amount.HasValue ? tb+bridge : bridge;
+    }
+
     static Period Read(int run,Period previous)
     {
         var p=new Period{Run=run};
@@ -128,6 +162,7 @@ public static class NORMEquity
             p.Year=NORMHelper.Int(r,"FinancialYear");
         }
         else p.Issues.Add("Missing retained calculation");
+        if(previous==null) LoadOpening(p);
         var results=NORMHelper.Query("SELECT LineCode,ComputedAmount,ReportedAmount FROM dbo.tblNORM_LineResult WHERE CalculationRunId=@run AND IsDeactivated=0 AND LineCode IN ('Operating result','Net assets')",NORMHelper.P("@run",run));
         Func<string,Value> result=code=>{
             var r=results.AsEnumerable().FirstOrDefault(x=>NORMHelper.Str(x,"LineCode")==code);
@@ -171,8 +206,9 @@ public static class NORMEquity
         foreach(var component in new[]{"EQU_CON","EQU_RET"})
         {
             string code=component+"_AOB_OPB";
-            var tb=balance(code,p.Import,previous==null);
-            v[code]=previous==null?tb:previous.Lines[component];
+            var tb=balance(code,p.Import,previous==null && p.Adoption==null);
+            if(p.Adoption!=null && tb.Sources.Count==0) tb=new Value(null);
+            v[code]=previous==null?Opening(p,component,tb):previous.Lines[component];
             if(previous!=null && tb.Sources.Count>0) v[component+"_TB"]=tb;
             if(previous!=null && !v[code].Amount.HasValue) p.Issues.Add("Incomplete prior close for "+Accounts[code]);
         }
@@ -184,6 +220,7 @@ public static class NORMEquity
         var start=previous!=null?previous.Lines["EQU_RES"]:
             mapped("EQU_RES_AOB_OPB")?balance("EQU_RES_AOB_OPB",p.Import,true):
             opening>0 && reserve?reserveBalance(opening):new Value(null);
+        start=Opening(p,"EQU_RES",start);
         if(!start.Amount.HasValue) p.Issues.Add("Missing opening reserve. Map the earliest opening or retain the preceding TB");
         v["EQU_RES_AOB_OPB"]=start;
         var delta=closing-start;
@@ -210,7 +247,7 @@ public static class NORMEquity
             string code=NORMHelper.Str(row,"LineCode");
             int n=NORMHelper.Int(row,"AmountThousands");
             p.Manual[code]=n;
-            if(!CanRound(code,previous==null) || Math.Abs(n)>1 || v[code].Sources.Count==0) p.Issues.Add("Review unsupported rounding "+code);
+            if((p.Adoption!=null && code.EndsWith("_OPB")) || !CanRound(code,previous==null) || Math.Abs(n)>1 || v[code].Sources.Count==0) p.Issues.Add("Review unsupported rounding "+code);
             else v[code].Reported+=n;
         }
         foreach(string component in new[]{"EQU_CON","EQU_RET"})

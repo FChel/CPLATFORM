@@ -340,6 +340,7 @@ public static class NORMReportingReview
             view.Blockers.AddRange(period.Blockers());
             view.Validation.Add(period.Accounting);
             view.Validation.Add(period.Presentation);
+            view.Validation.AddRange(period.Notes);
         }
         if(view.Annual)
         {

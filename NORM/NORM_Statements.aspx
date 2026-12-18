@@ -29,8 +29,19 @@
         .norm-accounting-controls input, .norm-accounting-controls select { max-width: 100%; padding: 6px; }
         .norm-accounting-controls #directMapTarget, .norm-accounting-controls #journalDescription { width: min(34rem, 100%); }
         .norm-accounting-controls button { margin: 6px 6px 6px 0; }
-        .norm-accounting-controls .norm-journal-line { display: flex; flex-wrap: wrap; align-items: end; }
-        .norm-accounting-controls .norm-journal-line input[type=number] { max-width: 125px; }
+        #journalLines { container-type:inline-size }
+        #journalLines .norm-journal-line { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr) repeat(2,minmax(8rem,1fr)) 8rem; align-items:end; gap:.6rem; margin:.7rem 0 }
+        #journalLines label, #journalLines button { min-width:0; margin:0 }
+        #journalLines select, #journalLines input { box-sizing:border-box; min-width:0; width:100%; height:2.5rem }
+        #journalLines input { text-align:right; font-variant-numeric:tabular-nums }
+        #journalTotals { display:block; font-weight:700; margin:1rem 0; font-variant-numeric:tabular-nums }
+        @container (max-width:52rem) {
+            #journalLines .norm-journal-line { grid-template-columns:repeat(2,minmax(0,1fr)); border-bottom:1px solid #d4dce0; padding-bottom:.6rem }
+            #journalLines button { grid-column:2 }
+        }
+        @container (max-width:28rem) {
+            #journalLines label:nth-child(-n+2) { grid-column:1/-1 }
+        }
         .norm-accounting-controls [role=alert] { color: #8b211e; font-weight: 700; }
         #reviewLinks ol {max-height:18rem;overflow:auto;line-height:1.7}
         #referenceEditor input {padding:6px}
@@ -163,7 +174,7 @@
     <div id="printBook" class="norm-print-book" aria-hidden="true"></div>
 
     <script>window.NORM_DATA = <%= NormDataJson %>;</script>
-    <script src="../js/norm.js?v=AR06.1"></script>
+    <script src="../js/norm.js?v=AR06.1.1"></script>
 </form>
 </body>
 </html>
