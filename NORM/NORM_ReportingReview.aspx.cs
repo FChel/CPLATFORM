@@ -174,7 +174,7 @@ namespace CPlatform.NORM
                 string status = !evidence.Current ? "Superseded version" :
                     evidence == currentEvidence ? "Latest current record" : "Earlier record for this version";
                 html.Append("<li>").Append(Enc("#" + evidence.Id + " \u00b7 " + status + " \u00b7 " +
-                    evidence.Author + " \u00b7 " + evidence.RecordedUtc + " \u00b7 " + evidence.Evidence.Result + " \u00b7 " +
+                    evidence.Author + " \u00b7 " + NORMHelper.Canberra(evidence.RecordedUtc) + " \u00b7 " + evidence.Evidence.Result + " \u00b7 " +
                     evidence.Evidence.Reference + " \u00b7 " + evidence.Evidence.Reason)).Append("</li>");
             }
             html.Append("</ul></details>");
@@ -275,7 +275,7 @@ namespace CPlatform.NORM
 
         private static void RenderEvent(StringBuilder html, NORMReportingReview.Event entry)
         {
-            html.Append("<p>").Append(Enc(entry.Decision + " \u00b7 " + entry.Actor + " \u00b7 " + entry.Utc + " \u00b7 Run #" + entry.Run + " \u00b7 " + entry.Reason)).Append("</p>");
+            html.Append("<p>").Append(Enc(entry.Decision + " \u00b7 " + entry.Actor + " \u00b7 " + NORMHelper.Canberra(entry.Utc) + " \u00b7 Run #" + entry.Run + " \u00b7 " + entry.Reason)).Append("</p>");
             Text(html, "Content version", entry.Hash);
             Text(html, "Evidence reference", entry.Detail.Reference);
             if (entry.Detail.EvidenceId > 0) Text(html, "Supporting evidence", "#" + entry.Detail.EvidenceId);
@@ -301,9 +301,12 @@ namespace CPlatform.NORM
 
         private void RenderPack(StringBuilder html)
         {
-            html.Append("<h2>Financial reporting approval</h2><p>").Append(Enc(view.PackState)).Append("</p><ul>");
+            html.Append("<h2>Financial reporting approval</h2><p>").Append(Enc(view.PackState)).Append("</p>");
+            if(view.Prepare && view.Annual && view.Approval==null)
+                Link(html,"NORM_Statements.aspx?reconcile=soci&run="+run+"&assurance=1","Investigate statement checks");
+            html.Append("<details><summary>Approval blockers (").Append(view.Blockers.Count).Append(")</summary><ul>");
             foreach (string blocker in view.Blockers) html.Append("<li>").Append(Enc(blocker)).Append("</li>");
-            html.Append("</ul><details><summary>Reporting validations and unresolved issues</summary><ul>");
+            html.Append("</ul></details><details><summary>Reporting validations and acknowledgement evidence</summary><ul>");
             foreach (string result in view.Validation) html.Append("<li>").Append(Enc(result)).Append("</li>");
             html.Append("</ul></details>");
             if(view.Approval!=null)
@@ -334,7 +337,7 @@ namespace CPlatform.NORM
             {
                 html.Append("<li>").Append(Enc("#" + entry.Id + " \u00b7 " + entry.Decision +
                     (entry.Hash == hash && entry.Run == view.Run ? "" : " \u00b7 Superseded version") +
-                    " \u00b7 " + entry.Actor + " \u00b7 " + entry.Utc + " \u00b7 Run #" + entry.Run + " \u00b7 " + entry.Reason));
+                    " \u00b7 " + entry.Actor + " \u00b7 " + NORMHelper.Canberra(entry.Utc) + " \u00b7 Run #" + entry.Run + " \u00b7 " + entry.Reason));
                 Text(html, "Content version", entry.Hash);
                 RenderSnapshot(html, entry);
                 html.Append("</li>");

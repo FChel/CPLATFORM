@@ -727,6 +727,25 @@ namespace CPlatform.NORM
             public decimal Credit { get; set; }
         }
 
+        public static void AcknowledgeDifference(int run,int release,string key,string reason)
+        {
+            reason=(reason??"").Trim();
+            if(reason.Length<10 || reason.Length>500)
+                throw new DraftAccountingException("Explain the materiality judgement in 10 to 500 characters.");
+            EditAccountingDraft(run,release,false,(c,t,draft,import,year)=>{
+                var choice=NORMHelper.ReadForReportingDecision(c,t,()=>{
+                    var periods=NORMEquity.Calculate(run,NORMStatementEngine.ComparativeRunId(run));
+                    return NORMReconciliationDecision.Load(run,release,periods).SingleOrDefault(d=>d.Key==key);
+                });
+                if(choice==null || choice.Accepted)
+                    throw new DraftAccountingException("This difference has changed or was already acknowledged. Reopen Assurance.");
+                string detail=choice.Key+" "+choice.Summary+" | Reason · "+reason;
+                if(detail.Length>2000) throw new DraftAccountingException("The evidence exceeds the audit limit. Shorten the reason.");
+                NORMHelper.Exec(c,t,"INSERT dbo.tblNORM_AuditEvent(EventCode,EntityType,EntityId,DetailText,PerformedBy) VALUES('IMMATERIAL_DIFFERENCE','CalculationRun',@id,@detail,@user)",
+                    NORMHelper.P("@id",run.ToString(CultureInfo.InvariantCulture)),NORMHelper.P("@detail",detail),NORMHelper.P("@user",NORMHelper.CurrentUserId()));
+            });
+        }
+
         private static void EditAccountingDraft(int runId, int releaseId, bool prior,
             Action<OleDbConnection, OleDbTransaction, DataRow, int, int> edit)
         {
@@ -933,7 +952,7 @@ namespace CPlatform.NORM
             });
         }
 
-        public static void SaveAccountingJournal(int runId, int releaseId, bool prior, int id, string description,
+        public static int SaveAccountingJournal(int runId, int releaseId, bool prior, int id, string description,
             DraftJournalLine[] entries, bool remove, bool formal)
         {
             description = (description ?? "").Trim();
@@ -1001,6 +1020,7 @@ namespace CPlatform.NORM
                     " saved. " + description + " | " + String.Join(", ", entries.Select(line =>
                         line.Gl + " " + line.Movement + " " + (line.Debit - line.Credit).ToString("0.00", CultureInfo.InvariantCulture)))), user);
             });
+            return id;
         }
 
         public static DataTable EmployeeCategories(int releaseId)

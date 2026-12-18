@@ -57,6 +57,7 @@ public static class NORMReportingReview
         public string Entity, Stream, Exception, Manifest, Inventory, Approval;
         public bool Annual, Administrator, Rolled;
         public List<string> Figures=new List<string>();
+        public List<NORMReconciliationDecision> Decisions=new List<NORMReconciliationDecision>();
         public bool Prepare, Review, Approve, Draft, PackIndependent;
         public string Token, PackHash, PackState;
         public List<Disclosure> Disclosures = new List<Disclosure>();
@@ -213,7 +214,7 @@ public static class NORMReportingReview
             SetPackReadiness(view, findings, notes, profile);
             return true;
         });
-        view.PackIndependent = view.Exception!=null || (IndependentOfPack(view, actor) && !String.Equals(actor,NORMHelper.Str(scope.Rows[0],"StartedBy"),StringComparison.OrdinalIgnoreCase));
+        view.PackIndependent = view.Exception!=null || (!view.Decisions.Any(d=>String.Equals(d.Actor,actor,StringComparison.OrdinalIgnoreCase)) && IndependentOfPack(view, actor) && !String.Equals(actor,NORMHelper.Str(scope.Rows[0],"StartedBy"),StringComparison.OrdinalIgnoreCase));
         view.Token = Hash(new object[] { view.Run, view.PackHash, view.Disclosures.Select(item => item.Hash).ToArray(),
             view.History.Select(item => item.Id).FirstOrDefault() });
         return view;
@@ -308,7 +309,10 @@ public static class NORMReportingReview
         var checks = NORMHelper.Query("SELECT CalculationRunId,CheckCode,SeverityCode,ResultCode,ActualValue,ExpectedValue,DifferenceValue,DetailText" +
             " FROM dbo.tblNORM_ValidationResult WHERE CalculationRunId IN (@run,@prior) ORDER BY CalculationRunId,CheckCode",
             NORMHelper.P("@run", view.Run), NORMHelper.P("@prior", prior));
+        var periods=view.Draft || view.Annual ? NORMEquity.Calculate(view.Run,prior) : new NORMEquity.Period[0];
+        if(view.Annual) view.Decisions=NORMReconciliationDecision.Load(view.Run,view.Release,periods).Where(d=>d.Accepted).ToList();
         var failed = checks.AsEnumerable().Where(row => NORMHelper.Str(row, "SeverityCode") == "Blocking" &&
+            !view.Decisions.Any(d=>d.Run==NORMHelper.Int(row,"CalculationRunId") && d.Code==NORMHelper.Str(row,"CheckCode")) &&
             (!view.Draft || NORMHelper.Str(row,"CheckCode")!="NET_ASSETS_EQUAL_EQUITY") &&
             NORMHelper.Str(row, "ResultCode") != "Pass").ToList();
         view.Validation = findings.Select(NORMDisclosureCompleteness.OutstandingDetail).Concat(failed.Select(row =>
@@ -334,10 +338,11 @@ public static class NORMReportingReview
                 RowValues(NORMStatementEnhancements.LoadManualInputs(view.Run)),
                 RowValues(NORMStatementEnhancements.LoadCashFlowJournals(view.Run)) });
         }
-        var periods=view.Draft || view.Annual ? NORMEquity.Calculate(view.Run,prior) : new NORMEquity.Period[0];
+        if(view.Decisions.Count>0 && view.PackHash!=null) view.PackHash=Hash(new object[]{view.PackHash,view.Decisions});
+        view.Validation.AddRange(view.Decisions.Select(d=>d.Evidence));
         foreach(var period in periods)
         {
-            view.Blockers.AddRange(period.Blockers());
+            if(!view.Decisions.Any(d=>d.Code=="NET_ASSETS_EQUAL_EQUITY_"+period.Year)) view.Blockers.AddRange(period.Blockers());
             view.Validation.Add(period.Accounting);
             view.Validation.Add(period.Presentation);
             view.Validation.AddRange(period.Notes);
@@ -408,7 +413,7 @@ public static class NORMReportingReview
         }
         foreach(int id in new[]{v.Run,prior})
         {
-            if(!(external && id==prior) && !checks.AsEnumerable().Any(r=>NORMHelper.Int(r,"CalculationRunId")==id && NORMHelper.Str(r,"CheckCode")==NORMStatementEngine.CashFlowReconciliationCheckCode && NORMHelper.Str(r,"ResultCode")=="Pass"))
+            if(!(external && id==prior) && !v.Decisions.Any(d=>d.Run==id && d.Code==NORMStatementEngine.CashFlowReconciliationCheckCode) && !checks.AsEnumerable().Any(r=>NORMHelper.Int(r,"CalculationRunId")==id && NORMHelper.Str(r,"CheckCode")==NORMStatementEngine.CashFlowReconciliationCheckCode && NORMHelper.Str(r,"ResultCode")=="Pass"))
                 v.Blockers.Add("Reconcile cash for run #"+id+".");
         }
         if(!v.Draft || v.PackHash==null || prior==0 || !notes.Any(n=>n.Required)) v.Blockers.Add("A verified annual draft, comparative and required disclosure inventory are needed.");
@@ -431,6 +436,7 @@ public static class NORMReportingReview
             d.Evidence.Where(x=>x.Current).Select(x=>new object[]{x.Id,x.Author,x.RecordedUtc,x.Evidence.Binding,x.Evidence.Result,x.Evidence.Reference,x.Evidence.Reason}).ToArray()}).ToArray();
         v.Manifest=Serializer().Serialize(new object[]{"Annual statements",v.Entity,v.Stream,v.Year,v.Release,v.Run,v.Prior,v.Inventory,v.PackHash,
             "Statements",RowValues(lines),"Equity",RowValues(equity),"Adjustments",RowValues(journals),"Cash journals",RowValues(cashEntries),"Published cash (payments positive)",RowValues(adoption),"References",RowValues(refs),external,"Disclosures",content});
+        if(v.Decisions.Count>0) v.Manifest=v.Manifest.Substring(0,v.Manifest.Length-1)+",\"Acknowledgements\","+Serializer().Serialize(v.Decisions)+"]";
         if(v.PackHash!=null) v.PackHash=NORMCrypto.Sha256(v.Manifest);
     }
 

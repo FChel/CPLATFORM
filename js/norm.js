@@ -74,7 +74,19 @@
     byId("metaRun").textContent = "#" + data.meta.runId;
     byId("metaFingerprint").textContent = "Fingerprint " + String(data.meta.fingerprint || "").slice(0, 12);
     byId("testBanner").hidden = !data.meta.isTestBreak;
-    if (data.adopted) data.validations=data.validations.filter(function(i){return !(i.year===data.meta.yearPrior && i.code==="CASH_FLOW_SOURCE");});
+    if (data.adopted) data.validations.forEach(function(v){
+      if(v.year===data.meta.yearPrior && v.code==="CASH_FLOW_SOURCE"){
+        v.rawResult=v.result;
+        v.result="Warning";
+        v.detail=data.adopted+" · "+v.detail;
+        v.label="FY"+v.year+" · Published cash comparative adopted";
+      }
+    });
+    if(reconciliation){
+      document.querySelector(".ar-nav").insertAdjacentHTML("beforeend",'<select aria-label="Go to supporting note" id="noteJump"><option value="">Supporting notes</option>'+
+        reconciliationNotes.map(function(n){return '<option value="'+noteId(n.note)+'">'+esc(n.note+' · '+n.title)+'</option>';}).join("")+'</select>');
+      byId("noteJump").onchange=function(){if(this.value)location.hash=this.value;};
+    }
     if (data.baseline) prepareComparisons();
     configureRunActions();
     applyRoute();
@@ -123,6 +135,7 @@
     if (reconciliation) {
       var target = window.location.hash.slice(1).toUpperCase();
       var detail = activeReconciliationNote();
+      byId("noteJump").value=detail?noteId(detail.note):"";
       if (detail && detail.balanceSheet) target = "SOFP";
       var editor = byId("referenceEditor");
       if (editor) editor.hidden = true;
@@ -203,12 +216,12 @@
   function prepareComparisons() {
     var issues = [];
     (data.validations||[]).filter(function(v){return /^UNMAPPED_/.test(v.code) && v.result!=="Pass";}).forEach(function(v){
-      issues.push("<li>"+esc(v.detail)+"</li>");
+      issues.push('<li>FY'+v.year+' · Unmapped accounts '+go("soci","Check mappings","configuredMappings")+'<details><summary>Source rows</summary>'+esc(v.detail)+'</details></li>');
     });
     if (accounting) {
-      accounting.exceptions.forEach(function(x){issues.push("<li>Review rounding · "+esc(x)+"</li>");});
+      accounting.exceptions.forEach(function(x){issues.push("<li>Review rounding · "+esc(x)+go("","Inspect source lines","statementDocument")+"</li>");});
       var missing = candidates(true).filter(function(a){return a.movement!==0;});
-      if(missing.length) issues.push('<li><a href="#scf">Cash classifications to check · '+missing.length+'</a></li>');
+      if(missing.length) issues.push('<li>Cash flows · FY'+data.meta.yearCurrent+' / FY'+data.meta.yearPrior+' · '+missing.length+' classifications to check '+go("scf","Check mappings","configuredMappings")+'</li>');
 
     }
     var incomplete=[new Set(),new Set()];
@@ -220,24 +233,26 @@
       });
     });});
     (data.validations || []).forEach(function (item) {
+      var exact=String(item.detail||"").match(/AUD: (-?\d+\.\d+)/);
+      if(exact)item.exact=Number(exact[1]);
       item.detail = String(item.detail || "").replace(/AUD: (-?\d+\.\d{2,})/g, function (_, amount) {
         var digits = amount.split(".")[1].replace(/0+$/, "").length;
         return "AUD $" + decimal(amount, Math.max(2, digits));
       });
     });
     cashFlowIssues().forEach(function (item) {
-      issues.push('<li><a href="#scf">' + esc(item.label) + '</a> · ' + esc(item.detail) + '</li>');
+      if(item.decision && item.decision.Accepted)return;
+      issues.push('<li>'+esc(item.label)+(item.exact!=null?' · A$ '+decimal(item.exact,2)+' · Cause unconfirmed':'')+
+        actionFor(item)+(item.decision?go("","Review judgement",decisionId(item)):"")+'<details><summary>Evidence</summary>'+esc(item.detail)+'</details></li>');
     });
-    function check(target, label, pair, current, prior, partial) {
-      var differences = [current, prior].map(function (value, i) {
-        var year = i ? data.meta.yearPrior : data.meta.yearCurrent;
-        if (partial && partial[i]) return "FY" + year + " incomplete";
-        if (value == null) return "FY" + year + " missing source";
-        var delta = pair && pair[i] != null ? value - pair[i] : null;
-        return delta || (partial && partial[i]) ? "FY" + year + (delta ? " " + number(delta) : "") +
-          (partial && partial[i] ? " incomplete" : "") : "";
-      }).filter(Boolean);
-      if (differences.length) issues.push('<li><a href="#' + target + '">' + esc(label) + '</a> · ' + differences.join(", ") + '</li>');
+    function check(target,label,pair,current,prior,partial,code) {
+      [current,prior].forEach(function(value,i){
+        var year=i?data.meta.yearPrior:data.meta.yearCurrent;
+        var missing=(partial && partial[i]) || value==null;
+        if(!missing && (!pair || pair[i]==null || value===pair[i]))return;
+        issues.push('<li>FY'+year+' · '+esc(label)+' · '+(missing?'Required source missing':'Difference '+number(value-pair[i])+' A$000 · Cause unconfirmed')+
+          go(target,"Inspect line","statementDocument",code)+'</li>');
+      });
     }
     statements.forEach(function (statement) {
       if (!/^(SOCI|SOFP|SCF|SOCE)$/.test(statement.code)) return;
@@ -266,18 +281,24 @@
           row.prior=row.code==="CF_CSH_CHANGE"?data.baseline.CF_CSH_NET[1]:row.code==="CF_CSH_RECON"?0:row.reference[1];
           row.partial[1]=false;
         }
-        if ((row.reference.length || row.partial.some(Boolean)) && !(statement.code==="SCF" && !row.reference.length && row.code!=="CF_CSH_NET")) check(statement.code.toLowerCase(), statement.code + " · " + row.label, row.reference, row.presented, row.prior, row.partial);
+        if ((row.reference.length || row.partial.some(Boolean)) && !(statement.code==="SCF" && !row.reference.length && row.code!=="CF_CSH_NET")) check(statement.code.toLowerCase(), statement.code + " · " + row.label, row.reference, row.presented, row.prior, row.partial,row.code);
       });
     });
     (data.equityChecks || []).forEach(function(check){
-      if (!check.ok) issues.push('<li><a href="#soce">'+esc(check.accounting)+'</a></li>');
-      if (!check.displayOk) issues.push('<li><a href="#soce">'+esc(check.presentation)+'</a></li>');
+      var v=data.validations.find(function(x){return x.code==="NET_ASSETS_EQUAL_EQUITY_"+check.year;});
+      var choice=v&&v.decision;
+      if(!check.ok && !(choice&&choice.Accepted)){
+        var amounts=[check.difference==null?"Missing required source":"Net assets less equity A$ "+decimal(check.difference*1000,2)].concat(check.issues);
+        amounts.forEach(function(text){issues.push('<li>Equity FY'+check.year+' · '+esc(text)+go("soce","Inspect equity","equityEvidence")+
+          (choice?go("","Review judgement",decisionId(v)):"")+'</li>');});
+      }
+      if(!check.displayOk)issues.push('<li>'+esc(check.presentation)+go("soce","Inspect closing equity","","EQU_TOT")+'</li>');
     });
     reconciliationNotes.forEach(function (note) {
       note.rows.forEach(function (line) {
         line.partial = incomplete.map(function(set){return set.has(line.code);});
         if (line.reference || line.partial.some(Boolean)) check(noteId(note.note), note.note + " · " + line.label, line.reference,
-          line.current && line.current.reported, line.prior && line.prior.reported, line.partial);
+          line.current && line.current.reported, line.prior && line.prior.reported, line.partial,line.code);
       });
     });
     if (!byId("reviewLinks")) return;
@@ -401,7 +422,11 @@
     function edit(){
       byId("cashResult").textContent="";
       var j=accounting.cashBooks.find(function(x){return x.id===Number(pick.value);});
-      byId("cashFields").innerHTML='<label class="journal-description">Reason and non-cash explanation<textarea id="cashReason" rows="4" maxlength="500">'+esc(j?j.description:"")+'</textarea></label><label class="cash-explanation"><input type="checkbox" id="nonCash" '+(j&&j.nonCash?'checked':'')+'>Explained non-cash adjustment (otherwise balance to zero)</label><div id="effects"></div><output id="cashTotals" aria-live="polite"></output><p id="cashError" role="alert"></p><button type="button" id="moreCash">Add line</button><button type="button" id="saveCash">Save and recalculate</button>'+(j?'<button type="button" id="removeCash">Remove journal</button>':'');
+      if(rejected && rejected.accountingEntries && byId("accountingMessage").dataset.action==="cash" && pick.value===rejected.accountingJournalId &&
+          Number(year.value)===(rejected.accountingPrior?data.meta.yearPrior:data.meta.yearCurrent)){
+        j={id:Number(pick.value),description:rejected.reason,entries:rejected.accountingEntries,nonCash:rejected.nonCash};
+      }
+      byId("cashFields").innerHTML='<label class="journal-description">Reason and non-cash explanation<textarea id="cashReason" rows="4" maxlength="500">'+esc(j?j.description:"")+'</textarea></label><label class="cash-explanation"><input type="checkbox" id="nonCash" '+(j&&j.nonCash?'checked':'')+'>Explained non-cash adjustment (otherwise balance to zero)</label><div id="effects"></div><output id="cashTotals" aria-live="polite"></output><p id="cashError" role="alert"></p><button type="button" id="moreCash">Add line</button><button type="button" id="saveCash">Save and recalculate</button>'+(j&&j.id?'<button type="button" id="removeCash">Remove journal</button>':'');
       function add(entry){
         byId("effects").insertAdjacentHTML("beforeend",'<div class="norm-journal-line"><label>Cash flow category<select aria-label="Cash flow category">'+accounting.cashOptions.filter(function(o){return /^CF_/.test(o.code);}).map(function(o){
           return '<option value="'+esc(o.code)+'" '+(o.code===entry.Category?'selected':'')+'>'+esc(o.label)+'</option>';
@@ -440,19 +465,25 @@
         if(!remove && lines.error){byId("cashError").textContent=lines.error;return;}
         var entries=remove?[]:lines.entries;
         byId("saveCash").disabled=true;
-        if(j)byId("removeCash").disabled=true;
+        if(j&&j.id)byId("removeCash").disabled=true;
         byId("cashResult").textContent="Recalculating cash flows…";
         postAccounting(remove?"removeCash":"cash",{accountingPrior:Number(year.value)===data.meta.yearPrior?1:0,accountingJournalId:pick.value,
           nonCash:byId("nonCash").checked?1:0,reason:byId("cashReason").value,accountingEntries:JSON.stringify(entries)});
       }
       byId("saveCash").onclick=function(){save(false);};
-      if(j)byId("removeCash").onclick=function(){if(confirm("Remove this cash journal?"))save(true);};
+      if(j&&j.id)byId("removeCash").onclick=function(){if(confirm("Remove this cash journal?"))save(true);};
     }
     var query=new URLSearchParams(location.search),saved=query.get("cashJournal");
     if(saved!==null && query.get("cashPrior")==="1" && year.options.length>1)year.selectedIndex=1;
     year.onchange=list;pick.onchange=edit;list();
     var message=byId("accountingMessage");
     if(message && /^(cash|removeCash)$/.test(message.dataset.action)){
+      if(rejected){
+        year.selectedIndex=Number(rejected.accountingPrior);
+        list();
+        pick.value=rejected.accountingJournalId;
+        edit();
+      }
       byId("cashBook").open=true;
       byId("cashError").textContent=message.textContent;
     }else if(saved!==null && Array.from(pick.options).some(function(o){return o.value===saved;})){
@@ -502,6 +533,8 @@
     })[0];
   }
 
+  var rejected=byId("accountingMessage") && JSON.parse(sessionStorage.getItem("normRestore")||"null");
+  rejected=rejected && rejected.run===data.meta.runId && rejected.action===byId("accountingMessage").dataset.action?rejected.fields:null;
   function postAccounting(action, values) {
     var form = document.createElement("form");
     form.method = "post";
@@ -513,7 +546,8 @@
       upload.name="book";
       form.appendChild(upload);
     }
-    if(action!=="template") sessionStorage.setItem("normRestore",JSON.stringify({hash:location.hash,y:window.scrollY,code:values.accountingLine||values.accountingTarget}));
+    if(action!=="template") sessionStorage.setItem("normRestore",JSON.stringify({hash:location.hash,y:window.scrollY,code:values.accountingLine||values.accountingTarget,
+      action:action,run:data.meta.runId,release:data.meta.release,fields:values}));
     values.accountingAction = action;
     values.accountingToken = accounting.token;
     values.accountingReturn = window.location.hash.slice(1);
@@ -556,7 +590,7 @@
       '<label>Equity role<select id="configuredRole"><option value="">Unassigned</option>'+
       Object.keys(accounting.equityOptions).map(function(k){return '<option value="'+esc(k)+'">'+esc(accounting.equityOptions[k])+'</option>';}).join('')+
       '</select></label><label>Required equity account<input type="checkbox" id="configuredRequired"></label>'+
-      '<label>Reason<input id="configuredReason" maxlength="500"></label>'+
+      '<label>Reason for mapping change<input id="configuredReason" maxlength="500"></label>'+
       '<button type="button" id="configuredSave">Save mapping and recalculate</button><p role="alert" id="configuredError"></p></div></details>';
   }
 
@@ -591,6 +625,7 @@
     }
     byId("mappingSearch").oninput=byId("mappingConflicts").onchange=filter;
     list.onchange=select;
+    byId("mappingEdit").oninput=function(){byId("configuredError").textContent="";};
     byId("configuredSave").onclick=function(){
       var role=byId("configuredRole").value, mandatory=byId("configuredRequired").checked;
       var equity=role!==(current.equity?current.equity.code:"") || (role && current.equity.mandatory!==mandatory);
@@ -602,13 +637,27 @@
       else postAccounting("map",{accountingGl:current.gl,accountingTarget:line,accountingCash:cash,accountingReason:reason});
     };
     filter();
+    if(rejected && rejected.accountingGl){
+      byId("mappingSearch").value=rejected.accountingGl;
+      filter();
+      if(current && current.gl===rejected.accountingGl){
+        byId("configuredLine").value=rejected.accountingTarget;
+        byId("configuredCash").value=rejected.accountingCash;
+        byId("configuredReason").value=rejected.accountingReason;
+        byId("configuredError").textContent=byId("accountingMessage").textContent;
+        byId("configuredMappings").open=true;
+      }
+    }
   }
 
   function equityPanel() {
-    var checks=(data.equityChecks||[]).map(function(item){
-      return '<p><strong>'+esc(item.accounting)+'</strong><br>'+esc(item.presentation)+
-        item.notes.map(function(note){return '<br>'+esc(note);}).join('')+'</p>';
-    }).join('');
+    var checks='<details id="equityEvidence"><summary>Equity · '+data.equityChecks.map(function(c){
+      var v=data.validations.find(function(x){return x.code==="NET_ASSETS_EQUAL_EQUITY_"+c.year;});
+      return 'FY'+c.year+(c.displayOk?' presentation reconciled':' check presentation')+
+        (c.ok?(v && v.result==="Warning"?" · limited precision":""):v && v.decision && v.decision.Accepted?" · acknowledged":" · review accounting");
+    }).join(' / ')+'</summary>'+data.equityChecks.map(function(item){
+      return '<p>'+esc(item.accounting)+'<br>'+esc(item.presentation)+item.notes.map(function(note){return '<br>'+esc(note);}).join("")+'</p>';
+    }).join("")+'</details>';
     if(!accounting || !accounting.equityOptions) return checks;
     var rows=new Map();
     accounting.accounts.forEach(function(a){
@@ -700,8 +749,10 @@
       }).join('');
       edit();
     }
-    function edit() {
+    function edit(attempt) {
       var chosen = selectedJournals().filter(function (item) { return String(item.id) === picker.value; })[0];
+      if(attempt && attempt.accountingEntries)chosen={id:Number(picker.value),description:attempt.accountingDescription,
+        entries:JSON.parse(attempt.accountingEntries).map(function(l){return {gl:l.Gl,signed:l.Debit-l.Credit,movement:l.Movement};})};
       var options = accounting.accounts.filter(function (account) {
         if(account.equity)return account.prior === (year.value === "1");
         return account.prior === (year.value === "1") && account.line && account.line !== "CSH_COH" &&
@@ -710,7 +761,7 @@
       fields.innerHTML = '<label class="journal-description">Description<textarea id="journalDescription" rows="3" maxlength="240">' +
         esc(chosen && chosen.description) + '</textarea></label><div id="journalLines"></div><output id="journalTotals" aria-live="polite"></output>' +
         '<button type="button" id="addJournalLine">Add line</button><button type="button" id="saveJournal">Save journal and recalculate</button>' +
-        (chosen ? '<button type="button" id="removeJournal">Remove journal</button>' : '') + '<p id="journalError" role="alert"></p>';
+        (chosen && chosen.id ? '<button type="button" id="removeJournal">Remove journal</button>' : '') + '<p id="journalError" role="alert"></p>';
       function totals(){
         var debit=0, credit=0, valid=true;
         byId("journalLines").querySelectorAll("input").forEach(function(input){
@@ -722,7 +773,7 @@
         byId("journalTotals").textContent="Debits "+dollars(debit)+" · Credits "+dollars(credit)+" · "+
           (!valid?"Check amounts":debit!==credit?"Out of balance by "+dollars(Math.abs(debit-credit)):debit?"Balanced":"No amounts");
       }
-      fields.oninput = function () { byId("journalError").textContent = ""; totals(); };
+      fields.oninput = function () { var status=fields.querySelector("[role=status]");if(status)status.remove(); byId("journalError").textContent = ""; totals(); };
       function append(entry) {
         var group = document.createElement("div");
         group.className = "norm-journal-line";
@@ -756,7 +807,7 @@
       }
       (chosen ? chosen.entries : [{}, {}]).forEach(append);
       byId("addJournalLine").onclick = function () { append({}); };
-      if (chosen) byId("removeJournal").onclick = function () {
+      if (chosen && chosen.id) byId("removeJournal").onclick = function () {
         if (window.confirm("Remove this draft journal and recalculate?"))
           postAccounting("removeJournal", { accountingPrior: year.value, accountingJournalId: picker.value });
       };
@@ -786,7 +837,19 @@
     }
     year.onchange = fill;
     picker.onchange = edit;
+    var query=new URLSearchParams(location.search),saved=query.get("journal");
+    var attempt=rejected && byId("accountingMessage").dataset.action==="journal"?rejected:null;
+    if(attempt||saved!==null)year.value=attempt?attempt.accountingPrior:query.get("journalPrior");
     fill();
+    if(attempt||saved!==null){
+      var selected=attempt?attempt.accountingJournalId:saved;
+      if(!Array.from(picker.options).some(function(o){return o.value===selected;}))return;
+      picker.value=selected;
+      byId("draftJournals").open=true;
+      edit(attempt);
+      if(attempt)byId("journalError").textContent=byId("accountingMessage").textContent;
+      else fields.insertAdjacentHTML("afterbegin",'<p role="status">'+(saved==="0"?"Journal removed":"Journal #"+esc(saved)+" saved")+' and statements recalculated.</p>');
+    }
   }
 
   function renderReconciliationNote(note) {
@@ -803,7 +866,7 @@
         return '<td class="norm-amount">' + (value ?
           '<button type="button" class="norm-figure" data-note-row="' + index + '" data-period="' + period +
           '" aria-label="' + esc(line.label + ', FY' + year + ', trace NORM amount ' + number(value.reported)) + '">' +
-          number(value.reported) + '</button>' +
+          number(value.reported) + '</button>' + (value.manual?'<small title="Manual rounding in thousands"> '+(value.manual>0?'+':'')+esc(value.manual)+' adj.</small>':'') +
           indicator(line.partial[column] ? null : value.reported, line.reference && line.reference[column], line.partial[column]) : '0'+indicator(null,null,true)) + '</td>' +
           reconciliationCells(value && !line.partial[column] ? value.reported : null, line.reference && line.reference[column], line.code, column);
       }).join('');
@@ -823,12 +886,10 @@
       (note.note === "2.3B" ? ' · <a href="#note-1-2c">Revenue from Government</a>' : '') +
       (note.note === "1.2C" && reconciliationNotes.some(function (item) { return item.balanceSheet; }) ?
         ' · <a href="#note-2-3b">Contract liabilities and financial position</a>' : '') + '</p>' +
-      '<p>Amounts in A$ thousands. Difference is NORM less the external reference. ' +
-      'Select a NORM amount to see its underlying value, presentation rounding and accounts.</p></header>' +
-      journalPanel() +
+      '<details><summary>Amounts and rounding</summary>Amounts in A$ thousands. Select a NORM amount for sources. Double-click an eligible difference of one to review rounding.</details></header>' +
       '<div class="norm-table-scroll"><table class="norm-financial-table norm-reconcile-table norm-note-reconcile">' +
       '<thead>' + reconciliationColumns("Note line", false) + '</thead><tbody>' + rows + '</tbody></table></div>' +
-      '<footer class="norm-document-foot">' + (note.note === "2.3B" ?
+      journalPanel() + '<footer class="norm-document-foot">' + (note.note === "2.3B" ?
         'Presentation adjustments carry into displayed liabilities and net assets.' :
         'Review individual lines even where the total agrees.') +
       (note.currentGap || note.priorGap ? '<p>Manual presentation effect on operating result less effect on net assets (A$000). FY' +
@@ -903,7 +964,7 @@
           amount = '<a class="norm-figure" href="' + noteTarget + '">' + currentText + '</a>';
           priorAmount = '<a class="norm-figure" href="' + noteTarget + '">' + priorText + '</a>';
         }
-        return '<tr class="norm-financial-row ' + esc(row.type) + '"><th scope="row">' + esc(row.label) +
+        return '<tr class="norm-financial-row ' + esc(row.type) + '" data-line-code="'+esc(row.code)+'"><th scope="row">' + esc(row.label) +
           '</th><td class="norm-note">' + noteLink + '</td><td class="norm-amount">' +
           (amount + marker) + '</td>' + reconciliationCells(row.partial[0] ? null : current, reference[0], row.code, 0) +
           '<td class="norm-amount norm-prior">' + (priorAmount + priorMarker) + '</td>' +
@@ -928,20 +989,21 @@
       (data.meta.priorImportId ? '<span>FY' + esc(priorYear) + ' source: Import #' + esc(data.meta.priorImportId) + ' · ' + esc(data.meta.priorFile) + '</span>' : '')) +
       '<span>Configuration: ' + esc(data.meta.release) + '</span><span>Run #' + esc(data.meta.runId) + '</span></div>' +
       (statement.administered && data.meta.administeredCurrentFallback && viewMode === "preparation" ? '<div class="norm-admin-source-warning"><strong>Current-year source control</strong><span>Published administered figures are shown until administered trial-balance mappings are activated.</span></div>' : '') +
-      (statement.code === "SOCE" && data.baseline ? '<p>Current openings carry forward comparative closing balances. Select a figure to inspect its sources and available rounding adjustments.</p>' : '') +
-      (statement.code === "SCF" ? cashFlowIssues().map(function (issue) {
-        return '<div class="norm-admin-source-warning">' + esc(issue.detail) +
-          (reconciliation && issue.code === "CASH_FLOW_RECONCILIATION" ? ' <button type="button" data-cash-year="' + issue.year + '">Trace difference</button>' : '') + '</div>';
-      }).join("") : '') +
-      (reconciliation ? '<p>A$ thousands · Difference = NORM less reference. Select an amount for detail.</p>' +
-        '<p>Green agrees · red differs · grey means no comparison. Incomplete means a required source is missing. A dash in Reference means no published amount is available.</p>' +
-        '<details><summary>Source and calculation evidence</summary>' + renderSourceEvidence() + '</details>' : renderSourceEvidence()) + '</header>' +
+      '<details><summary>Sources and calculation help</summary>'+
+      (reconciliation?'<p>A$ thousands. Select an amount for its sources. Difference equals NORM less reference. A missing reference leaves the comparison blank. Incomplete means a required source is missing. Double-click an eligible note difference of one to review rounding.</p>':'')+
+      renderSourceEvidence()+'</details></header>'+
+      (statement.code==="SCF"?cashFlowIssues().map(function(v){
+        return '<div>'+esc(v.label)+(v.exact!=null?' · A$ '+decimal(v.exact,2):'')+
+          (v.decision&&v.decision.Accepted?' · Acknowledged':'')+
+          (reconciliation && v.code==="CASH_FLOW_RECONCILIATION"?' <button type="button" data-cash-year="'+v.year+'">Trace difference</button>':'')+
+          (v.decision?go("","Review evidence",decisionId(v)):"")+'</div>';
+      }).join(""):"")+
       narrativeBlocks("Statement", statement.code === "SCF" ? "CASH" : statement.code, "Before") +
-      (statement.code==="SCF" && data.adopted ? '<p><strong>FY'+priorYear+' published comparative adopted</strong> · '+esc(data.adopted)+'</p>' : '') +
+      (statement.code==="SCF" && data.adopted ? '<details><summary>FY'+priorYear+' published comparative adopted</summary>'+esc(data.adopted)+'</details>' : '') +
       (statement.code==="SOCE" && data.equityChecks ? equityPanel() : "") +
-      (reconciliation ? configuredPanel()+(statement.code==="SCF"?cashPanel():"")+journalPanel() : '') +
       '<div class="norm-table-scroll"><table class="norm-financial-table' + (reconciliation ? ' norm-reconcile-table' : '') +
       '"><thead>' + tableHead + '</thead><tbody>' + rows + '</tbody></table></div>' +
+      (reconciliation ? configuredPanel()+(statement.code==="SCF"?cashPanel():"")+journalPanel() : '') +
       narrativeBlocks("Statement", statement.code === "SCF" ? "CASH" : statement.code, "After") +
       '<footer class="norm-document-foot">The above statement should be read in conjunction with the accompanying notes.' +
       (viewMode === "preparation" ? ' Select an amount to inspect its frozen derivation.' : '') + '</footer>';
@@ -1002,8 +1064,7 @@
       var detail = cashFlowIssues().find(function (v) {
         return v.code === "CASH_FLOW_RECONCILIATION" && v.year === (prior ? data.meta.yearPrior : data.meta.yearCurrent);
       });
-      var exact = detail && detail.detail.match(/AUD \$(-?[\d,]+\.\d{2})/);
-      if (exact) computed = Number(exact[1].replace(/,/g, "")) / 1000;
+      if(detail && detail.exact!=null)computed=detail.exact/1000;
       var cash = statements.find(function (s) { return s.code === "SCF"; });
       sources = [];
       ["CF_CSH_NET","CF_CSH_OPEN","CF_CSH_CLOSE"].forEach(function (code) {
@@ -1245,7 +1306,7 @@
   function requestPrint() {
     var issues = publicationIssues();
     if (!issues.length) { buildPrintBook(); window.print(); return; }
-    var blocking = issues.filter(function (item) { return item.severity === "Blocking" || item.result === "Fail"; });
+    var blocking = issues.filter(function(item){return item.result==="Fail" && item.severity==="Blocking";});
     byId("printReviewSummary").textContent = blocking.length
       ? blocking.length + " blocking or failed control(s) and " + (issues.length - blocking.length) + " review item(s) remain."
       : issues.length + " review item(s) remain. You may print a clearly marked controlled draft for review.";
@@ -1344,17 +1405,76 @@
     });
   }
 
+  function go(route,text,target,line){
+    return '<button type="button" data-go="'+esc(route)+'" data-jump="'+esc(target)+'" data-line="'+esc(line)+'">'+esc(text)+'</button>';
+  }
+  function jumpTo(node){
+    if(!node)return;
+    for(var parent=node;parent;parent=parent.parentElement) if(parent.tagName==="DETAILS")parent.open=true;
+    node.tabIndex=-1;
+    node.focus({preventScroll:true});
+    node.scrollIntoView({block:"center"});
+  }
+  document.addEventListener("click",function(e){
+    var b=e.target.closest("[data-go]");
+    if(!b)return;
+    function follow(){
+      var line=Array.from(document.querySelectorAll("[data-line-code]")).find(function(r){return r.dataset.lineCode===b.dataset.line;});
+      jumpTo(line||byId(b.dataset.jump)||byId("statementDocument"));
+    }
+    if(b.dataset.go && location.hash!=="#"+b.dataset.go){
+      window.addEventListener("hashchange",follow,{once:true});
+      location.hash=b.dataset.go;
+    }else follow();
+  });
+
+  function blocking(v){return v.result==="Fail" && (v.severity==="Blocking" || v.severity==="Disclosure review");}
+  function decisionId(v){return "decision-"+v.code+"-"+v.year;}
+  function actionFor(v){
+    var code=v.code,run=data.meta.runId;
+    if(v.tasks)return '<details><summary>Complete evidence or review</summary>'+v.tasks.map(function(t){
+      return '<p>'+esc(t.label)+' · <a href="'+(t.evidence?'NORM_Reporting.aspx?evidence=1&amp;':'NORM_ReportingReview.aspx?')+
+        'run='+run+'&amp;check='+encodeURIComponent(t.code)+(t.evidence?'':'#disclosure')+'">'+(t.evidence?'Record evidence':'Review disclosure')+'</a></p>';
+    }).join("")+'</details>';
+    if(/^DISCLOSURE_/.test(code))return ' <a href="NORM_Reporting.aspx?run='+run+'&amp;evidence=1&amp;check='+encodeURIComponent(code.slice(11))+'">Check disclosure</a>';
+    if(/^(DRAFT_MAPPING_REVIEW|REVIEW_|CASH_JOURNAL_APPROVAL)/.test(code))return ' <a href="NORM_ReportingReview.aspx?run='+run+'">Submit and review</a>';
+    if(/TRIAL_BALANCE|^TB_/.test(code))return ' <a href="NORM_SourceHistory.aspx">Check source imports</a>';
+    var cash=/^CASH_FLOW/.test(code),equity=/EQUITY/.test(code);
+    if(!accounting)return ' <a href="NORM_Statements.aspx?run='+run+'&amp;reconcile=soci#'+(cash?'scf':equity?'soce':'soci')+'">Investigate</a>';
+    if(/MAPPING|UNMAPPED|CLASSIFICATION/.test(code))return go(cash?"scf":"soci","Check mappings","configuredMappings");
+    if(cash)return go("scf","Inspect cash flows","statementDocument","CF_CSH_RECON");
+    if(equity)return go("soce","Inspect equity","equityEvidence");
+    return ' <a href="NORM_Reporting.aspx?run='+run+'&amp;evidence=1">Check reporting inputs</a>';
+  }
+  function decisionForm(d){
+    if(d.Accepted)return '<p>'+esc(d.Evidence)+'</p>';
+    if(!accounting)return "";
+    return '<p>Published total agrees. Review all listed differences before sign-off. Recalculation or new references invalidate this judgement.</p>'+
+      '<label>Why are these differences immaterial?<textarea rows="2" maxlength="500"></textarea></label>'+
+      '<button type="button" class="norm-button" data-ack="'+esc(d.Key)+'">Acknowledge as immaterial</button><span role="alert"></span>';
+  }
   function renderValidations() {
-    var validations = data.validations || [];
-    var passed = validations.filter(function (item) { return item.result === "Pass"; }).length;
-    byId("validationScore").textContent = passed + " / " + validations.length + " pass";
-    byId("validationList").innerHTML = validations.map(function (item) {
-      var state = String(item.result || "Warning").toLowerCase();
-      var icon = item.result === "Pass" ? "✓" : (item.result === "Fail" ? "!" : "·");
-      return '<article class="norm-validation ' + state + '"><span class="norm-validation-icon">' + icon + '</span><div><strong>' +
-        esc(item.label) + '</strong>' + (data.baseline && item.code.indexOf("CASH_FLOW_") === 0 && state === "fail" ?
-          '<p><a href="NORM_Statements.aspx?run=' + data.meta.runId + '&amp;reconcile=soci#scf">Investigate cash flows</a></p>' : '') + '<p>' + esc(item.detail) + '</p><small>' + esc(item.severity) + '</small></div></article>';
+    var validations=data.validations||[],groups=[[],[],[]];
+    validations.forEach(function(v){groups[v.result==="Pass"?2:blocking(v)?0:1].push(v);});
+    byId("validationScore").textContent = groups[2].length+" / "+validations.length+" passed";
+    byId("validationList").innerHTML=["Action required","Review or acknowledge","Passed"].map(function(title,i){
+      return '<details class="assurance-group" id="assurance'+i+'" style="--accent:'+["#952d25","#785500","#176444"][i]+';--wash:'+["#fcebe8","#fff4ce","#e5f6ee"][i]+'"'+(!i?' open':'')+'><summary>'+title+' ('+groups[i].length+')</summary>'+
+        groups[i].map(function(v){
+          var d=v.decision;
+          return '<article class="norm-validation '+["fail","warning","pass"][i]+'" id="'+esc(decisionId(v))+'"><div><strong>'+esc(v.label)+'</strong> '+
+            (d?(d.Accepted?"Acknowledged":"Judgement required"):"")+
+            (i===2?"":actionFor(v))+(d?'<p>'+esc(d.Summary)+'</p>'+decisionForm(d):'')+
+            '<details><summary>Check evidence</summary>'+esc(v.detail)+'<br><small>'+esc(v.code+" · "+v.severity+" · "+(v.rawResult||v.result))+'</small></details></div></article>';
+        }).join("")+'</details>';
     }).join("");
+    byId("validationList").onclick=function(e){
+      var b=e.target.closest("[data-ack]");
+      if(!b)return;
+      var reason=b.parentElement.querySelector("textarea").value.trim();
+      if(reason.length<10){b.nextElementSibling.textContent=" Explain your judgement in at least 10 characters.";return;}
+      b.disabled=true;
+      postAccounting("acknowledge",{decisionKey:b.dataset.ack,reason:reason});
+    };
 
     var coverage = 0;
     validations.forEach(function (item) { if (item.code === "MAPPING_VALUE_COVERAGE") { coverage = Number(item.actual || 0); } });
@@ -1388,16 +1508,14 @@
 
   function renderReadiness() {
     var validations = data.validations || [];
-    var blocking = validations.filter(function (item) { return item.severity === "Blocking" && item.result === "Fail"; });
-    var warnings = validations.filter(function (item) { return item.result === "Warning"; });
-    var box = byId("runReadiness");
-    var state = blocking.length ? "fail" : (warnings.length ? "warning" : "ready");
-    var heading = blocking.length ? "Not ready for accounting sign-off" : (warnings.length ? "Ready for accounting review" : "All configured controls passed");
-    var detail = blocking.length
-      ? blocking.length + " blocking check" + (blocking.length === 1 ? "" : "s") + " must be cleared."
-      : (warnings.length ? warnings.length + " review item" + (warnings.length === 1 ? "" : "s") + " remains visible in assurance." : "This run has no failed or warning controls.");
-    box.className = "norm-readiness " + state;
-    box.innerHTML = '<span class="norm-status ' + state + '"></span><div><strong>' + esc(heading) + '</strong><p>' + esc(detail) + '</p></div>';
+    var red=validations.filter(blocking).length;
+    var review=validations.filter(function(v){return !blocking(v)&&v.result!=="Pass";}).length;
+    var pending=validations.filter(function(v){return v.decision&&!v.decision.Accepted;}).length;
+    var box=byId("runReadiness");
+    box.className="norm-readiness "+(red?"fail":review?"warning":"ready");
+    box.innerHTML='<div><strong>Assurance</strong> '+go("",red+" action required","assurance0")+
+      go("",review+" to review"+(pending?" · "+pending+" awaiting judgement":""),"assurance1")+
+      go("",(validations.length-red-review)+" passed","assurance2")+'</div>';
     box.hidden = false;
   }
 
@@ -1527,7 +1645,7 @@
     var roundingEdit = accounting && accounting.installed && rounded.canRound ?
       '<details class="norm-accounting-controls"><summary>Presentation rounding adjustment</summary>' +
       '<p>A positive adjustment increases the displayed amount. Underlying accounts and journals retain their original amounts.</p>' +
-      '<label>Adjustment (A$000)<input id="manualRounding" min="-1" max="1" type="number" step="1" value="' + esc(rounded.manual || 0) + '"></label>' +
+      '<label>Adjustment (A$000, zero removes)<input id="manualRounding" min="-1" max="1" type="number" step="1" value="' + esc(rounded.manual || 0) + '"></label>' +
       '<button type="button" id="saveRounding">Save adjustment and recalculate</button>' +
       '<button type="button" id="removeRounding">Remove adjustment</button><p role="alert" id="roundingError"></p></details>' : '';
     byId("traceDrawer").innerHTML = '<header class="norm-trace-head"><button type="button" id="closeTrace" aria-label="Close derivation">×</button>' +
@@ -1615,9 +1733,33 @@
 
   initialise();
   if(accounting){
+    if(new URLSearchParams(location.search).has("assurance"))jumpTo(byId("assurance0"));
     var restore=JSON.parse(sessionStorage.getItem("normRestore")||"null");
     sessionStorage.removeItem("normRestore");
-    if(restore && restore.hash===location.hash && !data.preview) window.addEventListener("load",function(){
+    if(restore && restore.release===data.meta.release && !data.preview) window.addEventListener("load",function(){
+      if(restore.action==="acknowledge"){
+        var check=data.validations.find(function(v){return v.decision && v.decision.Key===restore.fields.decisionKey;});
+        if(check){
+          var card=byId(decisionId(check));
+          if(!check.decision.Accepted){
+            card.querySelector("textarea").value=restore.fields.reason;
+            card.querySelector("[role=alert]").textContent=byId("accountingMessage")?byId("accountingMessage").textContent:"Refresh the draft.";
+          }
+          jumpTo(card);
+        }
+        return;
+      }
+      if(restore.hash!==location.hash)return;
+      if(restore.action==="reference" && rejected && byId("refYear") && !/saved/i.test(byId("accountingMessage").textContent)){
+        byId("refYear").value=rejected.referenceYear;
+        byId("refVersion").value=rejected.version;
+        byId("refSource").value=rejected.reason;
+        byId("refLines").value=rejected.figures;
+        byId("refYear").closest("details").open=true;
+      }
+      if(restore.run!==data.meta.runId && /^(map|equityMap|rounding|opening)$/.test(restore.action)){
+        byId("runReadiness").insertAdjacentHTML("afterend",'<p role="status">Change saved and statements recalculated.</p>');
+      }
       window.scrollTo(0,restore.y);
       document.querySelectorAll("[data-line-code]").forEach(function(r){if(r.dataset.lineCode===restore.code) r.style.outline="2px solid #408466";});
     });

@@ -29,7 +29,10 @@ namespace CPlatform.NORM
             CanPrepare = NORMHelper.HasPrepareAccess();
             selectedRunId = ResolveRunId();
             if (Request.HttpMethod == "POST" && Request.Form["accountingAction"] != null)
+            {
                 EditAccounting();
+                if(Response.IsRequestBeingRedirected) return;
+            }
             if (selectedRunId > 0)
             {
                 var payload = BuildPayload(selectedRunId);
@@ -55,6 +58,15 @@ namespace CPlatform.NORM
             string cashSelection = "";
             try
             {
+                if(action=="acknowledge")
+                {
+                    NORMMappingManagement.AcknowledgeDifference(selectedRunId,release,Request.Form["decisionKey"],Request.Form["reason"]);
+                    string source=Request.Form["accountingReturn"]??"";
+                    if(!System.Text.RegularExpressions.Regex.IsMatch(source,"^(note-[a-z0-9-]{1,12}|sofp|soce|scf|soci)$")) source="soci";
+                    Response.Redirect("NORM_Statements.aspx?reconcile=soci&run="+selectedRunId+"#"+source,false);
+                    Context.ApplicationInstance.CompleteRequest();
+                    return;
+                }
                 if(action=="preview" || action=="template")
                 {
                     ReferenceBook(release,action=="preview");
@@ -111,8 +123,9 @@ namespace CPlatform.NORM
                     string json = action == "journal" ? Request.Form["accountingEntries"] : "[]";
                     if (String.IsNullOrEmpty(json) || json.Length > 24000) throw new InvalidOperationException("Journal lines are unavailable.");
                     var entries = new JavaScriptSerializer().Deserialize<NORMMappingManagement.DraftJournalLine[]>(json);
-                    NORMMappingManagement.SaveAccountingJournal(selectedRunId, release, prior, id,
+                    int saved=NORMMappingManagement.SaveAccountingJournal(selectedRunId, release, prior, id,
                         Request.Form["accountingDescription"], entries, action == "removeJournal", Request.Form["formal"]=="1");
+                    cashSelection="&journal="+(action=="journal"?saved:0)+"&journalPrior="+(prior?"1":"0");
                 }
                 else throw new InvalidOperationException("This accounting action is unavailable.");
             }
@@ -270,7 +283,7 @@ namespace CPlatform.NORM
                 payload["reconciliation"] = references;
                 payload["referenceHistory"] = NORMReconciliationReference.History(releaseId).AsEnumerable().Select(r=> new {
                     year=r["FinancialYear"], code=r["LineCode"], value=r["Amount"], version=r["VersionLabel"],
-                    source=r["SourceLocation"], actor=r["Actor"], recorded=Convert.ToDateTime(r["RecordedUtc"]).ToString("u") }).ToList();
+                    source=r["SourceLocation"], actor=r["Actor"], recorded=NORMHelper.Canberra(Convert.ToDateTime(r["RecordedUtc"]).ToString("u")) }).ToList();
                 payload["canReference"] = NORMHelper.HasAdminAccess() && Convert.ToInt32(NORMHelper.Scalar(
                     "SELECT COUNT(*) FROM dbo.tblNORM_AnnualSet WHERE ConfigurationReleaseId=@id AND AllowExternal=1 AND PreviousReleaseId IS NULL",NORMHelper.P("@id",releaseId)))==1;
             }
@@ -342,7 +355,7 @@ namespace CPlatform.NORM
                     AddDraftEquity(statements);
                     payload["openingEquity"]=equityPeriods[1].Adoption;
                     payload["equityChecks"]=equityPeriods.Select(p=>new {
-                        accounting=p.Accounting, presentation=p.Presentation, ok=p.Balanced,
+                        year=p.Year, issues=p.Issues, difference=p.Difference, accounting=p.Accounting, presentation=p.Presentation, ok=p.Balanced,
                         displayOk=p.DisplayDifference==0, notes=p.Notes
                     }).ToArray();
                 }
@@ -392,6 +405,42 @@ namespace CPlatform.NORM
                 warning["result"] = "Warning";
                 warning["severity"] = "Review";
                 validations.Add(warning);
+            }
+            if(equityPeriods!=null && meta.ContainsKey("stream"))
+            {
+                var choices=NORMReconciliationDecision.Load(runId,releaseId,equityPeriods);
+                if(CanPrepare)
+                {
+                    try
+                    {
+                        var review=NORMReportingReview.Load(runId);
+                        var outstanding=review.Disclosures.Where(d=>!d.Documented || d.State!="Reviewed").Select(d=>new {
+                            code=d.Code, label=d.Destination+" · "+d.Title, evidence=!d.Documented
+                        }).ToList();
+                        if(outstanding.Count>0)
+                            validations.Add(new Dictionary<string,object>{
+                                {"code","ANNUAL_REVIEW"},{"label","FY"+fy+" · "+outstanding.Count+" disclosures need evidence or review"},
+                                {"result","Fail"},{"severity","Blocking"},{"detail","Complete each disclosure before pack approval."},{"tasks",outstanding}});
+                        if(NORMReportingReview.OpenFindings(review).Any())
+                            AddEnhancementValidation(validations,"REVIEW_FINDINGS","FY"+fy+" · Resolve review findings","Blocking","Fail","Open the findings in Submit and review.");
+                    }
+                    catch(UnauthorizedAccessException)
+                    {
+                        AddEnhancementValidation(validations,"REVIEW_ACCESS","Check annual review access","Warning","Warning","Approval status unavailable for this user.");
+                    }
+                }
+                foreach(var item in validations.OfType<Dictionary<string,object>>())
+                {
+                    string code=Convert.ToString(item["code"]);
+                    if(Equals(item["result"],"Pass")) continue;
+                    var d=choices.FirstOrDefault(x=>x.Code==code && (!item.ContainsKey("year") || Equals(item["year"],x.Year)));
+                    if(d!=null) item["decision"]=d;
+                    if(d!=null || code=="DRAFT_MAPPING_REVIEW")
+                    {
+                        item["rawResult"]=item["result"];
+                        item["result"]="Warning";
+                    }
+                }
             }
             payload["validations"] = validations;
             payload["unmapped"] = BuildUnmapped(runId, lineage);

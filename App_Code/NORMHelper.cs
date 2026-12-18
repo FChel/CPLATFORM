@@ -299,6 +299,14 @@ public static class NORMHelper
     [ThreadStatic] private static OleDbConnection reportingReadConnection;
     [ThreadStatic] private static OleDbTransaction reportingReadTransaction;
 
+    public static string Canberra(string utc)
+    {
+        DateTime stamp;
+        if(!DateTime.TryParse(utc,CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal|DateTimeStyles.AdjustToUniversal,out stamp)) return utc;
+        return TimeZoneInfo.ConvertTimeBySystemTimeZoneId(stamp,"AUS Eastern Standard Time")
+            .ToString("dd/MM/yyyy HH:mm 'Canberra'",CultureInfo.InvariantCulture);
+    }
+
     internal static T ReadForReportingDecision<T>(OleDbConnection connection, OleDbTransaction transaction, Func<T> read)
     {
         if (reportingReadTransaction != null) throw new InvalidOperationException("A reporting read is already active.");

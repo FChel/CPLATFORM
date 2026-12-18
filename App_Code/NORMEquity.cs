@@ -94,6 +94,14 @@ public static class NORMEquity
         public List<string> Issues=new List<string>();
         public List<string> Notes=new List<string>();
         public Dictionary<string,int> Adoption;
+        public Dictionary<string,decimal> OpeningBridge=new Dictionary<string,decimal>();
+        public List<decimal> ReviewAmounts=new List<decimal>();
+        public bool Reviewable(decimal limit)
+        {
+            return Difference.HasValue && DisplayDifference==0 && !Balanced &&
+                Issues.Count==ReviewAmounts.Count && Math.Abs(Difference.Value)<limit &&
+                ReviewAmounts.All(x=>Math.Abs(x)<limit);
+        }
         public Value Assets;
         public decimal? Difference { get { return Assets.Amount-Lines["EQU_TOT"].Amount; } }
         public decimal? DisplayDifference { get { return Assets.Reported-Lines["EQU_TOT"].Reported; } }
@@ -165,6 +173,7 @@ public static class NORMEquity
         decimal change=published-(tb.Reported??0);
         p.Notes.Add(label+" "+published+" A$000 · "+(tb.Amount.HasValue ?
             "adopted less rounded TB "+Money(change) : "no independent opening TB"));
+        if(tb.Amount.HasValue) p.OpeningBridge[key]=change;
         var bridge=new Value(change);
         bridge.Sources.Add(new Dictionary<string,object>{
             {"year",p.Year-1},{"gl",key+" published close"},{"text",p.Notes[0]},{"statementLine",label},{"amount",change},{"sourceAmount",-1000m*change}});
@@ -285,7 +294,18 @@ public static class NORMEquity
                 {
                     string detail=(component=="EQU_CON"?"Contributed equity":"Retained earnings")+" TB opening less carried close "+Money(gap.Amount.Value);
                     if(gap.Limited && gap.CanBeZero) p.Notes.Add(detail+" · consistent with adopted A$000 precision");
-                    else p.Issues.Add(detail+(gap.Limited?" · outside adopted rounding range":""));
+                    else
+                    {
+                        // Separate the documented, balanced change of opening classification
+                        // from the remaining difference. Keep both original GL gaps visible.
+                        decimal bridge=0;
+                        if(previous!=null && previous.OpeningBridge.ContainsKey("EQU_CON") && previous.OpeningBridge.ContainsKey("EQU_RET") &&
+                            previous.OpeningBridge["EQU_CON"]+previous.OpeningBridge["EQU_RET"]==0 &&
+                            v.ContainsKey("EQU_CON_TB") && v.ContainsKey("EQU_RET_TB"))
+                            bridge=previous.OpeningBridge[component];
+                        p.Issues.Add(detail+(bridge==0?"":" · after adopted reclassification "+Money(gap.Amount.Value+bridge)));
+                        p.ReviewAmounts.Add(gap.Amount.Value+bridge);
+                    }
                 }
                 if(v[align].Sources.Count>0) p.Notes.Add(Movements[align]+" "+Money(v[align].Amount.Value));
             }
@@ -339,7 +359,10 @@ public static class NORMEquity
             // Both periods carry the same contributed and retained opening. No new rounding allowance arises.
             decimal drift=p.Difference.Value-previous.Difference.Value;
             if(Math.Abs(drift)>0.001m)
+            {
                 p.Issues.Add("Change in net assets less change in equity "+Money(drift)+" · independent of historical opening precision");
+                p.ReviewAmounts.Add(drift);
+            }
         }
         return p;
     }

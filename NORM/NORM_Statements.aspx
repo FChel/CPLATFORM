@@ -66,6 +66,27 @@
         .norm-reconciliation .norm-document-meta {margin-top:8px}
     </style>
     <% } %>
+<style>
+        #validationList {display:block;max-height:none}
+        .assurance-group {margin:8px 0;border-left:4px solid var(--accent);background:#fff}
+        .assurance-group>summary {padding:10px;background:var(--wash);font-weight:bold;color:var(--accent)}
+        .assurance-group summary, #statementDocument summary {cursor:pointer}
+        #validationList .norm-validation {display:block;padding:8px 12px;overflow-wrap:anywhere}
+        #validationList details details {margin:6px 0}
+        .assurance-group textarea {width:100%;max-width:48rem;display:block}
+        .assurance-group button, #reviewLinks button, #runReadiness button, .ar-nav button {cursor:pointer;margin:3px;padding:4px 8px}
+        .assurance-group label {display:block;margin:6px 0}
+        #reviewLinks li {margin-bottom:6px}
+        .norm-reconciliation .norm-accounting-controls {margin:5px 0;padding:7px 10px}
+        .norm-reconciliation .norm-document-head {padding-bottom:8px;margin-bottom:6px}
+        .norm-reconciliation #runReadiness,.norm-reconciliation #reviewLinks,.norm-reconciliation .ar-nav {padding:6px 12px;margin-bottom:6px}
+        .ar-nav {align-items:center}
+        .ar-nav select {max-width:min(100%,20rem)}
+        .norm-reconciliation .norm-assurance {grid-row:2}
+        [data-jump], [data-go] {color:#145443;background:white;border:1px solid #9cbab1;border-radius:5px}
+        .norm-reconciliation .norm-document details>summary {font-size:14px}
+        .norm-reconciliation #statementDocument tr:focus {outline:2px solid #408466}
+    </style>
 </head>
 <body class="norm-page norm-statements-page<%= ReconciliationRequested ? " norm-reconciliation" : "" %>">
 <form id="form1" runat="server">
@@ -130,7 +151,7 @@
             </div>
             <% if (IsDraftReview && !ReconciliationRequested) { %>
                 <div class="norm-test-banner">
-                    <strong>Incomplete statements · draft mapping review</strong>
+                    <strong>Draft statements · mapping review</strong>
                     <span>Check the unmapped source rows and assurance results before preparing the approved calculation.</span>
                 </div>
             <% } %>
@@ -181,7 +202,7 @@
     <div id="printBook" class="norm-print-book" aria-hidden="true"></div>
 
     <script>window.NORM_DATA = <%= NormDataJson %>;</script>
-    <script src="../js/norm.js?v=AR06.1.5"></script>
+    <script src="../js/norm.js?v=AR07"></script>
 </form>
 </body>
 </html>
