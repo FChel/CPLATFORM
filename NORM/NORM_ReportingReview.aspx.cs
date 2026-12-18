@@ -131,7 +131,7 @@ namespace CPlatform.NORM
             var html = new StringBuilder("<h2>Run #").Append(run).Append(" \u00b7 configuration #").Append(view.Release)
                 .Append("</h2><ul>");
             html.Append("<li>").Append(Enc(view.Entity+" · "+view.Stream+" · FY"+view.Year)).Append("</li>");
-            if(view.Prepare) Link(html,"NORM_Statements.aspx?reconcile=soci&run="+run,"Statements and adjustments");
+            if(view.Prepare) Link(html,"NORM_Statements.aspx?reconcile=soci&run="+run+"&fromReview=1","Statements and adjustments");
             if(view.Exception!=null) html.Append("<li>").Append(Enc("Owner baseline exception · "+view.Exception)).Append("</li>");
             foreach (var item in view.Disclosures)
                 Link(html, Url(item.Code) + "#disclosure", item.Destination + " \u00b7 " + item.Title + " \u00b7 " + item.State);

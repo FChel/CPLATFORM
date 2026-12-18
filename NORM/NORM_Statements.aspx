@@ -212,7 +212,7 @@
     <div id="printBook" class="norm-print-book" aria-hidden="true"></div>
 
     <script>window.NORM_DATA = <%= NormDataJson %>;</script>
-    <script src="../js/norm.js?v=AR07-2"></script>
+    <script src="../js/norm.js?v=AR07-3"></script>
 </form>
 </body>
 </html>

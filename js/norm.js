@@ -90,8 +90,8 @@
       });
       var last=JSON.parse(sessionStorage.getItem(returnKey)||"null");
       sessionStorage.removeItem(returnKey);
-      if(last && !location.hash && /NORM_Reporting(Review)?\.aspx/i.test(document.referrer) && !new URLSearchParams(location.search).has("assurance")){
-        if(/^#(soce|sofp|scf|soci|note-[a-z0-9-]+)$/.test(last.hash))history.replaceState(null,"",location.pathname+location.search+last.hash);
+      if(last && !location.hash && (new URLSearchParams(location.search).has("fromReview") || /NORM_Reporting(Review)?\.aspx/i.test(document.referrer)) && !new URLSearchParams(location.search).has("assurance")){
+        if(/^#(soce|sofp|scf|soci|note-[a-z0-9-]+)$/.test(last.hash))window.history.replaceState(null,"",location.pathname+"?reconcile=soci&run="+data.meta.runId+last.hash);
         window.addEventListener("load",function(){window.scrollTo(0,last.y);});
       }
       document.querySelector(".ar-nav").insertAdjacentHTML("beforeend",'<select aria-label="Go to supporting note" id="noteJump"><option value="">Supporting notes</option>'+
