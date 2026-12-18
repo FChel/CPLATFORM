@@ -493,6 +493,75 @@
     }).join('');
   }
 
+  function mappingOptions(options) {
+    return options.map(function (option) {
+      return '<option value="' + esc(option.code) + '">' + esc(option.label + ' · ' + option.code) + '</option>';
+    }).join('');
+  }
+
+  function configuredPanel(){
+    if(!accounting || !accounting.configured) return "";
+    return '<details class="norm-accounting-controls" id="configuredMappings"><summary>Configured account mappings</summary>'+
+      '<p>These rules apply across both years, including accounts absent from the trial balances. Select an account to edit one mapping at a time.</p>'+
+      '<label>GL number or description<input type="search" id="mappingSearch"></label>'+
+      '<label>Conflicts only<input type="checkbox" id="mappingConflicts"></label><span id="mappingCount"></span>'+
+      '<select id="mappingList" aria-label="Configured accounts" size="7" style="display:block;width:100%"></select>'+
+      '<div id="mappingEdit" hidden><p id="mappingDetail"></p>'+
+      '<label>Financial classification<select id="configuredLine"><option value="~">Keep financial mapping</option>'+
+      '<option value="clear">Remove financial mapping and note</option>'+mappingOptions(accounting.options)+'</select></label>'+
+      '<label>Cash-flow classification<select id="configuredCash"><option value="~">Keep cash-flow mapping</option>'+
+      '<option value="">Remove cash-flow mapping</option>'+mappingOptions(accounting.cashOptions)+'</select></label>'+
+      '<label>Equity role<select id="configuredRole"><option value="">Unassigned</option>'+
+      Object.keys(accounting.equityOptions).map(function(k){return '<option value="'+esc(k)+'">'+esc(accounting.equityOptions[k])+'</option>';}).join('')+
+      '</select></label><label>Required equity account<input type="checkbox" id="configuredRequired"></label>'+
+      '<label>Reason<input id="configuredReason" maxlength="500"></label>'+
+      '<button type="button" id="configuredSave">Save mapping and recalculate</button><p role="alert" id="configuredError"></p></div></details>';
+  }
+
+  function bindConfigured(){
+    var list=byId("mappingList"), current, imported=new Map();
+    accounting.accounts.forEach(function(a){if(a.label) imported.set(a.gl,a.label);});
+    function conflict(a){return a.line && a.equity;}
+    function describe(a){
+      return (conflict(a)?"Conflict · ":"")+a.gl+" · "+(a.label || imported.get(a.gl) || "No description")+
+        " · "+[a.kind,a.line,a.note,a.cash,a.equity && accounting.equityOptions[a.equity.code]].filter(Boolean).join(" · ");
+    }
+    function select(){
+      current=list.value===""?null:accounting.configured[Number(list.value)];
+      byId("mappingEdit").hidden=!current;
+      if(!current)return;
+      byId("mappingDetail").textContent=describe(current)+(conflict(current)?" — Remove the financial mapping or set the equity role to Unassigned.":"");
+      byId("configuredLine").value=byId("configuredCash").value="~";
+      byId("configuredRole").value=current.equity?current.equity.code:"";
+      byId("configuredRequired").checked=!!(current.equity && current.equity.mandatory);
+      byId("configuredReason").value=byId("configuredError").textContent="";
+    }
+    function filter(){
+      var term=byId("mappingSearch").value.trim().toLowerCase(),only=byId("mappingConflicts").checked;
+      list.innerHTML=accounting.configured.map(function(a,i){
+        var label=describe(a);
+        if((only && !conflict(a)) || (label+" "+(imported.get(a.gl)||"")).toLowerCase().indexOf(term)<0)return "";
+        return '<option value="'+i+'">'+esc(label)+'</option>';
+      }).join("");
+      byId("mappingCount").textContent=list.length+" of "+accounting.configured.length+" accounts";
+      list.selectedIndex=list.length===1?0:-1;
+      select();
+    }
+    byId("mappingSearch").oninput=byId("mappingConflicts").onchange=filter;
+    list.onchange=select;
+    byId("configuredSave").onclick=function(){
+      var role=byId("configuredRole").value, mandatory=byId("configuredRequired").checked;
+      var equity=role!==(current.equity?current.equity.code:"") || (role && current.equity.mandatory!==mandatory);
+      var line=byId("configuredLine").value,cash=byId("configuredCash").value,financial=line!=="~" || cash!=="~";
+      var reason=byId("configuredReason").value.trim(),error=byId("configuredError");
+      if(equity && financial){error.textContent="Save equity changes separately from financial and cash-flow changes.";return;}
+      if((!equity && !financial) || reason.length<5){error.textContent="Change a mapping and enter a reason of at least five characters.";return;}
+      if(equity) postAccounting("equityMap",{accountingReason:reason,accountingEntries:JSON.stringify([{Gl:current.gl,Component:role,Mandatory:mandatory}])});
+      else postAccounting("map",{accountingGl:current.gl,accountingTarget:line,accountingCash:cash,accountingReason:reason});
+    };
+    filter();
+  }
+
   function equityPanel() {
     var checks=(data.equityChecks||[]).map(function(item){
       return '<p><strong>'+esc(item.accounting)+'</strong><br>'+esc(item.presentation)+
@@ -828,7 +897,7 @@
       narrativeBlocks("Statement", statement.code === "SCF" ? "CASH" : statement.code, "Before") +
       (statement.code==="SCF" && data.adopted ? '<p><strong>FY'+priorYear+' published comparative adopted</strong> · '+esc(data.adopted)+'</p>' : '') +
       (statement.code==="SOCE" && data.equityChecks ? equityPanel() : "") +
-      (reconciliation ? (statement.code==="SCF"?cashPanel():"")+journalPanel() : '') +
+      (reconciliation ? configuredPanel()+(statement.code==="SCF"?cashPanel():"")+journalPanel() : '') +
       '<div class="norm-table-scroll"><table class="norm-financial-table' + (reconciliation ? ' norm-reconcile-table' : '') +
       '"><thead>' + tableHead + '</thead><tbody>' + rows + '</tbody></table></div>' +
       narrativeBlocks("Statement", statement.code === "SCF" ? "CASH" : statement.code, "After") +
@@ -856,6 +925,7 @@
     bindNoteJumps();
     bindJournals();
     if(byId("cashBook")) bindCash();
+    if(byId("mappingList"))bindConfigured();
     if(byId("saveEquity"))bindEquity();
   }
 
@@ -1407,13 +1477,9 @@
       '<details class="norm-accounting-controls"><summary>Map or remap an account</summary>' +
       '<label>Account<select id="directMapGl">' + accountOptions(editable) + '</select></label><p id="directMappingState"></p>' +
       '<label>Financial classification<select id="directMapTarget"><option value="">Choose classification</option><option value="~">Keep financial mapping</option>' +
-      accounting.options.map(function (option) {
-        return '<option value="' + esc(option.code) + '">' + esc(option.label + ' · ' + option.code) + '</option>';
-      }).join('') + '</select></label><label>Cash-flow classification<select id="directMapCash">' +
+      mappingOptions(accounting.options) + '</select></label><label>Cash-flow classification<select id="directMapCash">' +
       '<option value="~">Keep existing</option><option value="">Clear classification</option>' +
-      accounting.cashOptions.map(function (option) {
-        return '<option value="' + esc(option.code) + '">' + esc(option.label + ' · ' + option.code) + '</option>';
-      }).join('') + '</select></label><label>Reason<input id="directMapReason" maxlength="500"></label>' +
+      mappingOptions(accounting.cashOptions) + '</select></label><label>Reason<input id="directMapReason" maxlength="500"></label>' +
       '<button type="button" id="directMapSave">Save mapping and recalculate</button><p role="alert" id="directMapError"></p></details>' : '';
     var roundingEdit = accounting && accounting.installed && rounded.canRound ?
       '<details class="norm-accounting-controls"><summary>Presentation rounding adjustment</summary>' +

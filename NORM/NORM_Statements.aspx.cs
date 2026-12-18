@@ -405,6 +405,17 @@ namespace CPlatform.NORM
             bool installed = NORMStatementEngine.HasDraftAccounting(null, null);
             var rules=NORMHelper.Query("SELECT GlCode,Component,Mandatory FROM dbo.tblNORM_EquityAccount WHERE ConfigurationReleaseId=@r",NORMHelper.P("@r",releaseId))
                 .AsEnumerable().ToDictionary(r=>NORMHelper.Str(r,"GlCode"),r=>new {code=NORMHelper.Str(r,"Component"),mandatory=Convert.ToBoolean(r["Mandatory"])});
+            // Keep configured accounts separate from the imported journal population.
+            var configured=NORMHelper.Query(
+                "SELECT COALESCE(m.GlCode,q.GlCode) GlCode,m.GlDescription,m.AccountType,m.StatementLine,m.NoteSubLine,m.CashFlowClass "+
+                "FROM (SELECT * FROM dbo.tblNORM_AccountMap WHERE ConfigurationReleaseId=@r AND IsDeactivated=0) m "+
+                "FULL JOIN (SELECT GlCode FROM dbo.tblNORM_EquityAccount WHERE ConfigurationReleaseId=@eq) q ON m.GlCode=q.GlCode ORDER BY 1",
+                NORMHelper.P("@r",releaseId),NORMHelper.P("@eq",releaseId)).AsEnumerable().Select(row=>{
+                    string gl=NORMHelper.Str(row,"GlCode");
+                    return new {gl,label=NORMHelper.Str(row,"GlDescription"),kind=NORMHelper.Str(row,"AccountType"),
+                        line=NORMHelper.Str(row,"StatementLine"),note=NORMHelper.Str(row,"NoteSubLine"),cash=NORMHelper.Str(row,"CashFlowClass"),
+                        equity=rules.ContainsKey(gl)?rules[gl]:null};
+                }).ToList();
             var accounts = NORMHelper.Query(
                 "SELECT b.ImportId,b.GlAccount,MAX(b.GlText) GlText,SUM(b.AccumBalance) Balance,m.AccountType,m.StatementLine,m.CashFlowClass " +
                 "FROM dbo.tblNORM_TrialBalanceRow b LEFT JOIN dbo.tblNORM_AccountMap m ON m.GlCode=b.GlAccount " +
@@ -445,7 +456,7 @@ namespace CPlatform.NORM
                 .Select(r=>"FY"+r["FinancialYear"]+" "+r["LineLabel"]+" "+r["AmountThousands"]+" A$000").ToArray();
             var tree=NORMHelper.Query("SELECT LineCode,ParentLineCode FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@r AND IsDeactivated=0 AND LineCode IS NOT NULL",NORMHelper.P("@r",releaseId)).AsEnumerable()
                 .GroupBy(r=>NORMHelper.Str(r,"LineCode")).ToDictionary(g=>g.Key,g=>NORMHelper.Str(g.First(),"ParentLineCode"));
-            return new { token, installed, accounts, equityOptions=NORMEquity.Accounts, movements=NORMEquity.Movements, options, cashOptions, journals,cashBooks,balances,exceptions,tree, hasPrior = priorImport > 0 };
+            return new { token, installed, accounts, configured, equityOptions=NORMEquity.Accounts, movements=NORMEquity.Movements, options, cashOptions, journals,cashBooks,balances,exceptions,tree, hasPrior = priorImport > 0 };
         }
 
         private Dictionary<string, object> AdministeredStatementPayload(NORMAdministeredStatements.Statement source)

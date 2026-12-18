@@ -692,17 +692,18 @@ namespace CPlatform.NORM
                 var keys=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach(var item in changes)
                 {
-                    if(item==null || String.IsNullOrWhiteSpace(item.Gl) || !keys.Add(item.Gl) ||
+                    if(item==null || String.IsNullOrWhiteSpace(item.Gl) || item.Gl.Length>20 || !keys.Add(item.Gl) ||
                         item.Component==null || (item.Component!="" && !NORMEquity.Accounts.ContainsKey(item.Component)))
                         throw new DraftAccountingException("Check equity mapping selections.");
                     string gl=item.Gl;
-                    var check=NORMHelper.Query(c,t,"SELECT DISTINCT b.GlAccount,m.StatementLine,q.Component FROM dbo.tblNORM_TrialBalanceRow b "+
+                    var check=NORMHelper.Query(c,t,"SELECT m.StatementLine,q.Component FROM (SELECT CAST(@gl AS nvarchar(20)) AS GlAccount) b "+
                         "LEFT JOIN dbo.tblNORM_AccountMap m ON m.GlCode=b.GlAccount AND m.ConfigurationReleaseId=@r AND m.IsDeactivated=0 "+
                         "LEFT JOIN dbo.tblNORM_EquityAccount q ON q.GlCode=b.GlAccount AND q.ConfigurationReleaseId=@eq "+
-                        "WHERE b.ImportId IN (@i,(SELECT ImportId FROM dbo.tblNORM_CalculationRun WHERE CalculationRunId=@p)) AND b.GlAccount=@gl AND b.IsDeactivated=0",
-                        NORMHelper.P("@r",release),NORMHelper.P("@eq",release),NORMHelper.P("@i",import),NORMHelper.P("@p",prior),NORMHelper.P("@gl",gl));
+                        "WHERE m.GlCode IS NOT NULL OR q.GlCode IS NOT NULL OR EXISTS (SELECT 1 FROM dbo.tblNORM_TrialBalanceRow tb "+
+                        "WHERE tb.ImportId IN (@i,(SELECT ImportId FROM dbo.tblNORM_CalculationRun WHERE CalculationRunId=@p)) AND tb.GlAccount=b.GlAccount AND tb.IsDeactivated=0)",
+                        NORMHelper.P("@gl",gl),NORMHelper.P("@r",release),NORMHelper.P("@eq",release),NORMHelper.P("@i",import),NORMHelper.P("@p",prior));
                     if(check.Rows.Count!=1 || (item.Component!="" && !String.IsNullOrWhiteSpace(Text(check.Rows[0],"StatementLine"))))
-                        throw new DraftAccountingException("Use a retained GL without a competing statement mapping.");
+                        throw new DraftAccountingException("Choose a configured or imported account without a competing financial mapping.");
                     if(item.Component!=Text(check.Rows[0],"Component") && Convert.ToInt32(NORMHelper.Scalar(c,t,"SELECT COUNT(*) FROM dbo.tblNORM_AccountingJournalLine l JOIN dbo.tblNORM_AccountingJournal j ON l.JournalId=j.JournalId WHERE j.ConfigurationReleaseId=@r AND j.IsDeactivated=0 AND l.GlCode=@gl",
                         NORMHelper.P("@r",release),NORMHelper.P("@gl",gl)))>0)
                         throw new DraftAccountingException("Remove or amend the journal using "+gl+" before changing its rule.");
@@ -889,25 +890,32 @@ namespace CPlatform.NORM
             var types = NORMStatementEngine.LoadHierarchyAccountTypes(releaseId);
             string kind = null;
             bool keepFinancial = target == "~";
+            bool clearFinancial = target == "clear";
             if (keepFinancial && (cashTarget == null || cashTarget == "~"))
                 throw new DraftAccountingException("Choose a cash-flow classification to change.");
-            if (!keepFinancial && !types.TryGetValue(target, out kind)) throw new DraftAccountingException("Choose an active reporting detail classification.");
+            if (!keepFinancial && !clearFinancial && !types.TryGetValue(target, out kind)) throw new DraftAccountingException("Choose an active reporting detail classification.");
             if (!String.IsNullOrEmpty(cashTarget) && cashTarget != "~" && !CashFlowOptions(releaseId).ContainsKey(cashTarget))
                 throw new DraftAccountingException("Choose an active cash-flow classification.");
             EditAccountingDraft(runId, releaseId, prior, (c, t, draft, import, year) =>
             {
-                if(Convert.ToInt32(NORMHelper.Scalar(c,t,"SELECT COUNT(*) FROM dbo.tblNORM_EquityAccount WHERE ConfigurationReleaseId=@r AND GlCode=@gl",NORMHelper.P("@r",releaseId),NORMHelper.P("@gl",gl)))!=0)
+                if(!clearFinancial && !keepFinancial && Convert.ToInt32(NORMHelper.Scalar(c,t,"SELECT COUNT(*) FROM dbo.tblNORM_EquityAccount WHERE ConfigurationReleaseId=@r AND GlCode=@gl",NORMHelper.P("@r",releaseId),NORMHelper.P("@gl",gl)))!=0)
                     throw new DraftAccountingException("Remove this account from equity mappings before reclassifying it.");
                 DataTable accounts = NORMHelper.Query(c, t,
                     "SELECT TOP 1 GlText FROM dbo.tblNORM_TrialBalanceRow WHERE ImportId=@import AND GlAccount=@gl AND IsDeactivated=0",
                     NORMHelper.P("@import", import), NORMHelper.P("@gl", gl));
-                if (accounts.Rows.Count != 1) throw new DraftAccountingException("The GL account is outside this retained population.");
                 DataRow before = NORMHelper.Query(c, t,
                     "SELECT * FROM dbo.tblNORM_AccountMap WHERE ConfigurationReleaseId=@release AND GlCode=@gl AND IsDeactivated=0",
                     NORMHelper.P("@release", releaseId), NORMHelper.P("@gl", gl)).AsEnumerable().SingleOrDefault();
+                if(before==null && (clearFinancial || accounts.Rows.Count!=1))
+                    throw new DraftAccountingException("Choose a configured or imported GL account.");
+                if((clearFinancial || target=="CSH_COH") && Convert.ToInt32(NORMHelper.Scalar(c,t,
+                    "SELECT COUNT(*) FROM dbo.tblNORM_AccountingJournalLine l JOIN dbo.tblNORM_AccountingJournal j ON j.JournalId=l.JournalId "+
+                    "WHERE j.ConfigurationReleaseId=@r AND j.IsDeactivated=0 AND l.GlCode=@gl AND l.EquityMovement IS NULL",
+                    NORMHelper.P("@r",releaseId),NORMHelper.P("@gl",gl)))>0)
+                    throw new DraftAccountingException("Remove or amend the journal using "+gl+" before changing its rule.");
                 var item = new MappingRow { GlCode = gl, GlDescription = before == null ? Text(accounts.Rows[0], "GlText") : Text(before, "GlDescription"),
-                    Before = before, StatementLine = keepFinancial ? Text(before, "StatementLine") : target,
-                    AccountType = keepFinancial ? Text(before, "AccountType") : kind,
+                    Before = before, StatementLine = keepFinancial ? Text(before, "StatementLine") : clearFinancial ? "" : target,
+                    AccountType = keepFinancial ? Text(before, "AccountType") : kind ?? "",
                     CashFlowClass = cashTarget == null || cashTarget == "~" ? Text(before, "CashFlowClass") : cashTarget,
                     NoteSubLine = keepFinancial ? Text(before, "NoteSubLine") : "", Reason = reason };
                 if (before != null && !Different(before, item)) return;
