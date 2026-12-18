@@ -198,7 +198,8 @@ public static class NORMEquity
         };
         Func<string,bool> mapped=code=>rules.Any(r=>NORMHelper.Str(r,"Component")==code);
         foreach(string code in Movements.Keys) v[code]=Accounts.ContainsKey(code)?balance(code,p.Import,false):new Value(0);
-        if(!new[]{"EQU_CON_TWO_CAP","EQU_CON_DIST","EQU_CON_RESTRUCT"}.Any(k=>v[k].Sources.Count>0))
+        // A configured optional movement may have no row in one period. balance() checks mandatory rows.
+        if(!new[]{"EQU_CON_TWO_CAP","EQU_CON_DIST","EQU_CON_RESTRUCT"}.Any(mapped))
         {
             p.Issues.Add("Missing owner transaction mapping");
             v["EQU_CON_TWO_CAP"]=new Value(null);
@@ -276,7 +277,7 @@ public static class NORMEquity
         if(residual.Amount.HasValue && residual.Amount!=0)
         {
             v["EQU_RES_UNCLASSIFIED"]=residual;
-            p.Issues.Add("Classify the reserve change before recognising OCI");
+            p.Issues.Add("Unclassified reserve change "+Money(residual.Amount.Value)+" excluded from OCI pending classification");
         }
         if(!delta.Amount.HasValue && v["EQU_RES_CLEAR"].Sources.Count>0)
             p.Issues.Add("Missing reserve change to reclassify");
@@ -287,7 +288,6 @@ public static class NORMEquity
         v["EQU_TOT_ADJ"]=v["EQU_CON_AOB"]+v["EQU_RET_AOB"]+v["EQU_RES_AOB"];
         v["EQU_TOT_TCL_DFP"]=v["EQU_RET_TCI_DEF"];
         v["EQU_TOT_TCL_COI"]=v["EQU_RES_MVT"]+v["EQU_RET_OCI"];
-        if(v.ContainsKey("EQU_RES_UNCLASSIFIED")) v["EQU_TOT_TCL_COI"]=new Value(null);
         v["EQU_TOT_TCL"]=v["EQU_TOT_TCL_DFP"]+v["EQU_TOT_TCL_COI"];
         v["EQU_TOT_TWO_RES"]=v["EQU_CON_RESTRUCT"];
         v["EQU_TOT_TWO"]=v["EQU_CON_TWO"];

@@ -195,7 +195,7 @@
     if (viewMode !== "preparation") return "";
     var unknown = value == null || expected == null || incomplete;
     var state = unknown ? "unknown" : value === expected ? "tied" : "variance";
-    var title = (incomplete || value==null) && unknown ? "Incomplete calculation" : unknown ? "No comparison" :
+    var title = (incomplete || value==null) && unknown ? "Incomplete calculation" : unknown ? "No published reference" :
       state === "tied" ? "Tied to published baseline" : "Difference " + number(value - expected);
     return '<span role="img" class="norm-status ' + state + '" title="' + title + '" aria-label="' + title + '"></span>';
   }
@@ -892,7 +892,7 @@
           (reconciliation && issue.code === "CASH_FLOW_RECONCILIATION" ? ' <button type="button" data-cash-year="' + issue.year + '">Trace difference</button>' : '') + '</div>';
       }).join("") : '') +
       (reconciliation ? '<p>A$ thousands · Difference = NORM less reference. Select an amount for detail.</p>' +
-        '<p>Green agrees · red differs · grey has no complete comparison.</p>' +
+        '<p>Green agrees · red differs · grey means no comparison. Incomplete means a required source is missing. A dash in Reference means no published amount is available.</p>' +
         '<details><summary>Source and calculation evidence</summary>' + renderSourceEvidence() + '</details>' : renderSourceEvidence()) + '</header>' +
       narrativeBlocks("Statement", statement.code === "SCF" ? "CASH" : statement.code, "Before") +
       (statement.code==="SCF" && data.adopted ? '<p><strong>FY'+priorYear+' published comparative adopted</strong> · '+esc(data.adopted)+'</p>' : '') +
