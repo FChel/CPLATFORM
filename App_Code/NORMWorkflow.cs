@@ -135,7 +135,7 @@ public static class NORMWorkflow
         if (active >= 1 && active < 7) next = active + 1;
         else if (active == 0) { for (int i = 1; i <= 7 && next == 0; i++) if (!done[i]) next = i; }
         if (next > 0 && urls[next] != null)
-            html.Append("<a class=\"norm-flow-next\" href=\"").Append(HttpUtility.HtmlAttributeEncode(urls[next])).Append("\">Next: ")
+            html.Append("<a class=\"norm-flow-go\" href=\"").Append(HttpUtility.HtmlAttributeEncode(urls[next])).Append("\">Next: ")
                 .Append(Enc(Titles[next])).Append(" <span aria-hidden=\"true\">&rarr;</span></a>");
         return html.Append("</nav>").ToString();
     }
@@ -171,7 +171,7 @@ public static class NORMWorkflow
             for (int i = 1; i <= 7 && next == 0; i++) if (!done[i]) next = i;
             var html = new StringBuilder("<section class=\"norm-home-steps\"><header><div><span class=\"norm-kicker\">Your progress</span><h2>")
                 .Append(Enc(String.IsNullOrEmpty(c.EntityName) ? (c.Entity ?? "Choose an entity") : c.EntityName))
-                .Append(c.Year > 0 ? " · FY" + c.Year.ToString(CultureInfo.InvariantCulture) : "").Append("</h2></div>")
+                .Append(c.Year > 0 ? " \u00b7 FY" + c.Year.ToString(CultureInfo.InvariantCulture) : "").Append("</h2></div>")
                 .Append("<p>Work through the steps in order. Each card shows where you are and what to do next.</p></header><ol>");
             for (int i = 1; i <= 7; i++)
             {

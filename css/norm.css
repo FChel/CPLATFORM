@@ -304,8 +304,8 @@ a.norm-flow-step:hover{border-color:var(--norm-orange);box-shadow:0 4px 12px rgb
 .norm-flow-context span{padding:2px 9px;border-radius:999px;background:var(--norm-bg);border:1px solid var(--norm-line)}
 .norm-flow-context .norm-flow-approved{background:var(--norm-green-bg);color:var(--norm-green);border-color:var(--norm-green)}
 .norm-flow-context a{margin-left:auto;color:var(--norm-muted);font-size:12px}
-.norm-flow-next{display:inline-flex;align-items:center;gap:6px;margin-top:8px;float:right;padding:7px 14px;border-radius:8px;background:var(--norm-orange);color:#fff!important;font-weight:700;font-size:13px;text-decoration:none}
-.norm-flow-next:hover{filter:brightness(.95)}
+.norm-flow-go{display:inline-flex;align-items:center;gap:6px;margin-top:8px;float:right;padding:7px 14px;border-radius:8px;background:var(--norm-orange);color:#fff!important;font-weight:700;font-size:13px;text-decoration:none}
+.norm-flow-go:hover{filter:brightness(.95)}
 .norm-flow::after{content:"";display:block;clear:both}
 /* Home page: step checklist and Advanced */
 .norm-home-steps{margin:20px 0;padding:22px;border:1px solid var(--norm-line);border-radius:16px;background:#fff}
@@ -323,3 +323,6 @@ a.norm-flow-step:hover{border-color:var(--norm-orange);box-shadow:0 4px 12px rgb
 .norm-advanced-links{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 14px}
 .norm-advanced-links a{padding:6px 12px;border:1px solid var(--norm-line);border-radius:999px;background:var(--norm-bg);color:var(--norm-ink);text-decoration:none;font-size:13px}
 .norm-advanced-links a:hover{border-color:var(--norm-orange)}
+.norm-home-steps .norm-home-step{display:flex!important;flex-direction:row!important;align-items:center}
+.norm-home-steps .norm-home-step>div{flex:1 1 auto;min-width:0}
+.norm-home-steps .norm-home-step>a.norm-button{flex:0 0 auto!important;width:auto!important;min-width:150px;margin:0!important;position:static!important;text-align:center}
