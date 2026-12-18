@@ -26,6 +26,11 @@ namespace CPlatform.NORM
         {
             DataTable releases=NORMSourceHistory.ApprovedReleases();
             int releaseId=OptionalId("release"), importId=OptionalId("import");
+            if(releaseId==0 && importId==0)
+            {
+                string current=NORMWorkflow.CurrentEntity();
+                foreach(DataRow row in releases.Rows) { if(String.Equals(NORMHelper.Str(row,"EntityCode"),current,StringComparison.OrdinalIgnoreCase)) { releaseId=NORMHelper.Int(row,"ConfigurationReleaseId"); break; } }
+            }
             string filter=Request.QueryString["viewStream"] ?? "";
             if(filter!="" && filter!="Departmental" && filter!="Administered") { throw new InvalidOperationException("Choose a supported stream filter."); }
             NORMSourceScope selected=null;
@@ -58,8 +63,8 @@ namespace CPlatform.NORM
             int year=context!=null ? NORMHelper.Int(context,"FinancialYear") : selected==null ? 0 : selected.FinancialYear;
             if(entity==null)
             {
-                ContextHtml="<p>Select an agency/year approved release. No newest release or calendar year is assumed.</p>";
-                PopulationHtml="<p>Select a preparation context above.</p>";
+                ContextHtml="<p>Choose an entity and year above to see its trial balance files.</p>";
+                PopulationHtml="<p>Choose an entity and year above.</p>";
             }
             else
             {
@@ -84,11 +89,11 @@ namespace CPlatform.NORM
         }
         private static string Filters(DataTable releases,int selected,string stream)
         {
-            StringBuilder html=new StringBuilder("<label for=\"release\">Approved completeness context</label><select class=\"norm-input\" name=\"release\" id=\"release\"><option value=\"0\">Select an approved agency/year release</option>");
+            StringBuilder html=new StringBuilder("<label for=\"release\">Entity and year</label><select class=\"norm-input\" name=\"release\" id=\"release\"><option value=\"0\">Choose an entity and year</option>");
             foreach(DataRow row in releases.Rows)
             {
                 int id=NORMHelper.Int(row,"ConfigurationReleaseId");
-                html.Append("<option value=\"").Append(id).Append(id==selected ? "\" selected>" : "\">").Append(H(NORMHelper.Str(row,"EntityCode")+" FY"+NORMHelper.Int(row,"FinancialYear")+" "+NORMHelper.Str(row,"VersionCode")+" (release "+id+")")).Append("</option>");
+                html.Append("<option value=\"").Append(id).Append(id==selected ? "\" selected>" : "\">").Append(H(NORMHelper.Str(row,"EntityCode")+" FY"+NORMHelper.Int(row,"FinancialYear")+" \u00b7 "+(NORMHelper.Str(row,"StatusCode")=="Draft" ? "draft " : "approved ")+NORMHelper.VersionLabel(NORMHelper.Str(row,"VersionCode")))).Append("</option>");
             }
             html.Append("</select><label for=\"viewStream\">Reporting stream</label><select class=\"norm-input\" name=\"viewStream\" id=\"viewStream\">");
             foreach(string value in new[] { "","Departmental","Administered" }) { html.Append("<option value=\"").Append(value).Append(value==stream ? "\" selected>" : "\">").Append(value=="" ? "All streams" : value).Append("</option>"); }

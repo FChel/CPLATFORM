@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Financial statements</title>
-    <link rel="stylesheet" href="../css/norm.css?v=20261218-2" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261218-3" />
     <% if (ReconciliationRequested) { %>
     <style>
         .norm-reconciliation .norm-statement-shell { grid-template-columns: minmax(0, 1fr); }

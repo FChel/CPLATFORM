@@ -61,8 +61,8 @@ public static class NORMSourceHistory
     public static DataTable ApprovedReleases()
     {
         RequirePrepare();
-        DataTable all = NORMHelper.Query("SELECT ConfigurationReleaseId,FinancialYear,EntityCode,VersionCode FROM dbo.tblNORM_ConfigurationRelease " +
-            "WHERE StatusCode='Approved' AND IsDeactivated=0 ORDER BY FinancialYear DESC,EntityCode,ConfigurationReleaseId");
+        DataTable all = NORMHelper.Query("SELECT ConfigurationReleaseId,FinancialYear,EntityCode,VersionCode,StatusCode FROM dbo.tblNORM_ConfigurationRelease " +
+            "WHERE StatusCode IN ('Approved','Draft') AND IsDeactivated=0 ORDER BY FinancialYear DESC,EntityCode,CASE StatusCode WHEN 'Draft' THEN 0 ELSE 1 END,ConfigurationReleaseId DESC");
         DataTable allowed = all.Clone();
         foreach (DataRow row in all.Rows) { if (NORMHelper.CanPrepareEntity(NORMHelper.Str(row,"EntityCode"))) { allowed.ImportRow(row); } }
         return allowed;
