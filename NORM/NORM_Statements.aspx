@@ -56,13 +56,12 @@
             <span class="norm-brand-mark">N</span>
             <span><strong>NORM</strong><small>Notes, Output, Reporting and Mapping</small></span>
         </a>
-        <nav class="norm-top-actions" aria-label="NORM actions">
+        <nav class="norm-top-actions" aria-label="NORM actions"><a href="NORM_Workspace.aspx<%= selectedRunId > 0 ? "?run=" + selectedRunId : "" %>">Home</a>
             <span class="norm-chip" id="metaRelease">Configuration</span>
             <span class="norm-chip norm-env"><%= Server.HtmlEncode(CurrentEnvironment) %></span>
             <a href="../Default.aspx">FinHub</a>
             <a href="NORM_Help.aspx">Help</a>
-            <% if (CanPrepare) { %>
-                <a href="NORM_Workspace.aspx<%= selectedRunId > 0 ? "?run=" + selectedRunId : "" %>">Preparer workspace</a>
+            <% if (CanPrepare) { %>
                 <% if (IsDraftReview) { %>
                     <a href="NORM_Mapping.aspx?release=<%= selectedReleaseId %>&amp;run=<%= selectedRunId %><%= ReconciliationRequested ? "&amp;reconcile=soci" : "" %>">Mapping</a> <a href="NORM_Reporting.aspx?run=<%= selectedRunId %>&amp;evidence=1">Disclosures</a> <a href="NORM_ManualEntry.aspx?run=<%= selectedRunId %>">Manual Entry</a> <a href="NORM_ReportingReview.aspx?run=<%= selectedRunId %>">Submit and review</a>
                     <% if (ReconciliationRequested) { %><a href="NORM_Statements.aspx?run=<%= selectedRunId %>">Full draft statements</a><% } else if (EligibleDraft) { %><a href="NORM_Statements.aspx?run=<%= selectedRunId %>&amp;reconcile=soci">Reconcile statements</a><% } %>

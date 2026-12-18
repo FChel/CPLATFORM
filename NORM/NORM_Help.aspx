@@ -11,10 +11,10 @@
 <form id="form1" runat="server">
     <header class="norm-topbar">
         <a class="norm-brand" href="NORM_Statements.aspx"><span class="norm-brand-mark">N</span><span><strong>NORM</strong><small>Help and control guide</small></span></a>
-        <nav class="norm-top-actions" aria-label="NORM actions">
+        <nav class="norm-top-actions" aria-label="NORM actions"><a href="NORM_Workspace.aspx">Home</a>
             <a href="../Default.aspx">FinHub</a>
             <a href="NORM_Statements.aspx">Statements</a>
-            <% if (CanPrepare) { %><a href="NORM_Workspace.aspx">Workspace</a><a href="NORM_Reporting.aspx">Reporting framework</a><% } %>
+            <% if (CanPrepare) { %><a href="NORM_Reporting.aspx">Reporting framework</a><% } %>
             <span class="norm-chip norm-env"><%= Server.HtmlEncode(CurrentEnvironment) %></span>
         </nav>
     </header>
@@ -82,7 +82,7 @@
                 <span class="norm-kicker">Mapping control</span>
                 <h2>Change an account mapping safely</h2>
                 <ol>
-                    <li>Open <strong>Account mapping</strong> from the Control Centre and create a draft from the current approved release.</li>
+                    <li>Open <strong>Account mapping</strong> from Home and create a draft from the current approved release.</li>
                     <li>Download the editable workbook and use its controlled account-type and face-line lists.</li>
                     <li>Enter a reason for every changed account, then upload the complete workbook.</li>
                     <li>Review blocking validation, unmapped-account warnings and the financial impact against the retained TB.</li>

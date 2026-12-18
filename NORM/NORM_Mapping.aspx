@@ -10,7 +10,7 @@
 <form id="form1" runat="server" enctype="multipart/form-data">
     <header class="norm-topbar">
         <a class="norm-brand" href="NORM_Workspace.aspx<%= ReturnQuery %>"><span class="norm-brand-mark">N</span><span><strong>NORM</strong><small>Mapping control</small></span></a>
-        <nav class="norm-top-actions"><a href="NORM_Workspace.aspx<%= ReturnQuery %>">Control Centre</a><a href="NORM_Import.aspx">Import TB</a><a href="<%= ReturnQuery.Length == 0 ? "NORM_Workspace.aspx#configuration" : "NORM_Statements.aspx" + ReturnQuery %>">Statements</a><a href="NORM_Help.aspx">Help</a><span class="norm-chip norm-env"><%= Server.HtmlEncode(CurrentEnvironment) %></span><span class="norm-user"><%= Server.HtmlEncode(CurrentUser) %></span></nav>
+        <nav class="norm-top-actions"><a href="NORM_Workspace.aspx<%= ReturnQuery %>">Home</a><a href="NORM_Import.aspx">Import TB</a><a href="<%= ReturnQuery.Length == 0 ? "NORM_Workspace.aspx#configuration" : "NORM_Statements.aspx" + ReturnQuery %>">Statements</a><a href="NORM_Help.aspx">Help</a><span class="norm-chip norm-env"><%= Server.HtmlEncode(CurrentEnvironment) %></span><span class="norm-user"><%= Server.HtmlEncode(CurrentUser) %></span></nav>
     </header>
     <%= NORMWorkflow.StepBar(NORMWorkflow.Mapping, CurrentReleaseId, 0) %>
     <main class="norm-mapping-shell">

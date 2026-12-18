@@ -22,8 +22,7 @@
 <form id="form1" runat="server">
     <header class="norm-topbar">
         <a class="norm-brand" href="NORM_Workspace.aspx"><span class="norm-brand-mark">N</span><span><strong>NORM</strong><small>Government reporting platform</small></span></a>
-        <nav class="norm-top-actions" aria-label="NORM actions">
-            <a href="NORM_Workspace.aspx">Preparer workspace</a>
+        <nav class="norm-top-actions" aria-label="NORM actions"><a href="NORM_Workspace.aspx">Home</a>
             <a href="NORM_Reporting.aspx">Reporting framework</a>
             <a href="<%= Enc(StatementUrl) %>">Draft financial statements</a>
             <span class="norm-chip norm-env"><%= Enc(CurrentEnvironment) %></span>

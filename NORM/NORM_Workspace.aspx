@@ -4,14 +4,14 @@
 <head runat="server">
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>NORM - Preparer workspace</title>
+    <title>NORM - Home</title>
     <link rel="stylesheet" href="../css/norm.css?v=20261218-5" />
 </head>
 <body class="norm-page">
 <div id="form1">
     <header class="norm-topbar">
         <a class="norm-brand" href="NORM_Workspace.aspx<%= RunQuery %>"><span class="norm-brand-mark">N</span><span><strong>NORM</strong><small>Home</small></span></a>
-        <nav class="norm-top-actions"><a href="../Default.aspx">FinHub</a><a href="<%= ActiveRun == 0 ? "#configuration" : LatestStatementsUrl %>">Financial statements</a><a href="<%= ActiveRun == 0 ? "#configuration" : ReportingUrl %>">Reporting framework</a><a href="NORM_Help.aspx">Help</a><span class="norm-chip norm-env"><%= Server.HtmlEncode(CurrentEnvironment) %></span><span class="norm-user"><%= Server.HtmlEncode(CurrentUser) %></span></nav>
+        <nav class="norm-top-actions"><a href="NORM_Workspace.aspx">Home</a><a href="../Default.aspx">FinHub</a><a href="<%= ActiveRun == 0 ? "#configuration" : LatestStatementsUrl %>">Financial statements</a><a href="<%= ActiveRun == 0 ? "#configuration" : ReportingUrl %>">Reporting framework</a><a href="NORM_Help.aspx">Help</a><span class="norm-chip norm-env"><%= Server.HtmlEncode(CurrentEnvironment) %></span><span class="norm-user"><%= Server.HtmlEncode(CurrentUser) %></span></nav>
     </header>
     <%= NORMWorkflow.StepBar(0, ActiveRelease, ActiveRun) %>
     <main class="norm-workspace">
@@ -35,7 +35,7 @@
         <details class="norm-advanced"><summary>Advanced: all modules, history and administration</summary>
         <nav class="norm-advanced-links"><a href="NORM_SourceHistory.aspx">Source history and original files</a><a href="NORM_ManualEntry.aspx<%= RunQuery %>">Manual Entry</a><a href="<%= ActiveRun == 0 ? "NORM_Reporting.aspx" : ReportingUrl %>">Reporting framework set-up</a><% if (Draft) { %><a href="NORM_Statements.aspx?reconcile=soci&amp;run=<%= ActiveRun %>">Reconcile statements</a><% } %><a href="NORM_AdminUsers.aspx">Users and access</a><a href="NORM_Help.aspx">Help</a></nav>
         <section class="norm-module-centre">
-            <header><div><span class="norm-kicker">NORM Control Centre</span><h2>Prepare, assure and publish the complete reporting set</h2></div><p>Core financial-statement modules are active. Phase 2 deliverables are separated so the roadmap is visible without crowding the statutory accounts workflow.</p></header>
+            <header><div><span class="norm-kicker">Advanced</span><h2>Prepare, assure and publish the complete reporting set</h2></div><p>Core financial-statement modules are active. Phase 2 deliverables are separated so the roadmap is visible without crowding the statutory accounts workflow.</p></header>
             <div class="norm-module-grid">
                 <a class="norm-module-card norm-module-card-setup" href="NORM_YearSetup.aspx"><span>Annual setup</span><strong>Start of Financial Year Setup</strong><p>Set the current reporting year and load the Prior Year Financial Statements and Portfolio Budget Statements.</p><em>Start annual setup &rarr;</em></a>
                 <a class="norm-module-card norm-module-card-primary" href="<%= String.IsNullOrWhiteSpace(LatestStatementsUrl) ? "#configuration" : LatestStatementsUrl %>"><span>Core module</span><strong>Financial statements</strong><p>PRIMA face statements, notes, comparisons, drill-through and publication controls.</p><em>Open statements &rarr;</em></a>
