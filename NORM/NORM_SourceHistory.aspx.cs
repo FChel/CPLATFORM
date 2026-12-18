@@ -68,10 +68,10 @@ namespace CPlatform.NORM
             }
             else
             {
-                ContextHtml="<p>Agency "+H(entity)+" / FY"+year+" / "+H(filter=="" ? "All streams" : filter)+"</p>";
+                ContextHtml="";
                 PopulationHtml=PopulationTable(NORMSourceHistory.CurrentPopulations(entity,year,filter),releaseId,filter);
             }
-            if(selected==null) { HistoryHtml="<p>Select a current population to view its history.</p>"; ComparisonHtml="<p>Select an accepted source version.</p>"; }
+            if(selected==null) { HistoryHtml="<p>Click a file under Current files to see its earlier versions.</p>"; ComparisonHtml="<p>Click a file under Current files to compare it with the version before.</p>"; }
             else
             {
                 HistoryHtml="<p>"+H(ScopeLabel(selected))+"</p>"+HistoryTable(versions,importId,releaseId,filter);
@@ -102,9 +102,9 @@ namespace CPlatform.NORM
         }
         private static string PopulationTable(IList<NORMSourceScope> scopes,int release,string filter)
         {
-            if(scopes.Count==0) { return "<p>No classified accepted population is present in this agency/year/stream context.</p>"; }
+            if(scopes.Count==0) { return "<p>No trial balance files are loaded for this entity, year and stream context.</p>"; }
             StringBuilder html=new StringBuilder("<ul>");
-            foreach(NORMSourceScope scope in scopes) { html.Append("<li><a href=\"").Append(H(HistoryUrl(scope,scope.ImportId,release,filter))).Append("\">").Append(H(ScopeLabel(scope))).Append(" — current import ").Append(scope.ImportId).Append("</a></li>"); }
+            foreach(NORMSourceScope scope in scopes) { html.Append("<li><a href=\"").Append(H(HistoryUrl(scope,scope.ImportId,release,filter))).Append("\">").Append(H(ScopeLabel(scope))).Append(" (current version, import ").Append(scope.ImportId).Append(")").Append("</a></li>"); }
             return html.Append("</ul>").ToString();
         }
         private static string HistoryTable(IList<NORMSourceVersion> versions,int selected,int release,string filter)
@@ -152,7 +152,7 @@ namespace CPlatform.NORM
         private static string RowLabel(NORMSourceAccount row,string label) { return row==null ? label+": not present" : label+": source row "+row.SourceRowNo+" (TB row "+row.RowId+")"; }
         private int OptionalId(string name)
         { string value=Request.QueryString[name]; int id; if(String.IsNullOrEmpty(value)) { return 0; } if(!Int32.TryParse(value,out id) || id<0) { throw new InvalidOperationException("Select a valid "+name+" identifier."); } return id; }
-        private static string ScopeLabel(NORMSourceScope scope) { return scope.Entity+" / FY"+scope.FinancialYear+" / company "+scope.Company+" / ledger "+(scope.Ledger ?? "Not applicable (NULL)")+" / "+scope.ReportingStream; }
+        private static string ScopeLabel(NORMSourceScope scope) { return scope.Entity+" FY"+scope.FinancialYear+" \u00b7 "+scope.ReportingStream+" \u00b7 company "+scope.Company+(scope.Ledger==null ? "" : " \u00b7 ledger "+scope.Ledger); }
         private static string HistoryUrl(NORMSourceScope scope,int import,int release,string filter)
         { return "NORM_SourceHistory.aspx?import="+import+"&company="+U(scope.Company)+"&stream="+U(scope.ReportingStream)+(scope.Ledger==null ? "&ledgerNull=1" : "&ledger="+U(scope.Ledger))+"&release="+release+"&viewStream="+U(filter); }
         private static string H(string text) { return HttpUtility.HtmlEncode(text ?? ""); }
