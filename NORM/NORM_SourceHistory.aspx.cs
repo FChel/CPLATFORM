@@ -77,14 +77,15 @@ namespace CPlatform.NORM
                 HistoryHtml="<p>"+H(ScopeLabel(selected))+"</p>"+HistoryTable(versions,importId,releaseId,filter);
                 ComparisonHtml=Comparison(NORMSourceHistory.Compare(selected,importId));
             }
-            if(context==null) { MissingHtml="<p>Select an active approved completeness release. Source history remains available independently of that selection.</p>"; }
+            if(context==null) { MissingHtml="<p>Choose an entity and year above.</p>"; }
+            else if(NORMHelper.Str(context,"StatusCode")!="Approved") { MissingHtml="<p>This check runs once the mapping for "+H(entity)+" FY"+year+" is approved. The files above are not affected.</p>"; }
             else
             {
-                StringBuilder missing=new StringBuilder("<p>Completeness context: "+H(entity)+" / FY"+year+" / release "+releaseId+". Missing populations do not change accepted-source status.</p><ul>");
+                StringBuilder missing=new StringBuilder("<p>Files the approved set-up for "+H(entity)+" FY"+year+" expects but that have not been loaded yet.</p><ul>");
                 int count=0;
                 foreach(NORMSourceScope scope in NORMImportService.MissingRequiredPopulations(releaseId))
                 { if(filter=="" || filter==scope.ReportingStream) { missing.Append("<li>").Append(H(ScopeLabel(scope))).Append("</li>"); count++; } }
-                missing.Append("</ul>"); if(count==0) { missing.Append("<p>No required population is missing in this context.</p>"); } MissingHtml=missing.ToString();
+                missing.Append("</ul>"); if(count==0) { missing.Append("<p>Nothing is missing.</p>"); } MissingHtml=missing.ToString();
             }
         }
         private static string Filters(DataTable releases,int selected,string stream)
