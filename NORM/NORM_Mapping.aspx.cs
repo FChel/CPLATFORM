@@ -358,10 +358,18 @@ namespace CPlatform.NORM
 
         private string RenderAudit(int releaseId)
         {
-            DataTable table = NORMHelper.Query("SELECT TOP 100 GlCode,BeforeStatementLine,AfterStatementLine,BeforeNoteSubLine,AfterNoteSubLine,ChangeReason,WorkbookHash,ChangedBy,ChangedUtc FROM dbo.tblNORM_MappingChange WHERE ConfigurationReleaseId=@release ORDER BY MappingChangeId DESC", NORMHelper.P("@release", releaseId));
+            // Only real changes: skip entries where nothing moved, and fold the first set-up load into one line.
+            const string realChange = "(ISNULL(m.BeforeStatementLine,'')<>ISNULL(m.AfterStatementLine,'') OR ISNULL(m.BeforeNoteSubLine,'')<>ISNULL(m.AfterNoteSubLine,''))";
+            const string initialLoad = "(ISNULL(m.BeforeStatementLine,'')='' AND ISNULL(m.BeforeNoteSubLine,'')='' AND m.ChangeReason=(SELECT TOP 1 f.ChangeReason FROM dbo.tblNORM_MappingChange f WHERE f.ConfigurationReleaseId=m.ConfigurationReleaseId ORDER BY f.MappingChangeId))";
+            DataTable table = NORMHelper.Query("SELECT TOP 100 m.GlCode,m.BeforeStatementLine,m.AfterStatementLine,m.BeforeNoteSubLine,m.AfterNoteSubLine,m.ChangeReason,m.WorkbookHash,m.ChangedBy,m.ChangedUtc FROM dbo.tblNORM_MappingChange m WHERE m.ConfigurationReleaseId=@release AND " + realChange + " AND NOT " + initialLoad + " ORDER BY m.MappingChangeId DESC", NORMHelper.P("@release", releaseId));
+            DataTable initial = NORMHelper.Query("SELECT COUNT(DISTINCT m.GlCode) Accounts,MIN(m.ChangeReason) Reason,MIN(m.ChangedBy) ChangedBy,MIN(m.ChangedUtc) ChangedUtc FROM dbo.tblNORM_MappingChange m WHERE m.ConfigurationReleaseId=@release AND " + initialLoad, NORMHelper.P("@release", releaseId));
+            int initialAccounts = initial.Rows.Count == 1 ? NORMHelper.Int(initial.Rows[0], "Accounts") : 0;
             DataTable categories = NORMMappingManagement.ClassificationAudit(releaseId);
-            if (table.Rows.Count == 0 && categories.Rows.Count == 0) return "<div class=\"norm-empty\">No mapping or category changes recorded yet.</div>";
+            if (table.Rows.Count == 0 && categories.Rows.Count == 0 && initialAccounts == 0) return "<div class=\"norm-empty\">No account has changed since the mapping was set up.</div>";
             StringBuilder html = new StringBuilder("<div class=\"norm-mapping-audit\">");
+            if (initialAccounts > 0)
+                html.Append("<article><strong>Initial mapping</strong><p>").Append(initialAccounts.ToString(CultureInfo.InvariantCulture)).Append(" accounts mapped when the mapping was first set up (").Append(Enc(NORMHelper.Str(initial.Rows[0], "Reason"))).Append("). Only later changes are listed.</p><small>")
+                    .Append(Enc(NORMHelper.Str(initial.Rows[0], "ChangedBy"))).Append(" · ").Append(Enc(Convert.ToString(initial.Rows[0]["ChangedUtc"]))).Append("</small></article>");
             foreach (DataRow row in categories.Rows)
                 html.Append("<article><strong>Category change</strong><p>").Append(Enc(NORMHelper.Str(row, "DetailText")))
                     .Append("</p><small>").Append(Enc(NORMHelper.Str(row, "PerformedBy"))).Append(" · ")
