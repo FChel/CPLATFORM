@@ -1243,6 +1243,7 @@ namespace CPlatform.NORM
                 var row = SimpleRow(closing ? "total" : "line", code, label, null, a.Amount ?? 0, b.Reported,
                     a.Reported.HasValue, a.Reported.HasValue ? -1 : 0, a.Sources);
                 row["equity"] = true;
+                row["limited"]=new[]{a.Limited,b.Limited};
                 row["manual"]=periods.Select(p=>p.Manual.ContainsKey(code)?p.Manual[code]:0).ToArray();
                 row["canRound"]=new[]{NORMEquity.CanRound(code,false) && a.Sources.Count>0,
                     NORMEquity.CanRound(code,true) && b.Sources.Count>0 && (periods[1].Adoption==null || !code.EndsWith("_OPB") || periods[1].Manual.ContainsKey(code))};
@@ -1282,6 +1283,8 @@ namespace CPlatform.NORM
             add("EQU_RET","Retained earnings",true);
             section("Asset revaluation reserve");
             opening("EQU_RES");
+            if(periods.Any(p=>p.Lines.ContainsKey("EQU_RES_PRECISION")))
+                add("EQU_RES_PRECISION","Reserve difference within opening precision",false);
             if(periods.Any(p=>p.Lines.ContainsKey("EQU_RES_UNCLASSIFIED")))
                 add("EQU_RES_UNCLASSIFIED","Unclassified reserve change",false);
             movement("EQU_RES_MVT");
@@ -2154,8 +2157,9 @@ namespace CPlatform.NORM
             {
                 foreach(var period in equityPeriods)
                 {
-                    AddEnhancementValidation(validations,"NET_ASSETS_EQUAL_EQUITY_"+period.Year,"Net assets equal closing equity FY"+period.Year,"Blocking",
-                        period.Balanced?"Pass":"Fail",period.Accounting);
+                    bool limited=period.Balanced && period.Limited;
+                    AddEnhancementValidation(validations,"NET_ASSETS_EQUAL_EQUITY_"+period.Year,"Net assets equal closing equity FY"+period.Year,limited?"Warning":"Blocking",
+                        limited?"Warning":period.Balanced?"Pass":"Fail",period.Accounting);
                     AddEnhancementValidation(validations,"EQUITY_PRESENTATION_"+period.Year,"Rounded equity FY"+period.Year,"Blocking",
                         period.DisplayDifference==0?"Pass":"Fail",period.Presentation);
                 }

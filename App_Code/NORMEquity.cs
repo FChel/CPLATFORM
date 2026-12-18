@@ -47,6 +47,17 @@ public static class NORMEquity
     public sealed class Value
     {
         public decimal? Amount, Reported;
+        // Signed offsets from the working amount, in A$000. Exact sources have zero offsets.
+        public decimal Low, High;
+        public bool Limited { get { return Low!=High; } }
+        public bool CanBeZero { get { return Amount.HasValue && Amount+Low<=0 && Amount+High>=0; } }
+        public void PublishedPrecision(int published)
+        {
+            // Nearest thousand, midpoint away from zero. Exclude the open endpoint to the cent.
+            decimal centre=published-Amount.Value;
+            Low=centre-0.5m+(published<=0 ? 0.00001m : 0m);
+            High=centre+0.5m-(published>=0 ? 0.00001m : 0m);
+        }
         public List<Dictionary<string,object>> Sources=new List<Dictionary<string,object>>();
         public Value(decimal? amount) { Amount=amount; Reported=Round(amount); }
         static decimal? Round(decimal? n) { return n.HasValue ? (decimal?)Math.Round(n.Value,MidpointRounding.AwayFromZero) : null; }
@@ -60,11 +71,11 @@ public static class NORMEquity
         }
         public static Value operator +(Value a,Value b)
         {
-            return new Value(a.Amount+b.Amount) { Reported=a.Reported+b.Reported, Sources=a.Sources.Concat(b.Sources).ToList() };
+            return new Value(a.Amount+b.Amount) { Low=a.Low+b.Low, High=a.High+b.High, Reported=a.Reported+b.Reported, Sources=a.Sources.Concat(b.Sources).ToList() };
         }
         public static Value operator -(Value a,Value b)
         {
-            var negative=new Value(-b.Amount){Reported=-b.Reported};
+            var negative=new Value(-b.Amount){Low=-b.High,High=-b.Low,Reported=-b.Reported};
             foreach(var row in b.Sources)
             {
                 var copy=new Dictionary<string,object>(row);
@@ -86,15 +97,27 @@ public static class NORMEquity
         public Value Assets;
         public decimal? Difference { get { return Assets.Amount-Lines["EQU_TOT"].Amount; } }
         public decimal? DisplayDifference { get { return Assets.Reported-Lines["EQU_TOT"].Reported; } }
+        public bool Limited { get { return Lines["EQU_TOT"].Limited; } }
+        bool WithinSource { get {
+            var total=Lines["EQU_TOT"];
+            if(!Limited) return Difference.HasValue && Math.Abs(Difference.Value)<=0.001m;
+            return Difference.HasValue && Difference>=total.Low && Difference<=total.High;
+        }}
+        string Assessment { get {
+            if(!Limited) return WithinSource ? " (within $1 tolerance)" : " (unresolved)";
+            var total=Lines["EQU_TOT"];
+            return " (full precision unavailable. Adopted A$000 balances allow "+Money(total.Low)+" to "+Money(total.High)+
+                (WithinSource ? " · consistent with source rounding)" : " · source rounding alone cannot explain this difference)");
+        }}
         public string Accounting { get {
             return "FY"+Year+" accounting "+(Difference.HasValue ? "net assets less closing equity "+Money(Difference.Value)+
-                (Math.Abs(Difference.Value)<=0.001m ? " (within $1 tolerance)" : " (unresolved)") : "incomplete")+
+                Assessment : "incomplete")+
                 (Issues.Count==0?"":". "+String.Join(". ",Issues));
         }}
         public string Presentation { get {
-            return "FY"+Year+" presentation "+(DisplayDifference.HasValue ? "net assets less closing equity "+DisplayDifference.Value.ToString("+#,0;-#,0;0")+" A$000" : "incomplete");
+            return "FY"+Year+" presentation "+(DisplayDifference==0 ? "reconciled · " : "")+(DisplayDifference.HasValue ? "net assets less closing equity "+DisplayDifference.Value.ToString("+#,0;-#,0;0")+" A$000" : "incomplete");
         }}
-        public bool Balanced { get { return Issues.Count==0 && Difference.HasValue && Math.Abs(Difference.Value)<=0.001m; } }
+        public bool Balanced { get { return Issues.Count==0 && WithinSource; } }
         public IEnumerable<string> Blockers()
         {
             if(!Balanced) yield return Accounting;
@@ -116,8 +139,7 @@ public static class NORMEquity
         int prior=Convert.ToInt32(NORMHelper.Scalar("SELECT PriorRunId FROM dbo.tblNORM_AnnualApproval WHERE CalculationRunId=@id",NORMHelper.P("@id",run)));
         return Read(run,prior>0 ? ReadComparative(prior,visited) : null);
     }
-    // Published balances are whole thousands. Retain the TB precision below that
-    // unit and expose the bridge separately from reportable journal movements.
+    // The TB remainder is a working estimate, not evidence of the exact published close.
     static void LoadOpening(Period p)
     {
         var rows=NORMHelper.Query("SELECT v.ReferenceId,v.SourceLocation,v.Actor,a.LineCode,a.Amount FROM dbo.tblNORM_ReferenceVersion v "+
@@ -146,7 +168,9 @@ public static class NORMEquity
         var bridge=new Value(change);
         bridge.Sources.Add(new Dictionary<string,object>{
             {"year",p.Year-1},{"gl",key+" published close"},{"text",p.Notes[0]},{"statementLine",label},{"amount",change},{"sourceAmount",-1000m*change}});
-        return tb.Amount.HasValue ? tb+bridge : bridge;
+        var estimate=tb.Amount.HasValue ? tb+bridge : bridge;
+        estimate.PublishedPrecision(published);
+        return estimate;
     }
 
     static Period Read(int run,Period previous)
@@ -225,7 +249,7 @@ public static class NORMEquity
         if(!start.Amount.HasValue) p.Issues.Add("Missing opening reserve. Map the earliest opening or retain the preceding TB");
         v["EQU_RES_AOB_OPB"]=start;
         var delta=closing-start;
-        bool revaluation=classified && !mapped("EQU_RES") && delta.Amount.HasValue;
+        bool revaluation=classified && !mapped("EQU_RES") && delta.Amount.HasValue && !(delta.Limited && delta.CanBeZero);
         if(revaluation) v["EQU_RES_MVT"]=delta;
         var journals=NORMHelper.Query("SELECT j.JournalId,j.Description,l.GlCode,l.SignedAud,l.EquityMovement FROM dbo.tblNORM_AccountingJournal j JOIN dbo.tblNORM_AccountingJournalLine l ON j.JournalId=l.JournalId "+
             "WHERE j.ConfigurationReleaseId=@r AND j.FinancialYear=@y AND j.IsDeactivated=0 ORDER BY j.JournalId,l.Sequence",NORMHelper.P("@r",p.Release),NORMHelper.P("@y",p.Year));
@@ -258,7 +282,11 @@ public static class NORMEquity
             {
                 var gap=v[component+"_TB"]+v[align]-v[component+"_AOB_OPB"];
                 if(gap.Amount.HasValue && Math.Abs(gap.Amount.Value)>0.001m)
-                    p.Issues.Add((component=="EQU_CON"?"Contributed equity":"Retained earnings")+" TB opening less carried close "+Money(gap.Amount.Value));
+                {
+                    string detail=(component=="EQU_CON"?"Contributed equity":"Retained earnings")+" TB opening less carried close "+Money(gap.Amount.Value);
+                    if(gap.Limited && gap.CanBeZero) p.Notes.Add(detail+" · consistent with adopted A$000 precision");
+                    else p.Issues.Add(detail+(gap.Limited?" · outside adopted rounding range":""));
+                }
                 if(v[align].Sources.Count>0) p.Notes.Add(Movements[align]+" "+Money(v[align].Amount.Value));
             }
             else if(v[align].Sources.Count>0) p.Issues.Add("No current opening source for "+align);
@@ -276,13 +304,24 @@ public static class NORMEquity
         var residual=(revaluation?new Value(0):delta)+v["EQU_RES_CLEAR"];
         if(residual.Amount.HasValue && residual.Amount!=0)
         {
-            v["EQU_RES_UNCLASSIFIED"]=residual;
-            p.Issues.Add("Unclassified reserve change "+Money(residual.Amount.Value)+" excluded from OCI pending classification");
+            if(residual.Limited && residual.CanBeZero)
+            {
+                v["EQU_RES_PRECISION"]=residual;
+                p.Notes.Add("Reserve difference "+Money(residual.Amount.Value)+" fits the rounded historical opening. No movement established or classification required.");
+            }
+            else
+            {
+                v["EQU_RES_UNCLASSIFIED"]=residual;
+                p.Issues.Add("Unclassified reserve change "+Money(residual.Amount.Value)+" excluded from OCI pending classification");
+            }
         }
         if(!delta.Amount.HasValue && v["EQU_RES_CLEAR"].Sources.Count>0)
             p.Issues.Add("Missing reserve change to reclassify");
         var baseReserve=revaluation ? v["EQU_RES_AOB"] : closing+v["EQU_RES_ADJ"];
         v["EQU_RES"]=baseReserve+v["EQU_RES_MVT"]+v["EQU_RES_NET"]+v["EQU_RES_CLEAR"];
+        // In a revaluation the same opening is added and subtracted. The closing TB
+        // establishes the reserve directly, so its opening uncertainty cancels.
+        if(revaluation) v["EQU_RES"].Low=v["EQU_RES"].High=0;
         if(!delta.Amount.HasValue) v["EQU_RES_MVT"]=new Value(null);
         v["EQU_TOT_ADJ_OPB"]=v["EQU_CON_AOB_OPB"]+v["EQU_RET_AOB_OPB"]+start;
         v["EQU_TOT_ADJ"]=v["EQU_CON_AOB"]+v["EQU_RET_AOB"]+v["EQU_RES_AOB"];
@@ -295,6 +334,13 @@ public static class NORMEquity
         if(v["EQU_TOT_TRANSFER"].Amount!=0 || v["EQU_TOT_TRANSFER"].Reported!=0) p.Issues.Add("Transfers between components must net to zero");
         v["EQU_TOT_OTHER"]=v["EQU_CON_OTHER"]+v["EQU_RET_OTHER"]+v["EQU_RES_OTHER"];
         v["EQU_TOT"]=v["EQU_CON"]+v["EQU_RET"]+v["EQU_RES"];
+        if(previous!=null && previous.Limited && p.Limited && previous.Difference.HasValue && p.Difference.HasValue)
+        {
+            // Both periods carry the same contributed and retained opening. No new rounding allowance arises.
+            decimal drift=p.Difference.Value-previous.Difference.Value;
+            if(Math.Abs(drift)>0.001m)
+                p.Issues.Add("Change in net assets less change in equity "+Money(drift)+" · independent of historical opening precision");
+        }
         return p;
     }
 }

@@ -584,7 +584,7 @@
         return '<label>'+label+'<input type="number" step="1" id="'+key+'Close" value="'+esc(value)+'"></label>';
       }
       history='<details class="norm-accounting-controls"><summary>Adopt FY'+(data.meta.yearPrior-1)+' closing equity</summary>'+
-        '<p>Check the published close in whole A$ thousands. Values default to the last adoption or the published comparative opening. Enter zero explicitly. The calculation retains the unrounded TB remainder where available.</p>'+
+        '<p>Check the published close in whole A$ thousands. Values default to the last adoption or the published comparative opening. Enter zero explicitly. The TB remainder is a working estimate. Exact historical dollars are unknown.</p>'+
         '<p>Remove duplicate opening journals first. Use opening adjustments only for separate reportable restatements.</p>'+
         field("EQU_CON","Contributed equity")+field("EQU_RET","Retained earnings")+field("EQU_RES","Reserves")+
         '<label>Source document and page<input id="closeSource" maxlength="500"></label>'+
@@ -954,6 +954,7 @@
     if (/^EQU_/.test(row.code)) {
       bridge = '<p>Equity uses the configured equity classifications and the retained operating result. ' +
         'Check opening balances and capital against the source and review the deficit in Income.</p>';
+      if(row.code==="EQU_RES_PRECISION") bridge="<p>The closing reserve is consistent with the opening published in whole thousands. This difference does not establish a movement.</p>";
     }
     if (row.code === "CF_CSH_RECON") {
       var detail = cashFlowIssues().find(function (v) {
@@ -976,7 +977,7 @@
       bridge = '<h3>Classified activity + opening − closing ($)</h3>' + bridge +
         '<p>Check excluded accounts and cash-flow mappings. Select a cash-flow line to review its contributing accounts.</p>';
     }
-    openTrace({code:row.code, label:row.label, note:row.note, comparative:prior, sources:sources,
+    openTrace({code:row.code, label:row.label, note:row.note, comparative:prior, sources:sources, limited:row.limited && row.limited[prior?1:0],
       reported:reported, computed:computed, bridge:bridge, runId:prior ? data.meta.comparativeRun : data.meta.runId,
       noteRounding:{reference:row.reference[prior ? 1 : 0], effect:null,
         canRound:row.equity && row.canRound[prior?1:0],manual:row.equity?row.manual[prior?1:0]:0}}, button);
@@ -1491,7 +1492,7 @@
       '<span class="norm-kicker">FY' + esc(row.comparative ? data.meta.yearPrior : data.meta.yearCurrent) + (row.note ? ' · Note ' + esc(row.note) : '') +
       '</span><h2>' + esc(row.label) + '</h2><div class="norm-trace-comparison">' +
       tile("Reported (A$000)", displayed(row.reported)) + tile("Reference (A$000)", displayed(rounded.reference)) +
-      tile("Underlying amount ($)", aud(row.computed)) + (rounded.effect == null ? "" : tile("Natural rounding ($)", aud(rounded.effect))) +
+      tile(row.limited?"Estimate from rounded opening ($)":"Underlying amount ($)", aud(row.computed)) + (rounded.effect == null ? "" : tile("Natural rounding ($)", aud(rounded.effect))) +
       (rounded.manual ? tile("Manual rounding (A$000)", number(rounded.manual)) : '') + '</div></header>' +
       '<div class="norm-trace-body">' + (row.bridge || '') + '<section class="norm-trace-section"><h3>Contributing accounts</h3>' +
       table(sources.filter(function (source) { return net[source.gl] !== 0; })) + '</section>' +
