@@ -14,3 +14,11 @@ assert(book.zero([0,0],false));for(const x of [null,1,0.01])assert(!book.zero([0
 let sample={statements:[{layout:"notes",disclosures:[{code:"NI_IS_REV_INT",note:"4.1",required:true},{code:"NI_BS_ASS_NFA_LND",note:"2.2A",required:true}]}]};
 assert.equal(book.publishedNote("2.2A-assets",book.notes(sample)),"2.2A");
 for(let n of ["Finance","Interest","absent"])assert.equal(book.publishedNote(n,book.notes(sample)),"");
+
+sample.publication={layout:{items:[{kind:"note",key:"NI_BS_ASS_NFA_LND",number:"7.1",title:"Sites",parent:"sub:2.2",order:1,contents:true}]}};
+sample.scope=[];
+let structure=book.hierarchy(sample);
+assert.equal(book.publishedNote("2.2A-assets",structure),"7.1");
+assert(book.ordered(structure).some(x=>x.depth===2&&x.item.title==="Sites"));
+assert(!book.ordered(structure).some(x=>x.item.key==="NI_IS_REV_INT"));
+assert(!JSON.stringify(book.settings(structure)).includes('"source"'));

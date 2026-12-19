@@ -320,3 +320,17 @@ body.norm-page :is(button,input[type=submit],input[type=button],.norm-button):di
  #printBook.annual tr {break-inside:avoid}
  #printBook.annual thead {display:table-header-group}
 }
+
+#structure .layoutFields {display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px;background:#f1f6f8}
+#structure input[type=text] {width:19em;max-width:100%}
+#structure details {margin-left:1em}
+.preview08 #structure {display:none}
+#printBook .contents ol {list-style:none;padding:0}
+#printBook .contents li {margin:.32em 0}
+#printBook .contents a {color:inherit;text-decoration:underline}
+#printBook.annual .groupHeading {break-after:avoid;padding-bottom:0}
+#printBook.annual .face {break-before:page}
+@media print{
+ #printBook.annual .contents {break-after:page}
+ #printBook.annual:before {position:fixed;right:0;top:-9mm;content:"DRAFT";font:bold 8pt Arial}
+}

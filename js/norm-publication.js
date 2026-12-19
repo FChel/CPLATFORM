@@ -35,8 +35,8 @@ var NORMBook=(function(){
   }
   function zero(values,required){return !required&&values.length>0&&values.every(function(x){return x===0;});}
   function publishedNote(key,items,line){
-    if(!key)return "";
-    var matches=items.filter(function(d){return d.include&&d.original===key;});
+    if(!key&&!line)return "";
+    var matches=items.filter(function(d){return d.include&&d.kind!=="asset"&&(d.original===key||d.face&&d.face===line);});
     var match=matches.find(function(d){return d.face===line;})||matches[0];
     return match?match.note:"";
   }
@@ -51,6 +51,58 @@ var NORMBook=(function(){
         order:100+i*10,include:!!(d.required||d.manualSchedule)&&published,required:published&&!!(d.required||d.manualSchedule),source:d};
     });
   }
-  return {sum:sum,movement:movement,amount:amount,zero:zero,notes:notes,publishedNote:publishedNote};
+  function hierarchy(data){
+    var items=[],saved=data.publication.layout.items;
+    function add(key,kind,title,number,parent,order,contents,extra){
+      var d=Object.assign({key:key,kind:kind,title:title,number:number,parent:parent,order:order,contents:contents,include:true,suppress:false,page:false},extra);
+      var settings=saved.find(function(x){return x.key===key&&x.kind===kind;});
+      if(settings)Object.assign(d,settings);
+      if(d.required||kind==="face"||kind==="section"||kind==="sub")d.include=true;
+      items.push(d);return d;
+    }
+    data.statements.filter(function(s){return s.layout==="standard";}).forEach(function(s,i){
+      add("face:"+s.code,"face",s.title,"","",i+1,true,{source:s});
+    });
+    add("overview","overview","Overview","","",8,true);
+    var titles=["Financial performance","Financial position","People and relationships","Managing uncertainties","Other information"];
+    titles.forEach(function(label,i){add("section:"+(i+1),"section",label,String(i+1),"",(i+1)*100,true);});
+    var groups={"1.1":"Expenses","1.2":"Revenue and gains","2.1":"Financial assets","2.2":"Non-financial assets","2.3":"Payables","2.4":"Interest bearing liabilities"};
+    Object.keys(groups).forEach(function(k){add("sub:"+k,"sub",groups[k],k,"section:"+k[0],Number(k.slice(2))*100,true);});
+    notes(data).forEach(function(d){
+      var number=d.note||d.source.note||"",base=number.slice(0,3);
+      var parent=groups[base]?"sub:"+base:"section:"+(/^[1-5]/.test(number)?number[0]:"1");
+      var item=add(d.key,"note",d.title,d.note,parent,d.order,false,d);
+      item.number=item.number||"";
+      item.note=item.number;
+      if(!d.required&&!d.source.required&&!d.source.manualSchedule)item.include=false;
+    });
+    add("assets","asset","Property, plant and equipment movements","2.2A","sub:2.2",265,false,{required:true});
+    data.scope.forEach(function(x,i){
+      if(x.selected)add("PROFILE_"+x.code,"topic",x.label,"","section:5",500+i,false,{required:true});
+    });
+    saved.filter(function(x){return ["extra","sub","section"].includes(x.kind)&&!items.some(function(y){return x.key===y.key;});}).forEach(function(x){items.push(Object.assign({},x));});
+    return items;
+  }
+  function ordered(items){
+    var out=[];
+    function visit(parent,depth){
+      items.filter(function(d){return d.parent===parent&&d.include;}).sort(function(a,b){return a.order-b.order;}).forEach(function(d){
+        var start=out.length;out.push({item:d,depth:depth});
+        if(d.kind==="section"||d.kind==="sub"){
+          visit(d.key,depth+1);
+          if(out.length===start+1&&!d.hasText)out.pop();
+        }
+      });
+    }
+    visit("",0);return out;
+  }
+  function settings(items){
+    return items.map(function(x){
+      var out={};["key","kind","title","number","parent","order","contents","page","include","suppress","rows"].forEach(function(k){out[k]=x[k];});
+      return out;
+    });
+  }
+  function heading(d){return [d.number,d.title].filter(Boolean).join(" ");}
+  return {hierarchy:hierarchy,ordered:ordered,settings:settings,heading:heading,sum:sum,movement:movement,amount:amount,zero:zero,notes:notes,publishedNote:publishedNote};
 }());
 if(typeof module!=="undefined")module.exports=NORMBook;

@@ -1542,6 +1542,52 @@
       return d.note===note.note;
     });
   }
+  function structureEditor(tools){
+    var items=NORMBook.hierarchy(data);
+    var box=document.createElement("details");
+    box.id="structure";
+    box.innerHTML='<summary>Reporting structure and contents</summary><p>Set the order within each heading. Core notes remain included. Use Disclosure applicability for additional topics. Suppress only optional details confirmed as nil across both periods. Review the applicable reporting requirements before selecting this option.</p><div class="layoutRows"></div><button type="button" data-add="section">Add section</button> <button type="button" data-add="sub">Add subheading</button> <button type="button" data-add="extra">Add supplementary table</button> <button type="button" id="saveLayout">Save publication settings</button><p role="status"></p>';
+    tools.appendChild(box);
+    var list=box.querySelector(".layoutRows"),dirty=false;
+    function display(){
+      list.innerHTML=items.map(function(d,i){
+        var group=["section","sub"].includes(d.kind);
+        var parents=items.filter(function(x){return x.kind==="section"||(x.kind==="sub"&&!group);});
+        function field(k,label,type,max){
+          return '<label>'+label+' <input data-prop="'+k+'" type="'+type+'" '+(type==="checkbox"?(d[k]?"checked":""):'value="'+esc(d[k])+'" '+(type==="number"?'min="0" max="99999" required':'maxlength="'+max+'" '+(k==="title"?"required":"")))+'></label>';
+        }
+        return '<details data-index="'+i+'"><summary>'+esc(NORMBook.heading(d))+(d.include?"":" · Excluded")+'</summary><div class="layoutFields">'+
+          field("title","Title","text",180)+field("number","Published number","text",24)+field("order","Sequence","number")+
+          (["face","section"].includes(d.kind)?"":'<label>Under <select data-prop="parent"><option value="">Top level</option>'+parents.map(function(x){return '<option value="'+esc(x.key)+'" '+(x.key===d.parent?"selected":"")+'>'+esc(NORMBook.heading(x))+'</option>';}).join("")+'</select></label>')+
+          field("contents","In contents","checkbox")+field("page","New page","checkbox")+
+          (d.kind==="extra"||d.kind==="overview"||d.kind==="note"&&!d.required?field("include","Include","checkbox"):"")+
+          (["note","asset","extra"].includes(d.kind)?field("suppress","Omit eligible zero details","checkbox"):"")+
+          '</div>'+(data.publication.layout.items.some(function(x){return x.key===d.key;})&&(group||d.kind==="extra")?editText(group?"Section|"+d.key.replace(/^section:/,""):"Note|"+d.key,d.title):"")+'<div class="extraEditor"></div></details>';
+      }).join("");
+    }
+    display();
+    box.addEventListener("input",function(e){
+      var el=e.target,k=el.dataset.prop;if(!k)return;
+      var part=el.closest("[data-index]"),d=items[part.dataset.index];
+      d[k]=el.type==="checkbox"?el.checked:el.type==="number"?el.valueAsNumber:el.value;
+      part.querySelector("summary").textContent=NORMBook.heading(d)+(d.include?"":" · Excluded");
+      if(k==="title"||k==="number")list.querySelectorAll("option").forEach(function(o){if(o.value===d.key)o.textContent=NORMBook.heading(d);});
+      dirty=true;
+    });
+    box.querySelectorAll("[data-add]").forEach(function(b){b.onclick=function(){
+      var kind=b.dataset.add;
+      items.push({kind:kind,key:kind+":"+crypto.randomUUID(),title:"New "+(kind==="extra"?"disclosure table":kind==="sub"?"subheading":"section"),number:"",parent:kind==="section"?"":"section:5",order:800,include:true,contents:kind!=="extra",rows:kind==="extra"?[]:undefined});
+      dirty=true;display();list.lastElementChild.open=true;list.lastElementChild.querySelector("input").focus();
+    };});
+    byId("saveLayout").onclick=function(){
+      var invalid=Array.from(list.querySelectorAll("input,select")).find(function(e){return !e.validity.valid;});
+      if(invalid){invalid.closest("details").open=true;invalid.reportValidity();return;}
+      if(pendingChanges.length)return alert("Recalculate financial changes before saving the layout.");
+      dirty=false;
+      postAccounting("layout",{version:data.publication.version,layout:JSON.stringify({items:NORMBook.settings(items)})});
+    };
+    window.addEventListener("beforeunload",function(e){if(dirty){e.preventDefault();e.returnValue="";}});
+  }
   function prepareBook(){
     document.addEventListener("click",async function(e){
       var button=e.target.closest("button.editText");
@@ -1632,6 +1678,7 @@
     byId("normApp").before(tools);
     if(accounting&&reconciliation){
       batchControls(tools);
+      structureEditor(tools);
       tools.insertAdjacentHTML("beforeend",'<details id="scope"><summary>Disclosure applicability and additional text</summary><p>Core notes and required schedules stay in the document. Review additional topics against the reporting basis and both years. A zero alone does not justify exclusion. Record the circumstances and basis for your decision. Saved text is retained on exclusion.</p>'+
         editText("Overview|OVERVIEW","Overview")+
         statements.find(function(s){return s.layout==="notes";}).disclosures.filter(function(d){return d.manualSchedule;}).map(function(d){return '<p><a href="'+esc(d.manualSchedule.editUrl)+'">'+esc(d.title)+'</a></p>'+editText("Schedule|"+d.code,d.title);}).join("")+
@@ -1653,7 +1700,14 @@
     };
     byId("pdfBook").onclick=requestPrint;
     byId("docBook").onclick=function(){
-      downloadBook("doc","application/msword",'<html><head><meta charset="utf-8"><style>body{font:10pt Arial}table{border-collapse:collapse;width:100%}td,th{padding:4pt;border-bottom:1px solid #ddd}th{text-align:left}td{text-align:right}.face,.breakBefore{page-break-before:always}.face:first-child{page-break-before:auto}th{font-weight:normal}th:not(:first-child){text-align:right}.subtotal th,.total th,.total td,.subtotal td,thead th{border-top:1pt solid black;font-weight:bold}h2,h3,thead{page-break-after:avoid}tr{page-break-inside:avoid}.norm-print-draft{font-weight:bold;color:#822}</style></head><body>'+book.innerHTML.replace(/<(\/?)(section|header|article)\b/g,"<$1div")+'</body></html>');
+      // Word paginates locally. Use field instructions without cached page numbers.
+      var copy=book.cloneNode(true);
+      copy.querySelectorAll(".contents li").forEach(function(li){
+        var target=li.querySelector("a").getAttribute("href").slice(1);
+        li.style.cssText+=";mso-tab-stops:right dotted 450pt";
+        li.insertAdjacentHTML("beforeend",'<span style="mso-tab-count:1"> </span><!--[if supportFields]><span style="mso-element:field-begin"></span> PAGEREF '+target+' <span style="mso-element:field-separator"></span><span style="mso-element:field-end"></span><![endif]-->');
+      });
+      downloadBook("doc","application/msword",'<html><head><meta charset="utf-8"><style>body{font:10pt Arial}table{border-collapse:collapse;width:100%}td,th{padding:4pt;border-bottom:1px solid #ddd}th{text-align:left}td{text-align:right}.face,.breakBefore{page-break-before:always}.face:first-child{page-break-before:auto}th{font-weight:normal}th:not(:first-child){text-align:right}.subtotal th,.total th,.total td,.subtotal td,thead th{border-top:1pt solid black;font-weight:bold}h2,h3,thead{page-break-after:avoid}tr{page-break-inside:avoid}.norm-print-draft{font-weight:bold;color:#822}</style></head><body>'+copy.innerHTML.replace(/<(\/?)(section|header|article)\b/g,"<$1div")+'</body></html>');
     };
     byId("xlsBook").onclick=function(){
       var xml='<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="Default"><Alignment ss:Vertical="Top" ss:WrapText="1"/><Font ss:FontName="Arial" ss:Size="10"/></Style><Style ss:ID="Money"><Alignment ss:Horizontal="Right"/><NumberFormat ss:Format="#,##0.###;(#,##0.###);–"/></Style><Style ss:ID="Sum" ss:Parent="Money"><Font ss:Bold="1"/><Borders><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/></Borders></Style><Style ss:ID="Head"><Font ss:Bold="1"/></Style></Styles>';
@@ -1707,39 +1761,53 @@
     return financialTable([data.meta.yearCurrent,data.meta.yearPrior],rows,manual?manual.unit:null);
   }
   function annualBook(){
-    var items=NORMBook.notes(data),pages=[];
-    function page(title,html,face){
-      pages.push('<section class="norm-print-page '+(face?'face':'disclosure')+'">'+(face?'<div class="norm-print-draft">DRAFT · '+esc(data.meta.entity)+'</div>':'')+'<h2>'+esc(title)+'</h2>'+html+'</section>');
+    var items=NORMBook.hierarchy(data),toc=[],pages=[];
+    function blocks(d,side){
+      if(d.kind==="section"||d.kind==="sub")return narrativeBlocks("Section",d.key.replace(/^section:/,""),side);
+      if(d.kind==="overview")return narrativeBlocks("Overview","OVERVIEW",side);
+      if(d.kind==="topic"||d.kind==="extra")return blockPair({code:d.key},side);
+      return d.kind==="note"?blockPair(d.source,side):"";
     }
-    statements.filter(function(s){return s.layout==="standard";}).forEach(function(s){
-      var list=s.rows.filter(function(r){return !["CF_CSH_RECON","CF_CSH_CHANGE","EQU_RES_PRECISION"].includes(r.code);});
-      if(s.code==="SOCI"&&!list.some(function(r){return r.code==="OCI_TOTAL";}))list=list.concat(statements.find(function(t){return t.code==="SOCE";}).rows.filter(function(r){return ["EQU_TOT_TCL_COI","EQU_TOT_TCL"].includes(r.code);}));
-      var k=s.code==="SCF"?"CASH":s.code,years=[data.meta.yearCurrent,data.meta.yearPrior];
-      var budget=list.some(function(r){return r.budget!=null;});
-      if(budget)years.push("Original budget");
-      var body=list.map(function(r){
-        var pair=[r.reported==null?r.computed:r.reported,r.prior];
-        if(budget)pair.push(r.budget);
-        var kind=["section","subsection","major","lead"].includes(r.type)?"section":/^total|^net /i.test(r.label)?"total":r.type;
-        return financialRow(r.label,pair,kind,NORMBook.publishedNote(r.note,items,r.code));
-      }).join("");
-      page(s.title,'<p>'+(s.code==="SOFP"?"As at":"For the year ended")+' 30 June '+data.meta.yearCurrent+'</p>'+narrativeBlocks("Statement",k,"Before")+financialTable(["Notes"].concat(years),body)+narrativeBlocks("Statement",k,"After"),true);
+    items.forEach(function(d){d.hasText=!!(blocks(d,"Before")+blocks(d,"After"));});
+    var list=NORMBook.ordered(items).filter(function(x){return x.item.hasText||!["overview","topic"].includes(x.item.kind);});
+    var open=[];
+    function close(depth){
+      while(open.length&&open[open.length-1].depth>=depth){
+        var text=blocks(open.pop().item,"After");
+        if(text)pages.push('<section class="norm-print-page disclosure">'+text+'</section>');
+      }
+    }
+    list.forEach(function(entry,index){
+      var d=entry.item,depth=entry.depth,anchor="part"+index,title=NORMBook.heading(d),html=blocks(d,"Before");
+      close(depth);
+      var group=d.kind==="section"||d.kind==="sub",face=d.kind==="face";
+      if(group)open.push(entry);
+      if(face){
+        var s=d.source,lines=s.rows.filter(function(r){return !["CF_CSH_RECON","CF_CSH_CHANGE","EQU_RES_PRECISION"].includes(r.code);});
+        if(s.code==="SOCI"&&!lines.some(function(r){return r.code==="OCI_TOTAL";})){
+          var equity=statements.find(function(t){return t.code==="SOCE";});
+          if(equity)lines=lines.concat(equity.rows.filter(function(r){return ["EQU_TOT_TCL_COI","EQU_TOT_TCL"].includes(r.code);}));
+        }
+        var k=s.code==="SCF"?"CASH":s.code,years=[data.meta.yearCurrent,data.meta.yearPrior];
+        var budget=lines.some(function(r){return r.budget!=null;});
+        if(budget)years.push("Original budget");
+        var body=lines.map(function(r){
+          var pair=[r.reported==null?r.computed:r.reported,r.prior];
+          if(budget)pair.push(r.budget);
+          var kind=["section","subsection","major","lead"].includes(r.type)?"section":/^total|^net /i.test(r.label)?"total":r.type;
+          return financialRow(r.label,pair,kind,NORMBook.publishedNote(r.note,items,r.code));
+        }).join("");
+        html='<p>'+(s.code==="SOFP"?"As at":"For the year ended")+' 30 June '+data.meta.yearCurrent+'</p>'+narrativeBlocks("Statement",k,"Before")+financialTable(["Notes"].concat(years),body)+narrativeBlocks("Statement",k,"After");
+      }
+      if(d.kind==="note")html+=noteTable(d)+(d.source.narrative?'<p>'+esc(d.source.narrative).replace(/\n/g,"<br>")+'</p>':"");
+      if(d.kind==="asset")html+=data.assets.filter(function(p){return !p.adopted;}).map(function(p){return assetTable(p,false,false,d.suppress);}).join("");
+      if(!group)html+=blocks(d,"After");
+      if(d.contents)toc.push('<li style="padding-left:'+depth*1.3+'em"><a href="#'+anchor+'">'+esc(title)+'</a></li>');
+      var tag="h"+(depth+1);
+      pages.push('<section class="norm-print-page '+(face?"face":"disclosure")+(group?" groupHeading":"")+(d.page?" breakBefore":"")+'"><'+tag+' id="'+anchor+'"><a name="'+anchor+'"></a>'+esc(title)+'</'+tag+'>'+html+'</section>');
     });
-    var overview=narrativeBlocks("Overview","OVERVIEW","Before")+narrativeBlocks("Overview","OVERVIEW","After");
-    if(overview)page("Overview",overview);
-    var last="";
-    items.filter(function(d){return d.include;}).forEach(function(d){
-      var title=(d.note?d.note+" · ":"")+d.title;
-      var html=blockPair(d.source,"Before")+noteTable(d)+(d.source.narrative?'<p>'+esc(d.source.narrative).replace(/\n/g,"<br>")+'</p>':"")+blockPair(d.source,"After");
-      if(last!==d.section){last=d.section;html='<h3>'+esc(title)+'</h3>'+html;title=last;}
-      page(title,html);
-      if(d.key==="NI_BS_ASS_NFA_PPE")data.assets.filter(function(p){return !p.adopted;}).forEach(function(p){page("Asset movements",assetTable(p,false,false,d.suppress));});
-    });
-    data.scope.filter(function(d){return d.selected;}).forEach(function(d){
-      var item={code:"PROFILE_"+d.code},text=blockPair(item,"Before")+blockPair(item,"After");
-      if(text)page(d.label,text);
-    });
-    return pages.join("");
+    close(0);
+    return '<section class="norm-print-page contents"><div class="norm-print-draft">DRAFT · '+esc(data.meta.entity)+'</div><h1>Financial statements for the year ended 30 June '+data.meta.yearCurrent+'</h1><h2>Contents</h2><ol>'+toc.join("")+'</ol></section>'+pages.join("");
   }
   function buildPrintBook() {
     byId("printBook").innerHTML = data.assets ? annualBook() : statements.map(function (statement) {

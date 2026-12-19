@@ -247,6 +247,10 @@ public static class NORMReportingReview
             (result.Code == "CASH-SUPPORT" && (item.Check.Id == "SCF26" || item.Check.Id == "SCF25"))).ToList();
         result.Basis = String.Join("\n", related.Select(NORMDisclosureCompleteness.OutstandingDetail));
         result.Preparers.Add(NORMHelper.Str(run, "StartedBy"));
+        if(result.Code=="AN-INVENTORY"){
+            foreach(DataRow change in NORMHelper.Query("SELECT DISTINCT PerformedBy FROM dbo.tblNORM_AuditEvent WHERE EntityType IN ('AssetSchedule','Publication','ReportingProfile') AND EntityId=@r",NORMHelper.P("@r",view.Release.ToString())).Rows)
+                result.Preparers.Add(NORMHelper.Str(change,"PerformedBy"));
+        }
         var latest = pilot.History.FirstOrDefault();
         result.Preparers.UnionWith(pilot.History.Where(entry => entry.Current).Select(entry => entry.Author));
         result.Preparers.UnionWith(view.History.Where(item => item.Run == view.Run && item.Check == result.Code &&
@@ -465,6 +469,8 @@ public static class NORMReportingReview
             "Statements",RowValues(lines),"Equity",RowValues(equity),"Adjustments",RowValues(journals),"Cash journals",RowValues(cashEntries),"Published cash (payments positive)",RowValues(adoption),"References",RowValues(refs),external,"Disclosures",content};
         var assets=NORMAssets.Load(v.Release,v.Year,v.Run,prior);
         v.Assets=assets;
+        var template=NORMPublication.Load(v.Release);
+        if(template.Length>0) manifest.AddRange(new object[]{"Publication",template});
         manifest.Add(assets);
         foreach(var asset in assets){
             if(asset.issues.Count>0) v.Blockers.Add("FY"+asset.year+" · Asset movements · "+String.Join(". ",asset.issues));

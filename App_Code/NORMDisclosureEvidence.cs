@@ -106,6 +106,10 @@ public static class NORMDisclosureEvidence
         {
             var check = finding.Check;
             var inputs = new List<object> { "disclosure-preparation-v1", run, prior, release, check.Id, check.Title, check.OpenDetail };
+            if(check.Id=="AN-INVENTORY"){
+                var template=NORMPublication.Load(release);
+                if(template.Length>0)inputs.Add(NORMCrypto.Sha256(template));
+            }
             if(check.Id=="AN-INVENTORY" || check.Destination=="2.2A"){
                 var versions=NORMHelper.Query("SELECT MAX(AuditEventId) AS Revision FROM dbo.tblNORM_AuditEvent WHERE EntityId=@id AND EntityType IN ('AssetSchedule','ReportingProfile')",NORMHelper.P("@id",release.ToString()));
                 if(!versions.Rows[0].IsNull("Revision")) inputs.Add(versions.Rows[0]["Revision"]);

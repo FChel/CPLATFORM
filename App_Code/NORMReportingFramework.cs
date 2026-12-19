@@ -51,6 +51,7 @@ public static class NORMReportingFramework
 
     public class Disclosure
     {
+        public string FaceCode;
         public string Code;
         public string SectionCode;
         public string SectionTitle;
@@ -329,6 +330,7 @@ public static class NORMReportingFramework
                 item.NarrativeStatus = narrative[2];
             }
             string sourceLine = hierarchyNotes ? NORMHelper.Str(row, "NoteSourceLineCode") : null;
+                item.FaceCode=sourceLine;
             if (!String.IsNullOrEmpty(sourceLine))
             {
                 item.UsesHierarchyAmounts = true;

@@ -174,6 +174,13 @@ public static class NORMNarrativeBlocks
             values.Add(new Destination { Kind = "Note", Key = key, Label = "Note " + label });
             values.Add(new Destination { Kind = "Schedule", Key = key, Label = "Table or schedule " + label });
         }
+        foreach(var d in NORMPublication.Destinations(connection,transaction,releaseId)){
+            if(d.kind=="extra")values.Add(new Destination{Kind="Note",Key=d.key,Label="Supplement · "+d.title});
+            if(d.kind=="section"||d.kind=="sub"){
+                string key=d.kind=="section"&&d.key.StartsWith("section:")?d.key.Substring(8):d.key;
+                if(sections.Add(key))values.Add(new Destination{Kind="Section",Key=key,Label="Heading · "+d.title});
+            }
+        }
         foreach(var d in NORMReportingFramework.CapabilityDefinitions())
             values.Add(new Destination{Kind="Note",Key="PROFILE_"+d.Code,Label="Additional disclosure · "+d.Label});
         values.Add(new Destination{Kind="Schedule",Key="MANUAL_KMP",Label="Key management personnel"});

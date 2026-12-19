@@ -761,6 +761,10 @@ namespace CPlatform.NORM
             });
         }
 
+        public static void SaveLayout(int run,int release,string version,string json){
+            EditAccountingDraft(run,release,false,(c,t,draft,import,year)=>NORMPublication.Save(c,t,release,year,version,json));
+        }
+
         public static void SaveAssets(int run,int release,bool prior,string json)
         {
             EditAccountingDraft(run,release,prior,(c,t,draft,import,year)=>NORMAssets.Save(c,t,release,year,prior,json));

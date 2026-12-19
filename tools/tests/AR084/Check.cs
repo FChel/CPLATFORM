@@ -15,6 +15,10 @@ class Check {
         if(p.issues.Count!=0||p.rows["closing"][2]!=1629)throw new Exception("adoption");
         p.rows["face"][2]=1628;NORMAssets.AdoptClosing(p,new[]{"Land","Buildings","Equipment"});
         if(p.issues.Count==0)throw new Exception("mismatch");
+        var layout=new NORMPublication.Layout{items=new[]{new NORMPublication.Item{key="section:1",title="Expenses",kind="section"}}};
+        NORMPublication.Validate(layout);
+        layout.items[0].parent="section:1";
+        try{NORMPublication.Validate(layout);throw new Exception("Cycle accepted");}catch(CPlatform.NORM.NORMMappingManagement.DraftAccountingException){}
         Console.WriteLine("Unicode and formatted narrative passed, "+large.Length+" characters");
     }
 }
