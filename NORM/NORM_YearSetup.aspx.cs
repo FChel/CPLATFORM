@@ -171,6 +171,7 @@ namespace CPlatform.NORM
             card.Append("<p class=\"norm-ep-name\">").Append(Enc(p.Name)).Append("</p>");
             card.Append("<span class=\"norm-kicker\">Why</span>").Append(NORMEntityProfile.WhyHtml(p));
             if (p.Saved && !String.IsNullOrEmpty(p.Reason)) card.Append("<p class=\"norm-ep-reason\">Change reason: ").Append(Enc(p.Reason)).Append("</p>");
+            card.Append(PublishedCheck(p));
             ProfileHtml = card.ToString();
             PackHtml = NORMEntityProfile.PackHtml(p);
             int year = SelectedSetupYear();
@@ -178,6 +179,31 @@ namespace CPlatform.NORM
             BudgetFindHtml = NORMEntityProfile.FindHtml(NORMStartOfYearSetup.BudgetDocumentType, p, year);
             PriorConfirmHtml = ConfirmState(NORMStartOfYearSetup.PriorDocumentType, PriorConfirmPanel, PriorConfirmPage, PriorConfirmButton);
             BudgetConfirmHtml = ConfirmState(NORMStartOfYearSetup.BudgetDocumentType, BudgetConfirmPanel, BudgetConfirmPage, BudgetConfirmButton);
+        }
+
+        // Compares the profile with what NORM found in the loaded prior-year published statements.
+        private string PublishedCheck(NORMEntityProfile.Profile p)
+        {
+            int setupId;
+            if (!Int32.TryParse(SetupSelection.SelectedValue, out setupId) || setupId <= 0) return "";
+            if (Convert.ToInt64(ViewState[NORMStartOfYearSetup.PriorDocumentType] ?? 0L) <= 0)
+                return "<p class=\"norm-ep-check\">Load last year's published statements at section 02 and NORM will check this profile against them.</p>";
+            DataTable figures = NORMStartOfYearSetup.LoadFigures(setupId);
+            int prior = 0, administered = 0;
+            foreach (DataRow row in figures.Rows)
+            {
+                if (NORMHelper.Str(row, "FigureType") != "PriorActual") continue;
+                prior++;
+                if (NORMHelper.Str(row, "StatementCode").StartsWith("ADMIN", StringComparison.Ordinal)) administered++;
+            }
+            if (prior == 0)
+                return "<p class=\"norm-ep-check norm-ep-check-warn\">No figures could be read from last year's published statements, so the profile could not be checked against them.</p>";
+            if (administered > 0 && !p.Administered)
+                return "<p class=\"norm-ep-check norm-ep-check-warn\">Mismatch: last year's published statements include administered schedules (" + administered +
+                    " figures), but this profile says no administered items. Check and change the profile, with a reason.</p>";
+            if (administered == 0 && p.Administered)
+                return "<p class=\"norm-ep-check norm-ep-check-warn\">Mismatch: this profile expects administered schedules, but none were found in last year's published statements. Check the document, or change the profile with a reason.</p>";
+            return "<p class=\"norm-ep-check norm-ep-check-ok\">&#10003; Matches last year's published statements (" + (p.Administered ? "administered schedules found" : "no administered schedules") + ").</p>";
         }
 
         private static string ConfirmState(string documentType, Panel panel, TextBox page, Button button, System.Web.UI.StateBag state)

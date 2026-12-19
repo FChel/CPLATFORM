@@ -368,3 +368,4 @@ a.norm-flow-step:hover{border-color:var(--norm-orange);box-shadow:0 4px 12px rgb
 .norm-flow-context .norm-flow-passport{background:#eef6f2;border-color:#a7d1bf;color:#174f38}.norm-flow-context .norm-flow-passport-todo{background:#fbf1dc;border-color:#ecd29d;color:#8a5a12}
 @media(max-width:900px){.norm-ep-grid{grid-template-columns:1fr}}
 .norm-ep-source{margin:-6px 0 14px;font-size:12px;color:#174f38;background:#eef6f2;border:1px solid #a7d1bf;border-radius:8px;padding:8px 12px}
+.norm-ep-check{margin:12px 0 0;font-size:12px;line-height:1.5;border-radius:8px;padding:8px 11px;background:#fff;border:1px solid #d7e1dd;color:#4e5963}.norm-ep-check-ok{color:#174f38;border-color:#a7d1bf;background:#eef6f2;font-weight:700}.norm-ep-check-warn{color:#8a3b12;border-color:#ecc19d;background:#fdf0e6;font-weight:700}

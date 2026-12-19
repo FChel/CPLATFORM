@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM &middot; Reporting review</title>
-    <link rel="stylesheet" href="../css/norm.css?v=20261219-1" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261219-2" />
 </head>
 <body class="norm-page norm-reporting-page">
     <header class="norm-topbar">
