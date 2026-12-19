@@ -14,7 +14,7 @@
         <nav class="norm-top-actions" aria-label="NORM actions">
             <span class="norm-chip"><%= Server.HtmlEncode(RunLabel) %></span>
             <span class="norm-chip norm-env"><%= Server.HtmlEncode(CurrentEnvironment) %></span>
-            <a href="../Default.aspx">FinHub</a>
+            <% if (!String.Equals(Request.Url.Host,"steve.localhost",StringComparison.OrdinalIgnoreCase)) { %><a href="../Default.aspx">FinHub</a><% } %>
             <a href="NORM_Workspace.aspx<%= SelectedRunId > 0 ? "?run=" + SelectedRunId : "" %>">Preparer workspace</a>
             <a href="NORM_ManualEntry.aspx<%= SelectedRunId > 0 ? "?run=" + SelectedRunId : "" %>">Manual Entry</a>
             <a href="NORM_Statements.aspx<%= SelectedRunId > 0 ? "?run=" + SelectedRunId : "" %>">Financial statements</a>

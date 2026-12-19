@@ -79,6 +79,7 @@
                     <asp:Panel ID="DraftReviewPanel" runat="server" Visible="false">
                         <span class="norm-kicker">Draft review</span><h2>Calculate with draft mappings</h2>
                         <p>Review both years and their unmapped source amounts using this draft and the retained trial balances.</p>
+                        <% if(Request.QueryString["pending"]=="1"){ %><p role="status">Saved financial changes require recalculation. Choose Calculate draft for review to refresh statements.</p><% } %>
                         <asp:Button ID="DraftReviewButton" runat="server" Text="Calculate draft for review" CssClass="norm-button norm-button-dark" OnClick="DraftReviewButton_Click" />
                     </asp:Panel>
                     <asp:Panel ID="RecalculatePanel" runat="server">

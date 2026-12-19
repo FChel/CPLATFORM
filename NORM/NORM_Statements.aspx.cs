@@ -24,13 +24,34 @@ namespace CPlatform.NORM
         private Dictionary<string, int?[]> references;
         protected bool EligibleDraft;
 
+        private string stageReply;
+        protected override void Render(System.Web.UI.HtmlTextWriter writer)
+        {
+            if(stageReply==null) base.Render(writer);
+            else {Response.ContentType="application/json";writer.Write(stageReply);}
+        }
+        private bool Staging {
+            get {return Request.HttpMethod=="POST" && Request.Form["stage"]=="1" &&
+                new[]{"rounding","journal","removeJournal","map","equityMap","cash","removeCash","calculate"}.Contains(Request.Form["accountingAction"]);}
+        }
+
         protected void Page_Load(object sender, EventArgs e)
         {
             CanPrepare = NORMHelper.HasPrepareAccess();
+            if(Staging) Context.Items["NORM.Stage"]=true;
             selectedRunId = ResolveRunId();
+            int stale;
+            if(!Staging && selectedRunId==0 && CanPrepare && ReconciliationRequested && Int32.TryParse(Request.QueryString["run"],out stale) && Session["NORM.Staged."+NORMHelper.CurrentUserId()+"."+stale]!=null){
+                int r=Convert.ToInt32(NORMHelper.Scalar("SELECT ConfigurationReleaseId FROM dbo.tblNORM_CalculationRun WHERE CalculationRunId=@r",NORMHelper.P("@r",stale)));
+                Response.Redirect("NORM_Mapping.aspx?release="+r+"&reconcile=soci&pending=1",true);
+            }
             if (Request.HttpMethod == "POST" && Request.Form["accountingAction"] != null)
             {
                 EditAccounting();
+                if(Staging){
+                    stageReply=new JavaScriptSerializer().Serialize(new {message=AccountingMessage,run=batchRun});
+                    return;
+                }
                 if(Response.IsRequestBeingRedirected) return;
             }
             if (selectedRunId > 0)
@@ -43,6 +64,7 @@ namespace CPlatform.NORM
             }
         }
 
+        private int batchRun;
         private void EditAccounting()
         {
             string user = NORMHelper.CurrentUserId();
@@ -58,6 +80,12 @@ namespace CPlatform.NORM
             string cashSelection = "";
             try
             {
+                if(Staging && action=="calculate"){
+                    NORMMappingManagement.VerifyBatch(selectedRunId,release);
+                    batchRun=NORMMappingManagement.CalculateDraftReview(release,user);
+                    NORMMappingManagement.FinishBatch(selectedRunId);
+                    return;
+                }
                 if(action=="scope")
                 {
                     NORMMappingManagement.Applicability(selectedRunId,release,Request.Form["topic"],Request.Form["include"]=="1",Request.Form["reason"]);
@@ -153,6 +181,7 @@ namespace CPlatform.NORM
                 AccountingMessage = NORMErrorHandling.UserMessage(error, Context, "Mapping");
                 return;
             }
+            if(Staging)return;
             int updated = NORMMappingManagement.CalculateDraftReview(release, user);
             string fragment = Request.Form["accountingReturn"] ?? "";
             if (!System.Text.RegularExpressions.Regex.IsMatch(fragment, "^(note-[a-z0-9-]{1,12}|sofp|soce|scf|soci)$")) fragment = "soci";
@@ -233,7 +262,7 @@ namespace CPlatform.NORM
                     if(match>0) return match;
                 }
                 if (Int32.TryParse(value, out requested) && requested > 0 &&
-                    NORMDisclosureEvidence.FindNihracsDraftStatementRun(requested) == requested)
+                    (NORMMappingManagement.BatchRevision(requested)!=null || NORMDisclosureEvidence.FindNihracsDraftStatementRun(requested) == requested))
                     return requested;
                 Response.StatusCode = 403;
                 Response.TrySkipIisCustomErrors = true;
@@ -346,6 +375,11 @@ namespace CPlatform.NORM
             payload["meta"] = meta;
             payload["sourceFiles"] = LoadSourceFiles(importId, runId);
 
+            // Share the authorised read snapshot within this response only. Decisions
+            // always read current sources again in their own transaction.
+            NORMReportingReview.View snapshot=null;
+            if(CanPrepare && EligibleDraft && meta.ContainsKey("stream"))
+                try {snapshot=NORMReportingReview.Load(runId);}catch(UnauthorizedAccessException){}
             NORMReportingFramework.ReportingProfile profile = NORMReportingFramework.LoadProfile(releaseId);
             List<object> statements = new List<object>();
             statements.Add(BuildStatement(releaseId, runId, "SOCI", "Statement of Comprehensive Income", lineage, budgets, priorFigures, comparativeRun));
@@ -363,7 +397,7 @@ namespace CPlatform.NORM
                 if (cashFlow != null) statements.Add(cashFlow);
                 if (EligibleDraft)
                 {
-                    equityPeriods=NORMEquity.Calculate(runId,comparativeRun);
+                    equityPeriods=snapshot!=null && snapshot.Periods!=null ? snapshot.Periods : NORMEquity.Calculate(runId,comparativeRun);
                     AddDraftEquity(statements);
                     payload["openingEquity"]=equityPeriods[1].Adoption;
                     payload["equityChecks"]=equityPeriods.Select(p=>new {
@@ -380,9 +414,8 @@ namespace CPlatform.NORM
                 statements.Add(AdministeredNotesPayload(administered.Notes));
                 meta["administeredCurrentFallback"] = administered.UsesPublishedCurrentFallback;
             }
-            List<NORMDisclosureCompleteness.Finding> disclosureChecks;
-            List<NORMReportingFramework.Disclosure> disclosures =
-                NORMReportingFramework.LoadDisclosures(runId, releaseId, profile, out disclosureChecks);
+            List<NORMDisclosureCompleteness.Finding> disclosureChecks=snapshot==null?null:snapshot.Checks;
+            var disclosures=disclosureChecks==null ? NORMReportingFramework.LoadDisclosures(runId,releaseId,profile,out disclosureChecks) : snapshot.Notes;
             if (ReconciliationRequested)
             {
                 payload["reconciliationNotes"] = BuildReconciliationNotes(disclosures, releaseId, runId, comparativeRun, lineage);
@@ -420,7 +453,7 @@ namespace CPlatform.NORM
             }
             if(equityPeriods!=null && meta.ContainsKey("stream"))
             {
-                var assets=NORMAssets.Load(releaseId,fy,runId,comparativeRun);
+                var assets=snapshot!=null && snapshot.Assets!=null?snapshot.Assets:NORMAssets.Load(releaseId,fy,runId,comparativeRun);
                 payload["assets"]=assets;
                 payload["scope"]=NORMReportingFramework.CapabilityDefinitions().Select(d=>new {
                     code=d.Code,label=d.Label,detail=d.Detail,
@@ -429,18 +462,21 @@ namespace CPlatform.NORM
                 }).ToArray();
                 foreach(var period in assets)
                     AddEnhancementValidation(validations,"PPE_"+period.year,"FY"+period.year+" · Asset movements","Blocking",period.issues.Count==0?"Pass":"Fail",String.Join(". ",period.issues));
-                var choices=NORMReconciliationDecision.Load(runId,releaseId,equityPeriods);
+                var choices=snapshot!=null && snapshot.Choices!=null?snapshot.Choices:NORMReconciliationDecision.Load(runId,releaseId,equityPeriods);
                 if(CanPrepare)
                 {
                     try
                     {
-                        var review=NORMReportingReview.Load(runId);
+                        var review=snapshot;
+                        if(review==null)throw new UnauthorizedAccessException();
+                        payload["approvalBlockers"]=review.Blockers;
+                        payload["reviewCount"]=review.Disclosures.Count(d=>!d.Documented || d.State!="Reviewed");
                         if(review.NeedsCashOwner)
                             AddEnhancementValidation(validations,"CASH_OWNER","FY"+(fy-1)+" · Owner verification of comparative cash","Blocking","Fail","Verify the published source and accept the cash disclosure in Submit and review.");
                         if(review.NeedsCashEvidence)
                             AddEnhancementValidation(validations,"CASH_EVIDENCE","FY"+(fy-1)+" · Comparative cash evidence or review outstanding","Blocking","Fail","Check closing cash and record the published comparative source.");
                         var outstanding=review.Disclosures.Where(d=>!d.Documented || d.State!="Reviewed").Select(d=>new {
-                            code=d.Code, label=d.Destination+" · "+d.Title, evidence=!d.Documented
+                            code=d.Code, label=d.Destination+" · "+d.Title, evidence=!d.Documented, state=d.State, status=NORMReportingReview.Progress(d)
                         }).ToList();
                         if(outstanding.Count>0)
                             validations.Add(new Dictionary<string,object>{
@@ -463,7 +499,7 @@ namespace CPlatform.NORM
                     if(d!=null || code=="DRAFT_MAPPING_REVIEW")
                     {
                         item["rawResult"]=item["result"];
-                        item["result"]="Warning";
+                        item["result"]=d!=null && d.Accepted?"Pass":"Warning";
                     }
                 }
             }
@@ -883,7 +919,7 @@ namespace CPlatform.NORM
                     { "label", check.Check.Destination + " · " + check.Check.Title },
                     { "severity", "Disclosure review" },
                     { "result", check.Result == "Not Run" ? "Warning" : check.Result },
-                    { "detail", check.Result + ". " + check.Detail }
+                    { "detail", NORMDisclosureCompleteness.OutstandingDetail(check) }
                 });
             }
             int openChecks = checks.FindAll(check => !check.Passed).Count;

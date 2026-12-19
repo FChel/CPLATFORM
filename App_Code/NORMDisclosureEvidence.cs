@@ -172,13 +172,19 @@ public static class NORMDisclosureEvidence
             }
             finding.PilotEvidence = pilot;
             Record latest = pilot.History.FirstOrDefault();
-            if(!failed && latest!=null && latest.Current && latest.Evidence.Result=="Pass" && check.Id.StartsWith("AN-")) finding.Result="Pass";
+            if(!failed && latest!=null && latest.Current && latest.Evidence.Result=="Pass" && (check.Id.StartsWith("AN-") || (check.Id=="CASH-SUPPORT" && current && related.All(t=>t.Passed) && finding.Result!="Fail"))) finding.Result="Pass";
             if (failed || (latest != null && latest.Current && latest.Evidence.Result == "Fail"))
                 finding.Result = "Fail";
             string recorded = latest == null ? "Supporting evidence or a preparer finding is outstanding."
                 : latest.Current ? "A current supporting record exists. Independent disclosure review remains outstanding."
                 : "The latest supporting record is from a superseded version. Review the current draft before recording again.";
-            finding.Detail = automated.Trim() + " " + recorded + " " + finding.Detail;
+            // Keep the existing content hash for unchanged disclosure submissions.
+            finding.OriginalBasis=check.Id+" "+(check.Id=="CASH-SUPPORT" && finding.Passed && related.Count==0?"Not Run":finding.Result)+". "+automated.Trim()+" "+recorded+" "+finding.Detail;
+            finding.Detail = automated.Trim() + " " + recorded + (automated.Trim()==finding.Detail?"":" "+finding.Detail);
+            if(check.Id=="CASH-SUPPORT" && current && related.Count==0){
+                finding.Detail=finding.Passed?"Cash verified manually. Check submission and review status in Submit and review.":
+                    "Confirm both years against the cash statements. Cite the comparative source, check opening plus movement equals closing and agree closing to financial position. Record a supported Pass, then submit the cash disclosure for review.";
+            }
         }
     }
 

@@ -88,6 +88,10 @@
           #printBook h1 {font-size:15pt}
           #printBook h2,#printBook h3 {break-after:avoid}
         }
+        #batch {padding:6px 12px}
+        .stale08 #batch {position:fixed;top:0;left:0;width:100%;background:#fff0ce;z-index:9999;max-height:110px;overflow:auto}
+        .stale08 {padding-top:110px}
+        .stale08 .editText {display:none}
         </style>
     <% } %>
 <style>
@@ -132,7 +136,7 @@
         <nav class="norm-top-actions" aria-label="NORM actions">
             <span class="norm-chip" id="metaRelease">Configuration</span>
             <span class="norm-chip norm-env"><%= Server.HtmlEncode(CurrentEnvironment) %></span>
-            <a href="../Default.aspx">FinHub</a>
+            <% if (!String.Equals(Request.Url.Host,"steve.localhost",StringComparison.OrdinalIgnoreCase)) { %><a href="../Default.aspx">FinHub</a><% } %>
             <a href="NORM_Help.aspx">Help</a>
             <% if (CanPrepare) { %>
                 <a href="NORM_Workspace.aspx<%= selectedRunId > 0 ? "?run=" + selectedRunId : "" %>">Preparer workspace</a>
@@ -237,7 +241,7 @@
 
     <script>window.NORM_DATA = <%= NormDataJson %>;</script>
     <script src="../js/norm-narrative.js?v=AR08.2.1"></script>
-    <script src="../js/norm.js?v=AR08.2.1"></script>
+    <script src="../js/norm.js?v=AR08.3"></script>
 </form>
 </body>
 </html>

@@ -12,7 +12,7 @@
     <header class="norm-topbar">
         <a class="norm-brand" href="NORM_Statements.aspx"><span class="norm-brand-mark">N</span><span><strong>NORM</strong><small>Help and control guide</small></span></a>
         <nav class="norm-top-actions" aria-label="NORM actions">
-            <a href="../Default.aspx">FinHub</a>
+            <% if (!String.Equals(Request.Url.Host,"steve.localhost",StringComparison.OrdinalIgnoreCase)) { %><a href="../Default.aspx">FinHub</a><% } %>
             <a href="NORM_Statements.aspx">Statements</a>
             <% if (CanPrepare) { %><a href="NORM_Workspace.aspx">Workspace</a><a href="NORM_Reporting.aspx">Reporting framework</a><% } %>
             <span class="norm-chip norm-env"><%= Server.HtmlEncode(CurrentEnvironment) %></span>

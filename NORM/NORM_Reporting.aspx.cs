@@ -205,13 +205,13 @@ namespace CPlatform.NORM
             EvidenceCanRecord = evidence.CanRecord;
             EvidenceBinding = evidence.Binding;
             if (EvidenceNotice.Length == 0 && Request.HttpMethod == "GET" && Request.QueryString["recorded"] == "1")
-                EvidenceNotice = "Supporting evidence recorded. Independent review remains outstanding.";
+                EvidenceNotice = selected.Passed?"Supporting evidence recorded. Open Submit and review and submit the current draft.":"Record saved. Complete the outstanding checks below before submitting.";
             var html = new StringBuilder("<ul>");
             foreach (var pilot in pilots)
                 html.Append("<li><a href=\"").Append(Enc(EvidenceUrl(pilot.Check.Id))).Append("\">").Append(Enc(pilot.Check.Destination + " \u00b7 " + pilot.Check.Title))
                     .Append("</a></li>");
             html.Append("</ul><h2>").Append(Enc(selected.Check.Destination + " \u00b7 " + selected.Check.Title))
-                .Append("</h2><p><strong>Disclosure check ").Append(Enc(selected.Result)).Append(".</strong> ")
+                .Append("</h2><p><a href='NORM_ReportingReview.aspx?run=").Append(SelectedRunId).Append("&amp;check=").Append(HttpUtility.UrlEncode(evidenceCheck)).Append("#disclosure'>Submit and review</a></p><p><strong>").Append(Enc(selected.Passed?"Verified · check review status":selected.Result=="Fail"?"Validation failed":evidence.History.Any(h=>h.Current)?"Preparation incomplete":"Supporting evidence outstanding")).Append(".</strong> ")
                 .Append(Enc(selected.Detail)).Append("</p>");
             if (selected.Check.Id == "CASH-SUPPORT")
             {

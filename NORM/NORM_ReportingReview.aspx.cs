@@ -62,6 +62,9 @@ namespace CPlatform.NORM
                 view = NORMReportingReview.Load(run);
                 check = view.Disclosures.Any(item => item.Code == check) ? check :
                     view.Disclosures.Select(item => item.Code).FirstOrDefault();
+                var chosen=view.Disclosures.FirstOrDefault(d=>d.Code==check);
+                if(Notice=="Decision recorded." && chosen!=null && Request.QueryString["check"]!="PACK")
+                    Notice+=" "+NORMReportingReview.Progress(chosen)+". "+(chosen.State=="Prepared"?"The eligible reviewer can accept after evidence and open findings are resolved.":"Check the current disclosure below.");
                 ReviewHtml = RenderReview();
             }
             catch (UnauthorizedAccessException)
@@ -131,10 +134,10 @@ namespace CPlatform.NORM
             var html = new StringBuilder("<h2>Run #").Append(run).Append(" \u00b7 configuration #").Append(view.Release)
                 .Append("</h2><ul>");
             html.Append("<li>").Append(Enc(view.Entity+" · "+view.Stream+" · FY"+view.Year)).Append("</li>");
-            if(view.Prepare) Link(html,"NORM_Statements.aspx?reconcile=soci&run="+run+"&fromReview=1","Statements and adjustments");
+            if(view.Prepare) html.Insert(0,"<p><a class='norm-button norm-button-dark' href='NORM_Statements.aspx?reconcile=soci&amp;run="+run+"&amp;fromReview=1'>Statements and adjustments</a></p>");
             if(view.Exception!=null) html.Append("<li>").Append(Enc("Owner baseline exception · "+view.Exception)).Append("</li>");
             foreach (var item in view.Disclosures)
-                Link(html, Url(item.Code) + "#disclosure", item.Destination + " \u00b7 " + item.Title + " \u00b7 " + item.State);
+                Link(html, Url(item.Code) + "#disclosure", item.Destination + " · " + item.Title + " · " + NORMReportingReview.Progress(item));
             html.Append("</ul><h2>Review findings register</h2><div class=\"norm-workflow-table\"><table><thead><tr>")
                 .Append("<th>Finding</th><th>Destination</th><th>Type</th><th>Description</th><th>Reviewer</th><th>Status and next action</th></tr></thead><tbody>");
             foreach (var root in view.History.Where(item => item.Decision == "Raised"))
@@ -162,7 +165,9 @@ namespace CPlatform.NORM
             html.Append("<section id=\"disclosure\"><h2>").Append(Enc(item.Destination + " \u00b7 " + item.Title))
                 .Append("</h2><p>").Append(Enc(item.State + " \u00b7 Comparative run #" + item.PriorRun)).Append("</p>");
             if (item.Hash == null) html.Append("<p>The current calculation or supporting sources could not be verified.</p>");
-            html.Append("<h3>Validation and unresolved issues</h3><ul>");
+            html.Append("<p><strong>").Append(Enc(NORMReportingReview.Progress(item))).Append("</strong></p>");
+            if(item.Code=="CASH-SUPPORT" && view.Annual)html.Append("<p>Verify the comparative source and both cash reconciliations. Record supporting evidence with a Pass when satisfied. Submit the disclosure. For an adopted comparative the baseline Owner must accept the review. Check for Reviewed and clearance of the comparative cash requirements below.</p>");
+            html.Append("<h3>Checks and support</h3><ul>");
             foreach (string result in item.Basis.Split('\n')) html.Append("<li>").Append(Enc(result)).Append("</li>");
             html.Append("</ul><details open><summary>Reporting content</summary>");
             foreach (var target in item.Targets.Where(target => target.Kind != "Check"))
@@ -304,6 +309,7 @@ namespace CPlatform.NORM
             html.Append("<h2>Financial reporting approval</h2><p>").Append(Enc(view.PackState)).Append("</p>");
             if(view.Prepare && view.Annual && view.Approval==null)
                 html.Append("<p><a href=\"NORM_Statements.aspx?reconcile=soci&amp;run=").Append(run).Append("&amp;assurance=1\">Investigate statement checks</a></p>");
+            html.Append("<p>Assurance groups related issues. Approval counts each outstanding disclosure separately (").Append(view.Disclosures.Count(d=>!d.Documented || d.State!="Reviewed")).Append("), plus cash, schedule and other requirements listed below.</p>");
             html.Append("<details><summary>Approval blockers (").Append(view.Blockers.Count).Append(")</summary><ul>");
             foreach (string blocker in view.Blockers) html.Append("<li>").Append(Enc(blocker)).Append("</li>");
             html.Append("</ul></details><details><summary>Reporting validations and acknowledgement evidence</summary><ul>");

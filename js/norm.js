@@ -588,7 +588,56 @@
 
   var rejected=byId("accountingMessage") && JSON.parse(sessionStorage.getItem("normRestore")||"null");
   rejected=rejected && rejected.run===data.meta.runId && rejected.action===byId("accountingMessage").dataset.action?rejected.fields:null;
+  var pendingChanges=[],busy=false;
+  function batchControls(tools){
+    tools.insertAdjacentHTML("afterbegin",'<div id="batch"><label><input id="defer" type="checkbox"> Save financial changes before recalculating</label> <button type="button" id="applyBatch" hidden>Recalculate saved changes</button><span role="status" id="batchStatus"></span></div>');
+    byId("applyBatch").onclick=function(){postAccounting("calculate",{});};
+    function labels(){
+      document.querySelectorAll("#saveCash,#saveJournal,#configuredSave,#saveEquity,#directMapSave,#saveRounding").forEach(function(b){
+        if(!b.dataset.immediate)b.dataset.immediate=b.textContent;
+        var text=byId("defer").checked?"Save for recalculation":b.dataset.immediate;
+        if(text!==b.textContent)b.textContent=text;
+      });
+    }
+    byId("defer").onchange=labels;
+    new MutationObserver(labels).observe(document.body,{childList:true,subtree:true});
+    window.addEventListener("beforeunload",function(e){if(pendingChanges.length||busy){e.preventDefault();e.returnValue="";}});
+  }
+  async function saveBatch(form,action,values){
+    if(busy)return;
+    busy=true;
+    var status=byId("batchStatus"),apply=byId("applyBatch");
+    var fields=new FormData(form);
+    fields.set("stage","1");
+    form.remove();
+    sessionStorage.removeItem("normRestore");
+    status.textContent=action==="calculate"?"Recalculating…":"Saving…";
+    try{
+      var response=await fetch(form.action,{method:"POST",body:fields});
+      var result=await response.json();
+      if(!response.ok||result.message)throw Error(result.message||"Check the draft and retry.");
+      if(result.run){
+        pendingChanges=[];busy=false;
+        location.assign("NORM_Statements.aspx?reconcile=soci&run="+result.run+location.hash);
+        return;
+      }
+      pendingChanges.push((values.accountingPrior?"Comparative ":"")+({journal:"Journal",removeJournal:"Journal removal",map:"Mapping",rounding:"Rounding",cash:"Cash journal",removeCash:"Cash journal removal",equityMap:"Equity mapping"}[action])+" "+(values.accountingGl||values.accountingLine||values.accountingDescription||values.reason||values.accountingJournalId||""));
+      byId("defer").disabled=true;
+      document.body.classList.add("stale08");
+      apply.hidden=false;
+      byId("showBook").disabled=byId("printStatements").disabled=true;
+      status.textContent="Awaiting recalculation · "+pendingChanges.length+" saved. Figures and lists still show the previous calculation. "+pendingChanges.join(" · ");
+      if(byId("closeTrace"))byId("closeTrace").click();
+      if(action==="journal"||action==="cash")renderStatement();
+    }catch(err){
+      status.textContent="Check saved changes in Mapping if interrupted. "+err.message;
+      alert(status.textContent);
+    }finally{busy=false;}
+  }
   function postAccounting(action, values) {
+    var stage=byId("defer")&&byId("defer").checked&&["map","equityMap","cash","removeCash","journal","removeJournal","rounding","calculate"].includes(action);
+    if(busy)return;
+    if(!stage&&pendingChanges.length)return alert("Recalculate saved changes first.");
     var form = document.createElement("form");
     form.method = "post";
     form.action = "NORM_Statements.aspx?reconcile=soci&run=" + encodeURIComponent(data.meta.runId);
@@ -611,6 +660,7 @@
       field.value = values[name];
       form.appendChild(field);
     });
+    if(stage)return saveBatch(form,action,values);
     document.body.appendChild(form);
     form.submit();
   }
@@ -1528,6 +1578,7 @@
     tools.innerHTML='<button type="button" id="showBook">Publication preview</button> <span hidden id="bookActions"><button type="button" id="pdfBook">Print / Save as PDF</button> <button type="button" id="docBook">Editable Word</button> <button type="button" id="xlsBook">Excel workbook (XML)</button></span>';
     byId("normApp").before(tools);
     if(accounting&&reconciliation){
+      batchControls(tools);
       tools.insertAdjacentHTML("beforeend",'<details id="scope"><summary>Disclosure applicability and additional text</summary><p>Core notes and required schedules stay in the document. Review additional topics against the reporting basis and both years. A zero alone does not justify exclusion. Record the circumstances and basis for your decision. Saved text is retained on exclusion.</p>'+
         editText("Overview|OVERVIEW","Overview")+
         statements.find(function(s){return s.layout==="notes";}).disclosures.filter(function(d){return d.manualSchedule;}).map(function(d){return '<p><a href="'+esc(d.manualSchedule.editUrl)+'">'+esc(d.title)+'</a></p>'+editText("Schedule|"+d.code,d.title);}).join("")+
@@ -1572,7 +1623,7 @@
       });
       downloadBook("xml","application/vnd.ms-excel",xml+"</Workbook>");
     };
-    window.addEventListener("beforeprint",buildPrintBook);
+    window.addEventListener("beforeprint",function(){if(pendingChanges.length)byId("printBook").textContent="Awaiting recalculation";else buildPrintBook();});
   }
   function downloadBook(ext,type,content){
     var link=document.createElement("a");
@@ -1665,9 +1716,10 @@
   function actionFor(v){
     var code=v.code,run=data.meta.runId;
     if(v.tasks)return '<details><summary>Complete evidence or review</summary>'+v.tasks.map(function(t){
-      return '<p>'+esc(t.label)+' · <a href="'+(t.evidence?'NORM_Reporting.aspx?evidence=1&amp;':'NORM_ReportingReview.aspx?')+
+      return '<p>'+esc(t.label)+" · "+esc(t.status)+' · <a href="'+(t.evidence?'NORM_Reporting.aspx?evidence=1&amp;':'NORM_ReportingReview.aspx?')+
         'run='+run+'&amp;check='+encodeURIComponent(t.code)+(t.evidence?'':'#disclosure')+'">'+(t.evidence?'Record evidence':'Review disclosure')+'</a></p>';
     }).join("")+'</details>';
+    if(/^PPE_\d+$/.test(code))return '<p>Agree opening plus movements to closing and check cash purchases. Both differences must be zero.</p>'+go("","Open asset movements","ppe"+code.slice(4));
     if(code==="CASH_OWNER")return ' <a href="NORM_ReportingReview.aspx?run='+run+'&amp;check=CASH-SUPPORT#disclosure">Review cash disclosure</a>';
     if(code==="CASH_EVIDENCE")return ' <a href="NORM_Reporting.aspx?run='+run+'&amp;evidence=1&amp;check=CASH-SUPPORT">Check cash evidence</a>';
     if(/^DISCLOSURE_/.test(code))return ' <a href="NORM_Reporting.aspx?run='+run+'&amp;evidence=1&amp;check='+encodeURIComponent(code.slice(11))+'">Check disclosure</a>';
@@ -1692,13 +1744,13 @@
   function renderValidations() {
     var validations=data.validations||[],groups=[[],[],[]];
     validations.forEach(function(v){groups[v.result==="Pass"?2:blocking(v)?0:1].push(v);});
-    byId("validationScore").textContent = groups[2].length+" / "+validations.length+" passed";
-    byId("validationList").innerHTML=["Action required","Review or acknowledge","Passed"].map(function(title,i){
+    byId("validationScore").textContent = groups[2].length+" / "+validations.length+" resolved";
+    byId("validationList").innerHTML=["Action required","Review or acknowledge","Resolved"].map(function(title,i){
       return '<details class="assurance-group" id="assurance'+i+'" style="--accent:'+["#952d25","#785500","#176444"][i]+';--wash:'+["#fcebe8","#fff4ce","#e5f6ee"][i]+'"'+(!i?' open':'')+'><summary>'+title+' ('+groups[i].length+')</summary>'+
         groups[i].map(function(v){
           var d=v.decision;
           return '<article class="norm-validation '+["fail","warning","pass"][i]+'" id="'+esc(decisionId(v))+'"><div><strong>'+esc(v.label)+'</strong> '+
-            (d?(d.Accepted?"Acknowledged":"Judgement required"):"")+
+            (d?(d.Accepted?"Acknowledged":"Judgement required"):i===2?"Passed":"")+
             (i===2?"":actionFor(v))+(d?(d.Accepted?"":'<p>'+esc(d.Summary).split(". ").join("</p><p>")+'</p>')+decisionForm(d):'')+
             '<details><summary>Check evidence</summary>'+esc(v.detail)+'<br><small>'+esc(v.code+" · "+v.severity+" · "+(v.rawResult||v.result))+'</small></details></div></article>';
         }).join("")+'</details>';
@@ -1754,7 +1806,8 @@
     box.className="norm-readiness "+(red?"fail":review?"warning":"ready");
     box.innerHTML='<div><strong>Assurance</strong> '+go("",red+" action required","assurance0")+
       go("",review+" to review"+(pending?" · "+pending+" awaiting judgement":""),"assurance1")+
-      go("",(validations.length-red-review)+" passed","assurance2")+'</div>';
+      go("",(validations.length-red-review)+" resolved","assurance2")+'</div>';
+    if(data.approvalBlockers)box.insertAdjacentHTML("beforeend",'<details><summary>'+red+' action groups · '+data.approvalBlockers.length+' approval blockers including '+data.reviewCount+' individual disclosures</summary><p>Approval counts each disclosure separately, plus the controls below. Open Action required for links.</p><ol>'+data.approvalBlockers.map(function(t){return "<li>"+esc(t)+"</li>";}).join("")+'</ol><a href="NORM_ReportingReview.aspx?run='+data.meta.runId+'">Submit and review</a></details>');
     box.hidden = false;
   }
 

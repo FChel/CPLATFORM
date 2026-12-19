@@ -51,11 +51,27 @@ public static class NORMReportingReview
         internal HashSet<string> Preparers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     }
 
+    public static string Progress(Disclosure d)
+    {
+        var last=d.Evidence==null?null:d.Evidence.FirstOrDefault();
+        if(last==null || !last.Current)return "Supporting evidence outstanding";
+        if(last.Evidence.Result=="Fail")return "Validation failed · correct the exception and record fresh evidence";
+        if(!d.Documented)return "Preparation incomplete · check figures, required wording and current evidence";
+        if(d.State=="Reviewed")return "Review completed";
+        if(d.State=="Prepared")return "Prepared and awaiting review";
+        return "Evidence recorded · submit for independent review";
+    }
+
     public sealed class View
     {
         public int Run, Release, Year, Prior;
         public string Entity, Stream, Exception, Manifest, Inventory, Approval;
         public bool Annual, Administrator, Rolled, NeedsCashOwner, NeedsCashEvidence;
+        public List<NORMReportingFramework.Disclosure> Notes;
+        public List<NORMDisclosureCompleteness.Finding> Checks;
+        public NORMAssets.Period[] Assets;
+        public NORMEquity.Period[] Periods;
+        public List<NORMReconciliationDecision> Choices;
         public List<string> Figures=new List<string>();
         public List<NORMReconciliationDecision> Decisions=new List<NORMReconciliationDecision>();
         public bool Prepare, Review, Approve, Draft, PackIndependent;
@@ -204,6 +220,7 @@ public static class NORMReportingReview
             List<NORMDisclosureCompleteness.Finding> findings;
             var profile = NORMReportingFramework.LoadProfile(view.Release);
             var notes = NORMReportingFramework.LoadDisclosures(run, view.Release, profile, out findings, connection, transaction);
+            view.Notes=notes;view.Checks=findings;
             var blocks = NORMNarrativeBlocks.ReviewPreparers(view.Release);
             foreach (var finding in findings.Where(item => item.PilotEvidence != null))
             {
@@ -284,7 +301,7 @@ public static class NORMReportingReview
         var targetVersions = result.Targets.Select(target => new object[] { target.Kind, target.Key, target.Label, target.Version,
             target.Original, target.Unit, target.Source, target.Prior, target.Editable, Number(target.Value) }).ToArray();
         result.Hash = pilot.Binding == null ? null : Hash(new object[] { pilot.Binding,
-            NORMHelper.Str(run, "InputFingerprint"), result.Basis, latest == null ? 0 : latest.Id, targetVersions });
+            NORMHelper.Str(run, "InputFingerprint"), String.Join("\n",related.Select(f=>f.OriginalBasis??NORMDisclosureCompleteness.OutstandingDetail(f))), latest == null ? 0 : latest.Id, targetVersions });
         result.State = State(view, result.Code, result.Hash);
         bool scheduleReady = schedule == null ? (view.Annual ? (result.Code.StartsWith("AN-") || result.Code=="CASH-SUPPORT") : result.Code != "KMP" && result.Code != "MATURITY") :
             NORMManualEntry.Result(schedule.Current) == NORMManualEntry.Outcome.Reconciled &&
@@ -310,12 +327,16 @@ public static class NORMReportingReview
             " FROM dbo.tblNORM_ValidationResult WHERE CalculationRunId IN (@run,@prior) ORDER BY CalculationRunId,CheckCode",
             NORMHelper.P("@run", view.Run), NORMHelper.P("@prior", prior));
         var periods=view.Draft || view.Annual ? NORMEquity.Calculate(view.Run,prior) : new NORMEquity.Period[0];
-        if(view.Annual) view.Decisions=NORMReconciliationDecision.Load(view.Run,view.Release,periods).Where(d=>d.Accepted).ToList();
+        view.Periods=periods;
+        if(view.Annual){
+            view.Choices=NORMReconciliationDecision.Load(view.Run,view.Release,periods);
+            view.Decisions=view.Choices.Where(d=>d.Accepted).ToList();
+        }
         var failed = checks.AsEnumerable().Where(row => NORMHelper.Str(row, "SeverityCode") == "Blocking" &&
             !view.Decisions.Any(d=>d.Run==NORMHelper.Int(row,"CalculationRunId") && d.Code==NORMHelper.Str(row,"CheckCode")) &&
             (!view.Draft || NORMHelper.Str(row,"CheckCode")!="NET_ASSETS_EQUAL_EQUITY") &&
             NORMHelper.Str(row, "ResultCode") != "Pass").ToList();
-        view.Validation = findings.Select(NORMDisclosureCompleteness.OutstandingDetail).Concat(failed.Select(row =>
+        view.Validation = findings.Where(f=>!f.Passed).Select(NORMDisclosureCompleteness.OutstandingDetail).Concat(failed.Select(row =>
             "Run #" + NORMHelper.Int(row, "CalculationRunId") + " \u00b7 " + NORMHelper.Str(row, "CheckCode") + " \u00b7 " +
             NORMHelper.Str(row, "ResultCode") + ". " + NORMHelper.Str(row, "DetailText"))).ToList();
         if (view.Disclosures.Count != 0 && view.Disclosures.All(item => item.Hash != null))
@@ -423,7 +444,7 @@ public static class NORMReportingReview
                 v.Blockers.Add("Reconcile cash for run #"+id+".");
         }
         if(!v.Draft || v.PackHash==null || prior==0 || !notes.Any(n=>n.Required)) v.Blockers.Add("A verified annual draft, comparative and required disclosure inventory are needed.");
-        foreach(var d in v.Disclosures.Where(d=>!d.Documented || d.State!="Reviewed")) v.Blockers.Add(d.Title+" · complete evidence and review.");
+        foreach(var d in v.Disclosures.Where(d=>!d.Documented || d.State!="Reviewed")) v.Blockers.Add(d.Title+" · "+Progress(d));
         if(OpenFindings(v).Any()) v.Blockers.Add("Resolve review findings.");
         var journals=NORMHelper.Query("SELECT j.JournalId,j.FinancialYear,j.Description,l.Sequence,l.GlCode,l.SignedAud,l.EquityMovement FROM dbo.tblNORM_AccountingJournal j JOIN dbo.tblNORM_AccountingJournalLine l ON l.JournalId=j.JournalId WHERE j.ConfigurationReleaseId=@r AND j.IsDeactivated=0 ORDER BY j.JournalId,l.Sequence",NORMHelper.P("@r",v.Release));
         if(external && adoption.Rows.Count==1)
@@ -443,6 +464,7 @@ public static class NORMReportingReview
         var manifest=new List<object>{"Annual statements",v.Entity,v.Stream,v.Year,v.Release,v.Run,v.Prior,v.Inventory,v.PackHash,
             "Statements",RowValues(lines),"Equity",RowValues(equity),"Adjustments",RowValues(journals),"Cash journals",RowValues(cashEntries),"Published cash (payments positive)",RowValues(adoption),"References",RowValues(refs),external,"Disclosures",content};
         var assets=NORMAssets.Load(v.Release,v.Year,v.Run,prior);
+        v.Assets=assets;
         manifest.Add(assets);
         foreach(var asset in assets){
             if(asset.issues.Count>0) v.Blockers.Add("FY"+asset.year+" · Asset movements · "+String.Join(". ",asset.issues));

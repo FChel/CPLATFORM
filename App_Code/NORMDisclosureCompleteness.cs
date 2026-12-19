@@ -39,6 +39,7 @@ public static class NORMDisclosureCompleteness
         public string Result { get; internal set; }
         public string Detail { get; internal set; }
         public NORMDisclosureEvidence.Pilot PilotEvidence { get; internal set; }
+        internal string OriginalBasis;
         public bool Passed { get { return Result == "Pass"; } }
     }
 
@@ -142,6 +143,8 @@ public static class NORMDisclosureCompleteness
 
     public static string OutstandingDetail(Finding finding)
     {
+        if(finding.PilotEvidence!=null && finding.Result=="Not Run")
+            return finding.Check.Title+" · "+(finding.PilotEvidence.History.Any(h=>h.Current)?"Preparation incomplete":"Supporting evidence outstanding")+". "+finding.Detail;
         return finding.Check.Id + " " + finding.Result + ". " + finding.Detail;
     }
 

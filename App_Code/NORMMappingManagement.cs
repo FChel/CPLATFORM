@@ -766,10 +766,25 @@ namespace CPlatform.NORM
             EditAccountingDraft(run,release,prior,(c,t,draft,import,year)=>NORMAssets.Save(c,t,release,year,prior,json));
         }
 
+        // Each staged save commits the ordinary financial change. Its audit revision
+        // invalidates the displayed run for all readers, including approval.
+        private static string BatchKey(int run){return "NORM.Staged."+NORMHelper.CurrentUserId()+"."+run;}
+        public static string BatchRevision(int run){
+            var context=System.Web.HttpContext.Current;
+            if(context==null || context.Items["NORM.Stage"]==null)return null;
+            return context.Session[BatchKey(run)] as string;
+        }
+        public static void VerifyBatch(int run,int release){
+            if(BatchRevision(run)==null)throw new DraftAccountingException("Reopen Mapping and calculate the saved draft.");
+            EditAccountingDraft(run,release,false,(c,t,d,i,y)=>{});
+        }
+        public static void FinishBatch(int run){System.Web.HttpContext.Current.Session.Remove(BatchKey(run));}
+
         private static void EditAccountingDraft(int runId, int releaseId, bool prior,
             Action<OleDbConnection, OleDbTransaction, DataRow, int, int> edit)
         {
-            if (NORMDisclosureEvidence.FindNihracsDraftStatementRun(runId) != runId)
+            string revision=BatchRevision(runId);
+            if (revision==null && NORMDisclosureEvidence.FindNihracsDraftStatementRun(runId) != runId)
                 throw new DraftAccountingException("Open the current annual draft before editing.");
             using (var connection = NORMHelper.OpenConnection())
             using (var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted))
@@ -780,8 +795,8 @@ namespace CPlatform.NORM
                     "JOIN dbo.tblNORM_ValidationResult v ON v.CalculationRunId=r.CalculationRunId " +
                     "WHERE c.ConfigurationReleaseId=@release " +
                     "AND c.StatusCode='Draft' AND c.IsDeactivated=0 AND r.CalculationRunId=@run AND r.StatusCode='Complete' AND r.IsDeactivated=0 " +
-                    "AND v.CheckCode='DRAFT_MAPPING_REVIEW' AND v.DetailText=CONVERT(nvarchar(20)," + NORMStatementEngine.DraftRevisionSql + ")",
-                    NORMHelper.P("@release", releaseId), NORMHelper.P("@run", runId));
+                    "AND v.CheckCode='DRAFT_MAPPING_REVIEW' AND COALESCE(NULLIF(@batch,''),v.DetailText)=CONVERT(nvarchar(20)," + NORMStatementEngine.DraftRevisionSql + ")",
+                    NORMHelper.P("@release", releaseId), NORMHelper.P("@run", runId),NORMHelper.P("@batch",revision??""));
                 if (draft.Rows.Count != 1) throw new DraftAccountingException("The draft changed. Reopen the current reconciliation.");
                 string entity = Text(draft.Rows[0],"EntityCode");
                 int fy = NORMHelper.Int(draft.Rows[0],"FinancialYear");
@@ -799,7 +814,12 @@ namespace CPlatform.NORM
                 if (source.Rows.Count != 1) throw new DraftAccountingException("There is no retained calculation for that year.");
                 edit(connection, transaction, draft.Rows[0], NORMHelper.Int(source.Rows[0], "ImportId"),
                     NORMHelper.Int(source.Rows[0], "FinancialYear"));
+                var context=System.Web.HttpContext.Current;
+                string next=null;
+                if(context!=null && context.Items["NORM.Stage"]!=null)
+                    next=Convert.ToString(NORMHelper.Scalar(connection,transaction,"SELECT "+NORMStatementEngine.DraftRevisionSql+" FROM dbo.tblNORM_ConfigurationRelease c WHERE c.ConfigurationReleaseId=@id",NORMHelper.P("@id",releaseId)));
                 transaction.Commit();
+                if(next!=null)context.Session[BatchKey(runId)]=next;
             }
         }
 
@@ -883,7 +903,7 @@ namespace CPlatform.NORM
             bool equity=NORMEquity.CanRound(line,prior);
             if(equity && amount!=0)
             {
-                if(NORMDisclosureEvidence.FindNihracsDraftStatementRun(runId)!=runId) throw new DraftAccountingException("Open a current draft.");
+                if(BatchRevision(runId)==null && NORMDisclosureEvidence.FindNihracsDraftStatementRun(runId)!=runId) throw new DraftAccountingException("Open a current draft.");
                 var period=NORMEquity.Calculate(runId,NORMStatementEngine.ComparativeRunId(runId))[prior?1:0];
                 if(period.Adoption!=null && line.EndsWith("_OPB")) throw new DraftAccountingException("Update the historical source instead of rounding an adopted opening.");
                 if(!period.Lines[line].Amount.HasValue || period.Lines[line].Sources.Count==0)
