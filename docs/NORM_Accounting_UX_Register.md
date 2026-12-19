@@ -1,8 +1,29 @@
 # NORM accounting UX register
 
-## Current disposition · AR07 · private DEV
+## Current disposition · AR08 · private DEV
 
 Maintain this section as requirements change. The historical text below preserves original wording and decisions. IDs are local to each source. Delivered records implementation within the stated scope. Only explicit acceptance evidence supports Owner accepted.
+
+### AR08 · Annual preparation · 19 December 2026
+
+This table updates the AR07 observations below. Earlier statuses describe the position when recorded. Browser verification used private DEV and isolated DOOR release 24 with NIHRACS workbook examples. Owner acceptance remains separate. November identifiers retain their own dispositions.
+
+| Requirement | Status and evidence | Limits and remaining checks |
+|---|---|---|
+| PPE-01 · Annual asset movements | Implemented in AR08.1, 1ce2407. Edge saved both years and reloaded the schedule. FY2024 closing land, buildings and equipment were 440, 139 and 1,629. FY2025 was 440, 104 and 1,547. Both cash differences were zero. Both tables appear in output. | Comparative opening details were synthetic. Obtain the actual register for DOOR. Reconciliation is in whole thousands. Review software and impairment allocations and non-cash movements against the register. |
+| DOC-01 · Applicable disclosures | Implemented in AR08.2, bed5a2b. Edge included a contingency with a reason and text, then excluded it with a new reason. The preview changed accordingly. | Core notes remain required. Additional text does not create new numerical schedule designs. |
+| DOC-02 · Combined publication preview | Implemented. Four statements, both periods, configured notes, manual schedules, both asset tables, narrative and policy verified in the draft. | The shared KMP and maturity forms were opened read-only. A copy of the configuration shares the entity’s manual inputs. Verify completed values with the preparer. |
+| DOC-03 · Controlled print and editable files | Implemented. The same draft produced 32 PDF pages and 32 Excel XML sheets on the test set. Compared the numeric content with Word-compatible HTML, checked revised text and policy and confirmed excluded text stayed out. | Native Office layout, completed independent approval and final issue remain unverified. Exports are drafts. |
+| AR07-UX-11 · Edit text directly from a note | Implemented in AR08.2.1, 3eafd79. Edge added, reopened and edited Suppliers text and saved a policy beside the table. | The original frame approach was blocked in private DEV. The deployed editor uses the existing form in a dialog. |
+| AR07-UX-12 · Default destination, position and sequence | Implemented. Note 1.1B selected Suppliers automatically. Two successive blocks saved at distinct positions. Formatting and explicit destination controls remain available. | Confirm placement of any prior-year wording after carry-forward. |
+| AR07-UX-06A · Performance | Improved in AR08.3, 3a4c51a. Reused the authorised disclosure and review reads within one response. Edge measured 21.64 seconds before and 18.53 seconds after for a fresh calculation, 14.54 seconds for an existing run. | Single observations with different run histories. No performance guarantee. |
+| AR07-UX-06B · Save before recalculating | Implemented. Two mapping changes, one cash journal and two rounding changes saved against run 221. One calculation opened 223 in 18.24 seconds. Stale review returned HTTP 403. Reopening Mapping recovered earlier committed edits. | Saved changes persist immediately. The pending list and old figures stay on the current screen until recalculation. Separate staging of an ordinary accounting journal was not exercised. |
+| AR07-UX-07 · Acknowledgements | Verified. The server previously assigned Warning after acknowledgement. An isolated cash decision moved review from 36 to 35 and resolved from 106 to 107 on run 223, retaining raw result and reason. | Recheck after financial changes or a new reference version. |
+| AR07-UX-08 · Validation instructions | Implemented for annual manual findings, cash support, asset and schedule resolution. Edge recorded cash evidence and confirmed the verified state and review instructions. | Other validation messages remain subject to Owner walkthrough. Keep the historical requirement open for any unclear cases. |
+| AR07-UX-09 · Assurance versus approval | Verified grouped and individual counts. AR08.3.1, 5b9923f removes duplicate counting of a failed cash reconciliation. DOOR run 205 now has 28 disclosure tasks, two comparative cash controls and two unprepared asset periods. | Judgements and open findings can change the approval list independently of the number of red groups. |
+| AR07-UX-10A–D · Navigation and review feedback | Implemented. Statements and adjustments is prominent and returned Edge to Changes in equity on run 223. Choose calculation targets the workspace. FinHub is hidden on Steve’s private host. Cash submission displayed Prepared and awaiting review. | No reviewer acceptance or pack approval was performed. |
+
+**Close-out checks.** Choose calculation opened the workspace configuration selector. DOOR run 205 and NIHRACS test run 135 both opened. Compared the live DOOR data with the pre-change test copy. All 87 face rows, 105 note rows, 427 mappings, three opening balances, two cash journals, five general journals and 157 reference entries matched on serialisation. Strict comparison distinguished three signed zeros. No amount differed. Release 24 was deactivated with its test history retained. No Owner approval was recorded.
 
 ### Current business testing
 
@@ -13,6 +34,48 @@ Maintain this section as requirements change. The historical text below preserve
 | UX-03 | Actionable reconciliation items | Delivered | Period and amount, separate causes and short controls for statement lines, mapping, trace and review. NAV-03, DRL-07. |
 | UX-04 | Materiality and reporting precision | Delivered | Annual cash and equity evidence and explicit judgement. REF-01, DRL-01. |
 | UX-05 | Assurance results grouping | Delivered | Three counted groups and links to evidence and review. November UX-06, UI-02. |
+
+### AR07.0.2 Owner business testing · observations as originally reported
+
+Source is the Owner's ChatGPT project conversation supplied during the financial statement preparation inspection. All five entries and their components are **Outstanding**, subject to verification. These are separate from the November UX identifiers. The earlier current testing IDs UX-01 through UX-05 refer to AR07-UX-01 through AR07-UX-05. Preserve the original dispositions. No implementation or acceptance is recorded here.
+
+#### AR07-UX-06 — Recalculation performance and staged changes
+
+**Outstanding** · Related to NAV-02, DRL-07 and AR07-UX-02/04. The Owner observed approximately 20 seconds of recalculation following each amendment. This timing has not been benchmarked.
+
+- AR07-UX-06A (UX-06A) — Investigate and improve recalculation performance.
+- AR07-UX-06B (UX-06B) — Allow multiple mapping, journal and rounding changes to be saved before collectively recalculating.
+- Retain the option to save and recalculate immediately.
+- Clearly indicate when the displayed statements are awaiting recalculation.
+- Prevent final approval while calculation changes remain unapplied.
+- Avoid full financial statement recalculation for acknowledgements unless technically necessary.
+
+#### AR07-UX-07 — Acknowledged assurance warnings
+
+**Outstanding** · Related to AR07-UX-04/05 and UI-02. The Owner reported that acknowledging the FY2025 cash-flow reconciliation difference left the counts unchanged at 3 red, 36 yellow and 104 green, totalling 143.
+
+- An acknowledged warning should no longer appear as an outstanding action.
+- Move appropriately acknowledged items into Green, distinguishing them from ordinary passed checks. Consider renaming Green to Resolved.
+- Investigate whether the cause is a display refresh issue or an underlying assurance status defect.
+
+#### AR07-UX-08 — Unclear validation and resolution instructions
+
+**Outstanding** · Related to AR07-UX-03/05 and NAV-07. Blocking validation messages repeat technical wording without explaining what to do. CASH-SUPPORT Not Run is the specific example. Each outstanding validation must explain in plain accounting language what is outstanding, why it is required, what information or action is required, how to complete it and how the preparer knows the requirement has been satisfied. Provide direct navigation to the resolution control.
+
+#### AR07-UX-09 — Inconsistent assurance and approval blocker counts
+
+**Outstanding** · Related to AR07-UX-05/08. The Owner saw three red items in Assurance and 30 approval blockers in Financial reporting approval. Provide a consistent, understandable view of what prevents completion and approval. Explain legitimate differences between workflow stages and counts.
+
+#### AR07-UX-10 — Reporting review navigation and workflow feedback
+
+**Outstanding** · Related to NAV-02/03 and AR07-UX-08/09.
+
+- AR07-UX-10A (UX-10A) — Return navigation from Reporting review to statement comparison is not intuitive. The Owner confirmed that **Statements and adjustments** successfully returned them to the statements. Its location below the run and entity details was not intuitive. Discoverability remains outstanding.
+- AR07-UX-10B (UX-10B) — Choose calculation returns the Owner to the same Reporting review page after selecting DOOR.
+- AR07-UX-10C (UX-10C) — The FinHub link produces HTTP 404 for /Default.aspx.
+- AR07-UX-10D (UX-10D) — After recording a cash statement finding, NORM displays Decision recorded and advances Draft to Prepared, but CASH-SUPPORT Not Run remains outstanding. The preparer receives no meaningful explanation of the remaining action.
+
+**Preparer walkthrough · 19 December 2026** — AR07.0.2, DOOR-2025 run 205. The cash difference displayed A$890.76 and Acknowledged while the dashboard remained at 3 / 36 / 104. Approval listed the 28 disclosure tasks individually plus two comparative cash requirements. Assurance grouped the 28 in one red item. Cash was Prepared with CASH-SUPPORT Not Run and no supporting evidence listed in the selected review. The Statements and adjustments link was located under the reporting context. These observations inform operating guidance only. All five requirements remain open.
 
 ### November · Stage 3 Increment 4 and subsequent deferrals
 
