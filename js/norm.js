@@ -1827,7 +1827,8 @@
       // Word paginates locally. Use field instructions without cached page numbers.
       var copy=book.cloneNode(true);
       copy.querySelectorAll(".face,.breakBefore").forEach(function(page){
-        page.firstElementChild.style.pageBreakBefore="always";
+        // Keep the Word-compatible spelling. CSSOM rewrites it to break-before.
+        page.firstElementChild.setAttribute("style","page-break-before:always");
       });
       var contents=copy.querySelector(".contents ol");
       var entries=document.createElement("div");

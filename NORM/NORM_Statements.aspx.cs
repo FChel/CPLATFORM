@@ -25,8 +25,10 @@ namespace CPlatform.NORM
         protected bool EligibleDraft;
 
         private string stageReply;
+        private bool sendingReferenceWorkbook;
         protected override void Render(System.Web.UI.HtmlTextWriter writer)
         {
+            if(sendingReferenceWorkbook) return;
             if(stageReply==null) base.Render(writer);
             else {Response.ContentType="application/json";writer.Write(stageReply);}
         }
@@ -52,7 +54,7 @@ namespace CPlatform.NORM
                     stageReply=new JavaScriptSerializer().Serialize(new {message=AccountingMessage,run=batchRun});
                     return;
                 }
-                if(Response.IsRequestBeingRedirected) return;
+                if(sendingReferenceWorkbook || Response.IsRequestBeingRedirected) return;
             }
             if (selectedRunId > 0)
             {
@@ -221,11 +223,15 @@ namespace CPlatform.NORM
                     foreach(var pair in labels){sheet.Cells[++i,1].Value=pair.Key;sheet.Cells[i,2].Value=pair.Value;}
                     sheet.Column(1).Width=42;sheet.Column(2).Width=65;sheet.Column(3).Width=sheet.Column(4).Width=17;
                     sheet.View.FreezePanes(2,3);
+                    byte[] content=book.GetAsByteArray();
+                    string filename=NORMDownloads.Release(release,true);
                     Response.Clear();
                     Response.ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-                    Response.AddHeader("Content-Disposition","attachment; filename="+NORMDownloads.Release(release,true));
-                    Response.BinaryWrite(book.GetAsByteArray());
-                    Response.End();
+                    Response.AddHeader("Content-Disposition","attachment; filename="+filename);
+                    Response.BinaryWrite(content);
+                    // Response.End aborts the request thread and enters the accounting error handler.
+                    sendingReferenceWorkbook=true;
+                    Context.ApplicationInstance.CompleteRequest();
                 }
                 return;
             }
