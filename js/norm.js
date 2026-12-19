@@ -1453,7 +1453,7 @@
   }
   function editText(key,label){
     if(!data.meta.narrativeUrl)return "";
-    return '<details class="editText"><summary>Edit text and policies · '+esc(label)+'</summary><iframe title="Disclosure editor" data-url="'+esc(data.meta.narrativeUrl+"&focus="+encodeURIComponent(key))+'"></iframe></details>';
+    return '<button type="button" class="editText" data-url="'+esc(data.meta.narrativeUrl+"&focus="+encodeURIComponent(key))+'">Edit text and policies · '+esc(label)+'</button>';
   }
   function associated(note){
     return data.disclosures.filter(function(d){
@@ -1464,18 +1464,64 @@
     });
   }
   function prepareBook(){
-    document.addEventListener("toggle",function(e){
-      if(!e.target.open||!e.target.classList.contains("editText"))return;
-      var frame=e.target.querySelector("iframe");
-      if(!frame.src)frame.src=frame.dataset.url;
-    },true);
-    window.addEventListener("message",function(e){
-      if(e.origin!==location.origin||e.data!=="norm-saved")return;
-      var frame=Array.from(document.querySelectorAll(".editText iframe")).find(function(f){return f.contentWindow===e.source;});
-      if(!frame)return;
-      var url=new URL(location.href);url.searchParams.set("edited",Date.now());
-      sessionStorage.setItem("normNoteSaved",frame.dataset.url);
-      location.replace(url.href);
+    document.addEventListener("click",async function(e){
+      var button=e.target.closest("button.editText");
+      if(!button)return;
+      var url=button.dataset.url, dialog=document.createElement("dialog");
+      dialog.id="writing";
+      dialog.innerHTML='<button type="button" id="closeWriting">Close editor</button><div role="status">Opening editor…</div>';
+      document.body.appendChild(dialog);
+      dialog.showModal();
+      dialog.addEventListener("close",function(){dialog.remove();});
+      byId("closeWriting").onclick=function(){dialog.close();};
+      var message=dialog.querySelector("[role=status]");
+      async function read(options){
+        var response=await fetch(url,options);
+        var doc=new DOMParser().parseFromString(await response.text(),"text/html");
+        if(!doc.querySelector("#narrativeEditorData"))throw Error("Reopen the reporting set.");
+        return doc;
+      }
+      try{
+        var doc=await read();
+        if(!dialog.open)return;
+        var form=doc.querySelector("form");
+        form.id="writingForm";
+        form.querySelectorAll(".norm-topbar,#narrativeRollover,script[src]").forEach(function(n){n.remove();});
+        dialog.appendChild(form);
+        window.normNarrativeEditor(new URL(url,location.href).searchParams.get("focus"));
+        message.textContent="";
+        var submit=byId("SaveNarrativeBlock");
+        if(!submit)return;
+        submit.removeAttribute("onclick");
+        form.onsubmit=async function(event){
+          event.preventDefault();
+          if(!window.normSubmitNarrative()||submit.disabled)return;
+          var fields=new FormData(form);
+          fields.set(submit.name,submit.value);
+          submit.disabled=true;
+          var notice=byId("narrativeNotice");
+          try{
+            var result=await read({method:"POST",body:fields});
+            var status=result.querySelector("#narrativeNotice").textContent.trim();
+            if(status!=="Narrative saved."){notice.textContent=status;notice.scrollIntoView();return;}
+            data.narrativeBlocks=JSON.parse(result.querySelector("#narrativeEditorData").textContent).blocks;
+            dialog.close();
+            if(button.closest("#statementDocument"))renderStatement();
+            else {
+              var extra=button.previousElementSibling;
+              if(extra&&extra.classList.contains("savedText"))extra.remove();
+              var target=new URL(url,location.href).searchParams.get("focus").split("|");
+              button.insertAdjacentHTML("beforebegin",'<div class="savedText">'+narrativeBlocks(target[0],target[1],"Before")+narrativeBlocks(target[0],target[1],"After")+'</div>');
+            }
+            var current=Array.from(document.querySelectorAll("button.editText")).find(function(b){return b.dataset.url===url;});
+            if(current){
+              current.insertAdjacentHTML("beforebegin","<p role='status'>Narrative saved. Check the combined disclosure. Refresh assurance before review.</p>");
+              current.scrollIntoView({block:"center"});
+            }
+          }catch(err){notice.textContent="Save could not be confirmed. Reopen the note to check.";notice.scrollIntoView();}
+          finally{submit.disabled=false;}
+        };
+      }catch(err){message.textContent="Editor unavailable. Reopen the current calculation.";}
     });
     var tools=document.createElement("div");
     tools.id="publicationTools";
@@ -1485,22 +1531,13 @@
       tools.insertAdjacentHTML("beforeend",'<details id="scope"><summary>Disclosure applicability and additional text</summary><p>Core notes and required schedules stay in the document. Review additional topics against the reporting basis and both years. A zero alone does not justify exclusion. Record the circumstances and basis for your decision. Saved text is retained on exclusion.</p>'+
         editText("Overview|OVERVIEW","Overview")+
         statements.find(function(s){return s.layout==="notes";}).disclosures.filter(function(d){return d.manualSchedule;}).map(function(d){return '<p><a href="'+esc(d.manualSchedule.editUrl)+'">'+esc(d.title)+'</a></p>'+editText("Schedule|"+d.code,d.title);}).join("")+
-        data.scope.map(function(d){return '<details id="scope-'+d.code+'"><summary>'+esc(d.label)+' · '+(!d.reason?"Review":d.selected?"Included":"Excluded")+'</summary><p>'+esc(d.detail)+'</p><select aria-label="Applicability"><option value="1">Include</option><option value="0" '+(d.selected===false?"selected":"")+'>Exclude</option></select> <textarea aria-label="Basis for decision" maxlength="1000" placeholder="Reason and source">'+esc(d.reason||"")+'</textarea> <button type="button" data-topic="'+d.code+'">Save decision</button>'+(d.selected?blockPair({code:"PROFILE_"+d.code},"Before")+blockPair({code:"PROFILE_"+d.code},"After")+editText("Note|PROFILE_"+d.code,d.label):"")+'</details>';}).join("")+'</details>');
+        data.scope.map(function(d){return '<details id="scope-'+d.code+'"><summary>'+esc(d.label)+' · '+(!d.reason?"Review":d.selected?"Included":"Excluded")+'</summary><p>'+esc(d.detail)+'</p><select aria-label="Applicability"><option value="1">Include</option><option value="0" '+(d.selected===false?"selected":"")+'>Exclude</option></select> <textarea aria-label="Basis for decision" maxlength="1000" placeholder="Reason and source">'+esc(d.reason||"")+'</textarea> <button type="button" data-topic="'+d.code+'">Save decision</button>'+(d.selected?'<div class="savedText">'+blockPair({code:"PROFILE_"+d.code},"Before")+blockPair({code:"PROFILE_"+d.code},"After")+"</div>"+editText("Note|PROFILE_"+d.code,d.label):"")+'</details>';}).join("")+'</details>');
       tools.querySelectorAll("[data-topic]").forEach(function(b){b.onclick=function(){
         var reason=b.parentNode.querySelector("textarea").value.trim();
         if(reason.length<8)return alert("Explain the entity circumstances and basis for this decision.");
         postAccounting("scope",{topic:b.dataset.topic,include:b.parentNode.querySelector("select").value,reason:reason});
       };});
     }
-    window.addEventListener("load",function(){
-      var key=sessionStorage.getItem("normNoteSaved");sessionStorage.removeItem("normNoteSaved");
-      document.querySelectorAll(".editText iframe").forEach(function(f){
-        if(f.dataset.url!==key)return;
-        for(var n=f.parentNode.parentNode;n;n=n.parentNode)if(n.tagName==="DETAILS")n.open=true;
-        f.parentNode.insertAdjacentHTML("beforebegin","<p role='status'>Narrative saved. Check the combined disclosure.</p>");
-        f.parentNode.scrollIntoView({block:"center"});
-      });
-    });
     var book=byId("printBook");
     byId("showBook").onclick=function(){
       var show=document.body.classList.toggle("preview08");

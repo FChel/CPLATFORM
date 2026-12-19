@@ -1,4 +1,4 @@
-(function () {
+window.normNarrativeEditor=function(focusKey){
   "use strict";
 
   function byId(id) { return document.getElementById(id); }
@@ -17,7 +17,7 @@
   }
   (data.destinations || []).forEach(function (item) { option(destination, item.value, item.label); });
 
-  var focusKey=new URLSearchParams(location.search).get("focus");
+
   if(!Array.from(destination.options).some(function(o){return o.value===focusKey;}))focusKey=null;
   function relevant(b){return !focusKey||b.Kind+"|"+b.Key===focusKey;}
   function open(block) {
@@ -63,11 +63,6 @@
     byId("narrativeList").appendChild(item);
   });
   open(data.pending || (data.blocks || []).filter(relevant)[0]);
-  if(focusKey && parent!==window){
-    document.querySelectorAll(".norm-topbar,.norm-narrative-panel > header").forEach(function(n){n.hidden=true;n.style.display="none";});
-    if(notice.textContent.trim()==="Narrative saved.")parent.postMessage("norm-saved",location.origin);
-  }
-
   [destination, type, placement, sequence, status].forEach(function (field) {
     field.disabled = !data.editable;
     field.addEventListener("change", function () { dirty = true; });
@@ -79,7 +74,8 @@
     document.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
   });
   editor.addEventListener("drop", function (event) { event.preventDefault(); });
-  document.addEventListener("selectionchange", function () {
+  document.addEventListener("selectionchange", function track() {
+    if(!editor.isConnected){document.removeEventListener("selectionchange",track);return;}
     var active = window.getSelection();
     if (active.rangeCount && editor.contains(active.anchorNode) && editor.contains(active.focusNode))
       selection = active.getRangeAt(0).cloneRange();
@@ -116,8 +112,9 @@
   };
   window.normConfirmRollover = confirmDiscard;
   var prior = data.previous || [];
-  if (prior.length) {
+  if (prior.length && byId("narrativeRollover")) {
     prior.forEach(function (item) { option(byId("narrativeSource"), item.id, item.label); });
     byId("narrativeRollover").hidden = false;
   }
-}());
+};
+if(document.getElementById("narrativeEditorData"))window.normNarrativeEditor(null);

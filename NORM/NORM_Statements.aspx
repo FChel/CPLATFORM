@@ -73,9 +73,9 @@
         #assetRegister summary {cursor:pointer;font-weight:bold;padding:.6em}
         #publicationTools {background:white;max-width:1120px;margin:0 auto;padding:10px}
         #publicationTools button {padding:8px;cursor:pointer}
-        #publicationTools summary,.editText summary {cursor:pointer;color:#175c48;padding:.6em;font-weight:bold}
+        #publicationTools summary,.editText {cursor:pointer;color:#175c48;padding:.6em;font-weight:bold}
         #scope details {margin-left:1em}
-        .editText iframe {display:block;width:100%;height:680px;border:1px solid #becfcb}
+        #writing {width:min(1000px,95vw);max-height:90vh;border:1px solid #becfcb} #writing::backdrop {background:#16314370} #closeWriting {float:right;position:sticky;top:0;z-index:2;padding:8px}
         .preview08 #normApp,.preview08 #scope {display:none!important}
         .preview08 #printBook {display:block!important;max-width:860px;margin:auto}
         .preview08 .norm-print-page {padding:3em;background:white;margin:1em 0}
@@ -236,7 +236,8 @@
     <div id="printBook" class="norm-print-book" aria-hidden="true"></div>
 
     <script>window.NORM_DATA = <%= NormDataJson %>;</script>
-    <script src="../js/norm.js?v=AR08.2"></script>
+    <script src="../js/norm-narrative.js?v=AR08.2.1"></script>
+    <script src="../js/norm.js?v=AR08.2.1"></script>
 </form>
 </body>
 </html>
