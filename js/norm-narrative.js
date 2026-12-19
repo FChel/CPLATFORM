@@ -1,4 +1,4 @@
-window.normNarrativeEditor=function(focusKey){
+﻿window.normNarrativeEditor=function(focusKey){
   "use strict";
 
   function byId(id) { return document.getElementById(id); }

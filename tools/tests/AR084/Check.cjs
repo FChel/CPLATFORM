@@ -8,3 +8,9 @@ assert.equal(book.movement(rows,352,false).cashGap[3],1);
 assert.equal(book.movement({...rows,purchases:[0,0,null]},353,false).cashGap[3],null);
 assert.equal(book.movement(rows,null,true).movement,undefined);
 console.log("Live register checks passed");
+
+assert.deepEqual([12345,-12345,0,null].map(x=>book.amount(x)),["12,345","(12,345)","–","Missing"]);
+assert(book.zero([0,0],false));for(const x of [null,1,0.01])assert(!book.zero([0,x],false));assert(!book.zero([0,0],true));
+let sample={statements:[{layout:"notes",disclosures:[{code:"NI_IS_REV_INT",note:"4.1",required:true},{code:"NI_BS_ASS_NFA_LND",note:"2.2A",required:true}]}]};
+assert.equal(book.publishedNote("2.2A-assets",book.notes(sample)),"2.2A");
+for(let n of ["Finance","Interest","absent"])assert.equal(book.publishedNote(n,book.notes(sample)),"");

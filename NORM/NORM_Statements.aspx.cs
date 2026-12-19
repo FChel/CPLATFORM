@@ -455,6 +455,7 @@ namespace CPlatform.NORM
             {
                 var assets=snapshot!=null && snapshot.Assets!=null?snapshot.Assets:NORMAssets.Load(releaseId,fy,runId,comparativeRun);
                 payload["assets"]=assets;
+                payload["zeroDetails"]=NORMHelper.Query("SELECT LineCode FROM dbo.tblNORM_LineResult WHERE CalculationRunId IN (@r,@p) AND IsDeactivated=0 GROUP BY LineCode HAVING COUNT(*)=2 AND COUNT(DISTINCT CalculationRunId)=2 AND SUM(CASE WHEN ComputedAmount=0 AND ReportedAmount=0 THEN 1 ELSE 0 END)=2",NORMHelper.P("@r",runId),NORMHelper.P("@p",comparativeRun)).AsEnumerable().Select(x=>NORMHelper.Str(x,"LineCode")).ToArray();
                 payload["scope"]=NORMReportingFramework.CapabilityDefinitions().Select(d=>new {
                     code=d.Code,label=d.Label,detail=d.Detail,
                     selected=profile.Requirements.ContainsKey(d.Code)?(bool?)profile.Requirements[d.Code]:null,
@@ -798,6 +799,7 @@ namespace CPlatform.NORM
                 for (int l = 0; l < source.Lines.Count; l++)
                 {
                     Dictionary<string, object> line = new Dictionary<string, object>();
+                    line["key"]=source.Lines[l].SourceLineCode;
                     line["label"] = source.Lines[l].Label;
                     line["amount"] = source.Lines[l].Amount;
                     line["reported"] = source.Lines[l].ReportedAmount;
@@ -872,7 +874,7 @@ namespace CPlatform.NORM
                     title = layout.Title, unit = layout.Unit, precision = layout.Precision,
                     editUrl = "NORM_ManualEntry.aspx?run=" + runId + "&schedule=" + System.Web.HttpUtility.UrlEncode(schedule.Code),
                     rows = rows.Select(row => new {
-                        label = DraftScheduleLabel(row, splits), total = row.Total,
+                        key=row.Key, label = DraftScheduleLabel(row, splits), total = row.Total,
                         current = DraftScheduleAmount(row, schedule.Current, splits),
                         prior = DraftScheduleAmount(row, schedule.Prior, splits),
                         currentIssue = schedule.Current[row.Key].Issue, priorIssue = schedule.Prior[row.Key].Issue
@@ -2465,7 +2467,7 @@ namespace CPlatform.NORM
                 item["code"] = code;
                 item["year"] = year;
                 string period = year == 0 ? "" : "FY" + year + ": ";
-                item["label"] = period + NORMHelper.Str(source, "CheckLabel");
+                item["label"] = period + NORMHelper.Str(source, "CheckLabel").Replace("\u00c2\u00b7","\u00b7");
                 item["severity"] = NORMHelper.Str(source, "SeverityCode");
                 item["result"] = NORMHelper.Str(source, "ResultCode");
                 item["actual"] = source.IsNull("ActualValue") ? (object)null : NORMHelper.Dec(source, "ActualValue");
@@ -2474,7 +2476,7 @@ namespace CPlatform.NORM
                 item["tolerance"] = source.IsNull("ToleranceValue") ? (object)null : NORMHelper.Dec(source, "ToleranceValue");
                 item["detail"] = code == NORMStatementEngine.DraftReviewCheckCode
                     ? "This calculation uses a draft mapping release. Review the source and mapping checks in preparation for a new, approved calculation."
-                    : period + NORMHelper.Str(source, "DetailText");
+                    : period + NORMHelper.Str(source, "DetailText").Replace("\u00c2\u00b7","\u00b7");
                 values.Add(item);
             }
             return values;

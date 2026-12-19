@@ -301,3 +301,22 @@ body.norm-page :is(button,input[type=submit],input[type=button],.norm-button):di
 .ppe .ppeSection th {background:#ddede9;text-align:left;padding:.6em}
 #assetRegister .subtotal {border-top:2px solid #154e44}
 #assetRegister textarea {width:min(38em,90%);display:block}
+
+.norm-amount .tieMark {display:inline-grid;grid-template-columns:16px 19px;align-items:center;width:35px;vertical-align:middle}
+.tieMark sup {font:600 10px Arial;color:#175c48;align-self:start;position:relative;top:-.4em}
+#printBook.annual .norm-print-page {font:10pt/1.4 Arial,sans-serif;break-after:auto;page-break-after:auto;margin:0;padding:1em 0;break-inside:auto}
+.preview08 #printBook.annual {padding:2em;background:white}
+#printBook.annual table {font:inherit;width:100%;border-collapse:collapse;table-layout:fixed}
+#printBook.annual th,#printBook.annual td {text-align:right;border:0;font-weight:400;padding:3pt 4pt;vertical-align:bottom;font-variant-numeric:tabular-nums}
+#printBook.annual th:first-child {text-align:left;width:44%}
+#printBook.annual .detail th {padding-left:14pt}
+#printBook.annual :is(.total,.subtotal,thead tr) > * {border-top:1px solid #172c35;font-weight:bold;background:none}
+#printBook.annual :is(.group,.ppeSection,thead) th {font-weight:bold;border-bottom:1px solid #62747c}
+#printBook.annual .total > * {border-bottom:3px double #172c35}
+#printBook.annual :is(h1,h2,h3,.ppeSection,.group,thead) {break-after:avoid;margin:6pt 0}
+#printBook.annual .norm-narrative-block {border:0;background:white;padding:0;margin:8pt 0}
+@media print{
+ #printBook.annual .face + section,#printBook.annual .breakBefore {break-before:page}
+ #printBook.annual tr {break-inside:avoid}
+ #printBook.annual thead {display:table-header-group}
+}

@@ -20,6 +20,8 @@ namespace CPlatform.NORM
 
         protected override void OnLoad(EventArgs e)
         {
+            Response.ContentEncoding=Encoding.UTF8;
+            Response.Charset="utf-8";
             if (RequiresAdministratorAccess && !NORMHelper.HasAdminAccess())
             {
                 DenyAccess("You do not have administrator access to NORM.");
