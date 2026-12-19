@@ -63,6 +63,46 @@
     return '<tr' + rowClass + '><th>' + esc(line.label) + '</th><td' + numberClass + '>' + reportedNumber(line, line.amount) + '</td><td' + numberClass + '>' + number(line.prior) + '</td></tr>';
   }
 
+  function assetTable(p,edit) {
+    var labels={gross:"Opening gross carrying amount",wip:"Opening work in progress",accumulated:"Opening accumulated depreciation and impairment",opening:"Opening net carrying amount",
+      purchases:"Additions",construction:"Additions to work in progress",acquisition:"Other acquisitions",transfers:"Transfers including work in progress",disposal:"Disposals at carrying amount",
+      charge:"Mapped depreciation including software",depreciationSplit:"Register allocation adjustment",depreciation:"Depreciation and amortisation",loss:"Mapped write-down (initially equipment)",impairmentSplit:"Register impairment allocation adjustment",impairment:"Impairment",
+      revaluation:"Revaluation",restructure:"Restructures",other:"Other movements",movement:"Total movements",expected:"Opening plus movements",closegross:"Closing gross carrying amount",closewip:"Closing work in progress",closeaccumulated:"Closing accumulated depreciation and impairment",closing:"Closing net carrying amount",face:"Statement of financial position",noncash:"Remove non-cash additions",timing:"Payment timing and other cash differences",cash:"Cash purchases"};
+    var manual="purchases construction acquisition transfers disposal depreciationSplit impairmentSplit revaluation restructure other noncash timing"+(p.year===data.meta.yearPrior?" gross wip accumulated":"");
+    var classes=["Land","Buildings","Plant and equipment"];
+    return '<h3>Property, plant and equipment movements · FY'+p.year+'</h3><table class="ppe"><thead><tr><th>A$’000</th><th>Land</th><th>Buildings</th><th>Plant and equipment</th><th>Total</th></tr></thead><tbody>'+
+      Object.keys(labels).filter(function(k){return edit||!("charge depreciationSplit loss impairmentSplit expected face noncash timing cash".split(" ").includes(k));}).map(function(k){
+        var values=p.rows[k],editable=edit && manual.split(" ").includes(k);
+        var total=values.includes(null)?null:values.reduce(function(a,b){return a+b;},0);
+        return '<tr class="'+(["opening","closing","movement","cash"].includes(k)?"subtotal":"")+'"><th>'+labels[k]+'</th>'+values.map(function(x,i){
+          return '<td>'+(editable?'<input type="number" step="1" min="-10000000" max="10000000" required data-item="'+k+'" aria-label="'+labels[k]+' · '+classes[i]+'" value="'+(x==null?"":x)+'">':number(x))+'</td>';
+        }).join("")+'<td>'+number(total)+'</td></tr>';
+      }).join("")+'</tbody></table>';
+  }
+  function assetRegister(){
+    var panel=document.createElement("details");
+    panel.id="assetRegister";
+    panel.innerHTML='<summary>Asset movements · '+(data.assets.some(function(p){return p.issues.length;})?'Preparation required':'Reconciled')+'</summary>'+
+      '<p>Start with the earlier year. Enter signed whole thousands from the fixed asset register. Include acquisitions once. Record transfers net within each class. Check <a href="#note-2-2a-assets">asset classifications</a> and <a href="#note-2-2a">depreciation</a> before allocating charges. Explain any allocation outside these classes. Use negative amounts for reductions. Compare purchases to <a href="#scf">cash payments</a> including existing journals. Do not repeat those journals here.</p>';
+    document.querySelector(".ar-nav").after(panel);
+    data.assets.slice().reverse().forEach(function(p){
+      var part=document.createElement("details");
+      part.id="ppe"+p.year;
+      part.innerHTML='<summary>FY'+p.year+' · '+esc(p.issues.join(" · ")||"Reconciled")+'</summary>'+assetTable(p,true)+
+        '<p>Cash-flow payments '+number(p.payments)+' · Difference '+number(p.difference)+' · Totals update on save.</p>'+
+        '<label>Register reference and explanation <textarea required minlength="5" maxlength="900">'+esc(p.source||"")+'</textarea></label> <button type="button">Fill remaining movements with zero</button> <button type="button">Save FY'+p.year+' register</button>';
+      panel.appendChild(part);
+      part.querySelector("button").onclick=function(){part.querySelectorAll("input").forEach(function(e){if(!e.value && !["gross","wip","accumulated"].includes(e.dataset.item))e.value=0;});};
+      part.querySelector("button:last-child").onclick=function(){
+        var entries={};
+        if(Array.from(part.querySelectorAll("input,textarea")).some(function(e){return !e.reportValidity();}))return;
+        part.querySelectorAll("input").forEach(function(e){var k=e.dataset.item;(entries[k]=entries[k]||[]).push(Number(e.value));});
+        postAccounting("assets",{accountingPrior:p.year===data.meta.yearPrior?1:0,register:JSON.stringify({version:p.version,source:part.querySelector("textarea").value,entries:entries})});
+      };
+    });
+    var restore=JSON.parse(sessionStorage.getItem("normRestore")||"null");
+    if(restore&&restore.action==="assets"){panel.open=true;byId("ppe"+data.assets[restore.fields.accountingPrior].year).open=true;}
+  }
   function initialise() {
     if (!data.meta || !statements.length) {
       if (byId("reconciliationUnavailable")) { byId("statementDocument").hidden = true; return; }
@@ -96,6 +136,7 @@
       }
       document.querySelector(".ar-nav").insertAdjacentHTML("beforeend",'<select aria-label="Go to supporting note" id="noteJump"><option value="">Supporting notes</option>'+
         reconciliationNotes.map(function(n){return '<option value="'+noteId(n.note)+'">'+esc(n.note+' · '+n.title)+'</option>';}).join("")+'</select>');
+      if(data.assets && accounting) assetRegister();
       byId("noteJump").onchange=function(){if(this.value)location.hash=this.value;};
     }
     if (data.baseline) prepareComparisons();
@@ -1410,6 +1451,7 @@
       if (statement.layout === "assetMovement") { return printAsset(statement); }
       return printStandard(statement);
     }).join("");
+    (data.assets||[]).forEach(function(p){byId("printBook").insertAdjacentHTML("beforeend",'<section class="norm-print-page">'+assetTable(p,false)+"</section>");});
     Array.prototype.forEach.call(byId("printBook").querySelectorAll(".norm-print-number, td.norm-amount, .norm-financial-table thead th:nth-child(n+3), .norm-note-table thead th:not(:first-child), .norm-asset-table thead th:nth-child(n+3)"), function (cell) {
       cell.style.setProperty("text-align", "right", "important");
       cell.setAttribute("align", "right");

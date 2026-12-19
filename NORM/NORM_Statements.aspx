@@ -64,7 +64,14 @@
         .norm-accounting-controls label.journal-description {width:100%;max-width:none}
         .norm-reconciliation .norm-document {padding:24px}
         .norm-reconciliation .norm-document-meta {margin-top:8px}
-    </style>
+    #assetRegister {max-width:1100px;margin:auto;padding:12px;background:white}
+        .ppe {border-collapse:collapse;width:100%;font-size:inherit}
+        .ppe td,.ppe th {text-align:right;padding:.25em;border-bottom:1px solid #ccd6db}
+        .ppe th:first-child {text-align:left}
+        .ppe input {width:7em;text-align:right}
+        .ppe .subtotal {font-weight:bold;background:#eef5f5}
+        #assetRegister summary {cursor:pointer;font-weight:bold;padding:.6em}
+        </style>
     <% } %>
 <style>
         #validationList {display:block;max-height:none}
@@ -212,7 +219,7 @@
     <div id="printBook" class="norm-print-book" aria-hidden="true"></div>
 
     <script>window.NORM_DATA = <%= NormDataJson %>;</script>
-    <script src="../js/norm.js?v=AR07-3"></script>
+    <script src="../js/norm.js?v=AR08.1"></script>
 </form>
 </body>
 </html>

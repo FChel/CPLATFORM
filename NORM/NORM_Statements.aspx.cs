@@ -58,6 +58,12 @@ namespace CPlatform.NORM
             string cashSelection = "";
             try
             {
+                if(action=="assets")
+                {
+                    NORMMappingManagement.SaveAssets(selectedRunId,release,prior,Request.Form["register"]);
+                    AccountingMessage="Asset register saved. Check the movements and cash reconciliation.";
+                    return;
+                }
                 if(action=="acknowledge")
                 {
                     NORMMappingManagement.AcknowledgeDifference(selectedRunId,release,Request.Form["decisionKey"],Request.Form["reason"]);
@@ -408,6 +414,10 @@ namespace CPlatform.NORM
             }
             if(equityPeriods!=null && meta.ContainsKey("stream"))
             {
+                var assets=NORMAssets.Load(releaseId,fy,runId,comparativeRun);
+                payload["assets"]=assets;
+                foreach(var period in assets)
+                    AddEnhancementValidation(validations,"PPE_"+period.year,"FY"+period.year+" · Asset movements","Blocking",period.issues.Count==0?"Pass":"Fail",String.Join(". ",period.issues));
                 var choices=NORMReconciliationDecision.Load(runId,releaseId,equityPeriods);
                 if(CanPrepare)
                 {

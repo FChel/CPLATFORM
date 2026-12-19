@@ -442,6 +442,13 @@ public static class NORMReportingReview
             d.Evidence.Where(x=>x.Current).Select(x=>new object[]{x.Id,x.Author,x.RecordedUtc,x.Evidence.Binding,x.Evidence.Result,x.Evidence.Reference,x.Evidence.Reason}).ToArray()}).ToArray();
         var manifest=new List<object>{"Annual statements",v.Entity,v.Stream,v.Year,v.Release,v.Run,v.Prior,v.Inventory,v.PackHash,
             "Statements",RowValues(lines),"Equity",RowValues(equity),"Adjustments",RowValues(journals),"Cash journals",RowValues(cashEntries),"Published cash (payments positive)",RowValues(adoption),"References",RowValues(refs),external,"Disclosures",content};
+        var assets=NORMAssets.Load(v.Release,v.Year,v.Run,prior);
+        manifest.Add(assets);
+        foreach(var asset in assets){
+            if(asset.issues.Count>0) v.Blockers.Add("FY"+asset.year+" · Asset movements · "+String.Join(". ",asset.issues));
+            v.Figures.Add("Asset movements FY"+asset.year+" · "+asset.source);
+            foreach(var row in asset.rows) v.Figures.Add(row.Key+" (land, buildings, equipment) "+String.Join(", ",row.Value));
+        }
         if(v.Decisions.Count>0) manifest.AddRange(new object[]{"Acknowledgements",v.Decisions});
         v.Manifest=Serializer().Serialize(manifest);
         if(v.PackHash!=null) v.PackHash=NORMCrypto.Sha256(v.Manifest);

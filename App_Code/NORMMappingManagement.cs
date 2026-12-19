@@ -746,6 +746,11 @@ namespace CPlatform.NORM
             });
         }
 
+        public static void SaveAssets(int run,int release,bool prior,string json)
+        {
+            EditAccountingDraft(run,release,prior,(c,t,draft,import,year)=>NORMAssets.Save(c,t,release,year,prior,json));
+        }
+
         private static void EditAccountingDraft(int runId, int releaseId, bool prior,
             Action<OleDbConnection, OleDbTransaction, DataRow, int, int> edit)
         {
