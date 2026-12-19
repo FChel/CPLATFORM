@@ -1,6 +1,6 @@
 # AR08.4 integration checklist
 
-No integration step has run. All control names and operating instructions below are provisional until verified in the browser. Transfer the verified changes into the existing preparer run sheet when its maintained source is available. This checklist records tests only.
+This is the original verification plan. See [Mode B results and limitations](../../../docs/NORM_Accounting_UX_Register.md) for the checks actually exercised on 20 December 2026. The maintained DOOR FY2025 preparer run sheet was updated separately. Remaining scenarios are test cases, not evidence of execution.
 
 ## Start only with explicit Owner authorisation
 

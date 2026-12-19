@@ -1,8 +1,26 @@
 # NORM accounting UX register
 
-## AR08.4 · local corrections on dev/steve
+## AR08.4 · Steve’s private DEV · 20 December 2026
 
-All entries below await integration testing. Locally verified means the named isolated check passed. Locally implemented means the change is present and compiled or syntax checked. Both statuses remain open for browser and data verification. No AR08.4 release or Owner acceptance is recorded. See the [verification checklist](../tools/tests/AR084/ModeB.md) for provisional workflow changes.
+Owner business acceptance is pending. The table below supersedes the earlier Mode A status only for the checks listed. Application commits 9332333, 4da5e4d and e9b828a used the private deployment workflow. No migration. The project run sheet is DOOR_FY2025_Preparer_Run_Sheet_AR08.4.pdf in Deploy.
+
+| Requirement | Integration result | Still open |
+|---|---|---|
+| AR08-DOC-01, AR08-UX-03A and AR08-UX-03B | Edge reproduced the white-on-white Save block on AR08.3.1. AR08.4 showed white on dark green before hover and on dark blue during hover. Formatted Suppliers content with a live heading saved, reopened, was amended and survived reload. Duplicate position rejected with attempted text retained. Continue editing, Save and close, Escape and Discard changes worked. | The original failed request was unavailable. A transport interruption after commit and simultaneous edits were not reproduced. No claim of universal control coverage. |
+| AR08-PPE-02, AR08-UX-01 and AR08-UX-06 | Saved historical components on test release 24, matched FY2025 openings by class, confirmed no period issues and observed the live cash difference change. Preview omitted FY2024 movements and retained the comparative closing total. | Confirm the disclosure basis and source in the Owner’s own working papers. No Owner adoption was entered. |
+| AR08-UX-02 | Note 1.1A in Edge showed −1 superscripts. All ten measured marker slots were 35 px wide with the same 42 px right inset. Direct note adjustments are reused on corresponding face rows. | Positive markers and double-click maintenance need a suitable adjustment case. |
+| AR08-UX-04 and AR08-UX-05 | Formatted text with Unicode survived save and export. No internal 2.2A-assets reference appeared in the preview. | Check historical stored warning descriptions during business testing. No stored text was rewritten. |
+| AR08-UX-07 to AR08-UX-09, AR08-DOC-02 | A linked classified table reopened with 2,091 and 2,208 and a matching total. Inspected the NIHRACS annual document and workbook Notes sheet, including financial instruments, net gains, fair value and current/non-current tables. | Nil suppression safeguards tested locally. Actual reproduction of every NIHRACS grouping and note column remains unverified. One total covers the whole supplementary table. Use separate tables for independent totals. |
+| AR08-UX-10 | Verified 14 linked contents destinations in the test draft. The corrected Edge PDF kept total equity on the financial position page. Native Word opened 30 tables and 40 bookmarks. All 14 updated page fields matched headings in the 11-page Word PDF. Native Excel opened 41 worksheets. | Browser PDF has linked contents without final page numbers. Update Word fields after repagination. |
+| AR08-DOC-03 | Saved and reopened an amount-linked accounting policy displaying $2,208 in comparative thousands and a heading-linked Suppliers disclosure. Both appeared in preview and draft exports without raw tokens. | Neither next-year rollover nor signing a completed reporting set was exercised. The isolated incomplete set must not be approved for a test. |
+| AR08-UX-11 | Word-compatible HTML and Excel XML shared the same agency, FY, Draft and Run223 stem. The editable mapping workbook used AR08-ISOLATED. A reference download originally returned HTTP 500. Replacing Response.End with guarded completion restored HTTP 200. The 174-row workbook opened with FY2025 and FY2024 columns and Ref11_PriorRef12 in the filename. | Approved and pack naming remains unverified. A text-only edit does not advance the calculation run number. |
+
+Preservation evidence covers the comparison digest for DOOR run 205 across 102 statement rows, configured mappings, opening equity, journals, baseline, narrative IDs and HTML, asset entries and disclosure scope. NIHRACS FY2026 run 51 opened with five statements and assurance. The DOOR digest matched before and after deployment. Test writes were release-specific. Release 24 was hidden again after testing. Shared entity/year manual schedules were excluded. No SQL schema change, shared deployment or Option B clean-up was undertaken.
+
+
+## AR08.4 · Mode A record before integration
+
+At Mode A handover all entries in this section awaited integration testing. Locally verified means the named isolated check passed. Locally implemented means the change is present and compiled or syntax checked. Both statuses remain open for browser and data verification. See the later Mode B results above for the deployed scope. See the [verification checklist](../tools/tests/AR084/ModeB.md) for provisional workflow changes.
 
 | ID | Requirement and local evidence | Status and remaining work |
 |---|---|---|
@@ -23,7 +41,7 @@ All entries below await integration testing. Locally verified means the named is
 | AR08-DOC-03 | Insert relative amount and heading references, resolve on preview and freeze in approval content. | Locally verified for scaling, renumbering and missing references. Verify persistence, rollover and actual approval. |
 | AR08-UX-11 | Use existing configuration, reference and calculation identifiers in filenames. | Locally verified for name formatting. Verify response headers, versions and print suggestions. |
 
-**Outstanding** — merge verified workflow changes into the maintained run sheet once available. The original NIHRACS source documents and run sheet were absent from this sandbox. **Deferred** — Option B database clean-up remains outside this work. Preserve all earlier dispositions and unverified observations below.
+**Resolved in Mode B** — verified workflow changes merged into the existing run sheet. The original NIHRACS source documents and run sheet were absent from this sandbox. **Deferred** — Option B database clean-up remains outside this work. Preserve all earlier dispositions and unverified observations below.
 
 ## Previous disposition · AR08 · private DEV
 
