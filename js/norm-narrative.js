@@ -17,16 +17,25 @@
   }
   (data.destinations || []).forEach(function (item) { option(destination, item.value, item.label); });
 
+  var focusKey=new URLSearchParams(location.search).get("focus");
+  if(!Array.from(destination.options).some(function(o){return o.value===focusKey;}))focusKey=null;
+  function relevant(b){return !focusKey||b.Kind+"|"+b.Key===focusKey;}
   function open(block) {
     current = block || null;
     selection = null;
     var value = block || {};
     byId("blockId").value = value.Id || "0";
     byId("blockEditToken").value = value.EditToken || "";
-    destination.value = value.Kind ? value.Kind + "|" + value.Key : destination.options[0].value;
+    destination.value = value.Kind ? value.Kind + "|" + value.Key : (focusKey||destination.options[0].value);
     type.value = value.Type || "Disclosure";
     placement.value = value.Placement || "Before";
-    sequence.value = value.Sequence || 1;
+    var next=1;
+    if(!block&&focusKey){
+      placement.value="After";
+      var occupied=data.blocks.filter(relevant).filter(function(b){return b.Placement==="After";}).map(function(b){return b.Sequence;});
+      while(occupied.includes(next)&&next<999)next++;
+    }
+    sequence.value = value.Sequence || next;
     status.value = value.Status || "Draft";
     // The server rebuilds each fragment from the permitted tags and strips every attribute.
     editor.innerHTML = value.Html || "";
@@ -39,6 +48,7 @@
   }
 
   (data.blocks || []).forEach(function (block) {
+    if(!relevant(block))return;
     var item = document.createElement("li");
     var button = document.createElement("button");
     var label = (data.destinations || []).filter(function (target) { return target.value === block.Kind + "|" + block.Key; })[0];
@@ -52,7 +62,11 @@
     item.appendChild(button);
     byId("narrativeList").appendChild(item);
   });
-  open(data.pending || (data.blocks || [])[0]);
+  open(data.pending || (data.blocks || []).filter(relevant)[0]);
+  if(focusKey && parent!==window){
+    document.querySelectorAll(".norm-topbar,.norm-narrative-panel > header").forEach(function(n){n.hidden=true;n.style.display="none";});
+    if(notice.textContent.trim()==="Narrative saved.")parent.postMessage("norm-saved",location.origin);
+  }
 
   [destination, type, placement, sequence, status].forEach(function (field) {
     field.disabled = !data.editable;

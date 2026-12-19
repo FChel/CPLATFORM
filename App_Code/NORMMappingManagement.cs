@@ -746,6 +746,21 @@ namespace CPlatform.NORM
             });
         }
 
+        public static void Applicability(int run,int release,string code,bool include,string reason)
+        {
+            if(!NORMReportingFramework.CapabilityDefinitions().Any(d=>d.Code==code) || String.IsNullOrWhiteSpace(reason) || reason.Trim().Length<8 || reason.Length>1000)
+                throw new DraftAccountingException("Select a disclosure and explain the entity circumstances and reporting basis.");
+            EditAccountingDraft(run,release,false,(c,t,draft,import,year)=>{
+                string user=NORMHelper.CurrentUserId();
+                if(NORMHelper.Exec(c,t,"UPDATE dbo.tblNORM_RequirementSelection SET IsRequired=@include,Rationale=@reason,UpdatedBy=@user,UpdatedUtc=SYSUTCDATETIME(),IsDeactivated=0 WHERE ConfigurationReleaseId=@r AND CapabilityCode=@code",
+                    NORMHelper.P("@include",include),NORMHelper.P("@reason",reason),NORMHelper.P("@user",user),NORMHelper.P("@r",release),NORMHelper.P("@code",code))==0)
+                    NORMHelper.Exec(c,t,"INSERT dbo.tblNORM_RequirementSelection(ConfigurationReleaseId,CapabilityCode,IsRequired,Rationale,UpdatedBy) VALUES(@r,@code,@include,@reason,@user)",
+                        NORMHelper.P("@r",release),NORMHelper.P("@code",code),NORMHelper.P("@include",include),NORMHelper.P("@reason",reason),NORMHelper.P("@user",user));
+                NORMHelper.Exec(c,t,"INSERT dbo.tblNORM_AuditEvent(EventCode,EntityType,EntityId,DetailText,PerformedBy) VALUES('APPLICABILITY','ReportingProfile',@r,@detail,@user)",
+                    NORMHelper.P("@r",release.ToString()),NORMHelper.P("@detail",code+" "+(include?"Included":"Excluded")+" "+reason),NORMHelper.P("@user",user));
+            });
+        }
+
         public static void SaveAssets(int run,int release,bool prior,string json)
         {
             EditAccountingDraft(run,release,prior,(c,t,draft,import,year)=>NORMAssets.Save(c,t,release,year,prior,json));

@@ -58,6 +58,12 @@ namespace CPlatform.NORM
             string cashSelection = "";
             try
             {
+                if(action=="scope")
+                {
+                    NORMMappingManagement.Applicability(selectedRunId,release,Request.Form["topic"],Request.Form["include"]=="1",Request.Form["reason"]);
+                    AccountingMessage="Disclosure profile saved. Review the applicable content in Publication preview.";
+                    return;
+                }
                 if(action=="assets")
                 {
                     NORMMappingManagement.SaveAssets(selectedRunId,release,prior,Request.Form["register"]);
@@ -416,6 +422,11 @@ namespace CPlatform.NORM
             {
                 var assets=NORMAssets.Load(releaseId,fy,runId,comparativeRun);
                 payload["assets"]=assets;
+                payload["scope"]=NORMReportingFramework.CapabilityDefinitions().Select(d=>new {
+                    code=d.Code,label=d.Label,detail=d.Detail,
+                    selected=profile.Requirements.ContainsKey(d.Code)?(bool?)profile.Requirements[d.Code]:null,
+                    reason=profile.Rationales.ContainsKey(d.Code)?profile.Rationales[d.Code]:null
+                }).ToArray();
                 foreach(var period in assets)
                     AddEnhancementValidation(validations,"PPE_"+period.year,"FY"+period.year+" · Asset movements","Blocking",period.issues.Count==0?"Pass":"Fail",String.Join(". ",period.issues));
                 var choices=NORMReconciliationDecision.Load(runId,releaseId,equityPeriods);

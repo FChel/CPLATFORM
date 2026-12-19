@@ -162,12 +162,16 @@ public static class NORMNarrativeBlocks
             if (!String.IsNullOrEmpty(section) && sections.Add(section))
                 values.Add(new Destination { Kind = "Section", Key = section, Label = "Section " + section + " · " + NORMHelper.Str(row, "SectionTitle") });
             string reference = NORMHelper.Str(row, "NoteRef");
-            if (String.IsNullOrWhiteSpace(reference)) continue;
+            if (String.IsNullOrWhiteSpace(reference)) reference = "Other";
             string key = NORMHelper.Str(row, "DisclosureCode");
             string label = reference + " · " + NORMHelper.Str(row, "DisclosureTitle");
             values.Add(new Destination { Kind = "Note", Key = key, Label = "Note " + label });
             values.Add(new Destination { Kind = "Schedule", Key = key, Label = "Table or schedule " + label });
         }
+        foreach(var d in NORMReportingFramework.CapabilityDefinitions())
+            values.Add(new Destination{Kind="Note",Key="PROFILE_"+d.Code,Label="Additional disclosure · "+d.Label});
+        values.Add(new Destination{Kind="Schedule",Key="MANUAL_KMP",Label="Key management personnel"});
+        values.Add(new Destination{Kind="Schedule",Key="MANUAL_MATURITY",Label="Current / non-current classification"});
         return values;
     }
 

@@ -71,6 +71,23 @@
         .ppe input {width:7em;text-align:right}
         .ppe .subtotal {font-weight:bold;background:#eef5f5}
         #assetRegister summary {cursor:pointer;font-weight:bold;padding:.6em}
+        #publicationTools {background:white;max-width:1120px;margin:0 auto;padding:10px}
+        #publicationTools button {padding:8px;cursor:pointer}
+        #publicationTools summary,.editText summary {cursor:pointer;color:#175c48;padding:.6em;font-weight:bold}
+        #scope details {margin-left:1em}
+        .editText iframe {display:block;width:100%;height:680px;border:1px solid #becfcb}
+        .preview08 #normApp,.preview08 #scope {display:none!important}
+        .preview08 #printBook {display:block!important;max-width:860px;margin:auto}
+        .preview08 .norm-print-page {padding:3em;background:white;margin:1em 0}
+        .preview08 .norm-print-draft {color:#812c25}
+        @media print{
+          body:has(#publicationTools) form> :not(#printBook),#publicationTools {display:none!important}
+          body:has(#publicationTools) #printBook {display:block!important}
+          #printBook .ppe {font:9pt Arial}
+          #printBook tr {break-inside:avoid}
+          #printBook h1 {font-size:15pt}
+          #printBook h2,#printBook h3 {break-after:avoid}
+        }
         </style>
     <% } %>
 <style>
@@ -219,7 +236,7 @@
     <div id="printBook" class="norm-print-book" aria-hidden="true"></div>
 
     <script>window.NORM_DATA = <%= NormDataJson %>;</script>
-    <script src="../js/norm.js?v=AR08.1"></script>
+    <script src="../js/norm.js?v=AR08.2"></script>
 </form>
 </body>
 </html>
