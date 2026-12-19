@@ -79,7 +79,7 @@ public static class NORMEntityProfile
         "Defence|Defence and Veterans' Service Commission|NCE|||\n" +
         "Defence|Army and Air Force Canteen Service (Frontline Defence Services)|CCE|||\n" +
         "Defence|Australian Military Forces Relief Trust Fund|CCE|||\n" +
-        "Defence|Defence Housing Australia|CCE|||\n" +
+        "Defence|Defence Housing Australia|CCE||Y|\n" +
         "Defence|Royal Australian Air Force Veterans' Residences Trust Fund|CCE|||\n" +
         "Defence|Royal Australian Air Force Welfare Trust Fund|CCE|||\n" +
         "Defence|Royal Australian Navy Central Canteens Board|CCE|||\n" +
@@ -91,7 +91,7 @@ public static class NORMEntityProfile
         "Education|Australian Research Council|NCE|||\n" +
         "Education|Tertiary Education Quality and Standards Agency|NCE|||\n" +
         "Education|Australian Curriculum, Assessment and Reporting Authority|CCE|||\n" +
-        "Education|Australian National University|CCE|||\n" +
+        "Education|Australian National University|CCE||Y|\n" +
         "Education|Australian Institute for Teaching and School Leadership Limited|COMPANY|||\n" +
         "Employment and Workplace Relations|Department of Employment and Workplace Relations|NCE|||\n" +
         "Employment and Workplace Relations|Asbestos and Silica Safety and Eradication Agency|NCE|||\n" +
@@ -101,15 +101,15 @@ public static class NORMEntityProfile
         "Employment and Workplace Relations|Safe Work Australia|NCE|||\n" +
         "Employment and Workplace Relations|Seafarers Safety, Rehabilitation and Compensation Authority (Seacare Authority)|NCE|||\n" +
         "Employment and Workplace Relations|Coal Mining Industry (Long Service Leave Funding) Corporation|CCE|||\n" +
-        "Employment and Workplace Relations|Comcare|CCE|||\n" +
+        "Employment and Workplace Relations|Comcare|CCE||Y|\n" +
         "Finance|Department of Finance|NCE|||\n" +
         "Finance|Australian Electoral Commission|NCE|||\n" +
         "Finance|Digital Transformation Agency|NCE|||\n" +
-        "Finance|Future Fund Management Agency|NCE|||\n" +
+        "Finance|Future Fund Management Agency|NCE||Y|\n" +
         "Finance|Independent Parliamentary Expenses Authority|NCE|||\n" +
         "Finance|Parliamentary Workplace Support Service|NCE|||\n" +
         "Finance|Services Australia|NCE|||\n" +
-        "Finance|Commonwealth Superannuation Corporation (CSC)|CCE|||\n" +
+        "Finance|Commonwealth Superannuation Corporation (CSC)|CCE||Y|\n" +
         "Finance|ASC Pty Ltd|COMPANY|||\n" +
         "Finance|Australian Naval Infrastructure Pty Ltd|COMPANY|||\n" +
         "Finance|CEA Technologies Pty Limited|COMPANY|||\n" +
@@ -117,7 +117,7 @@ public static class NORMEntityProfile
         "Foreign Affairs and Trade|Australian Centre for International Agricultural Research (ACIAR)|NCE|||\n" +
         "Foreign Affairs and Trade|Australian Secret Intelligence Service|NCE|||\n" +
         "Foreign Affairs and Trade|Australian Trade and Investment Commission (Austrade)|NCE|||\n" +
-        "Foreign Affairs and Trade|Export Finance and Insurance Corporation (EFIC, Export Finance Australia)|CCE|||\n" +
+        "Foreign Affairs and Trade|Export Finance and Insurance Corporation (EFIC, Export Finance Australia)|CCE||Y|\n" +
         "Foreign Affairs and Trade|Tourism Australia|CCE|||\n" +
         "Health, Disability and Ageing|Department of Health, Disability and Ageing|NCE|||\n" +
         "Health, Disability and Ageing|Aged Care Quality and Safety Commission|NCE|||\n" +
@@ -164,7 +164,7 @@ public static class NORMEntityProfile
         "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Australian Film, Television and Radio School|CCE|||\n" +
         "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Australian Maritime Safety Authority|CCE|||\n" +
         "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Australian National Maritime Museum|CCE|||\n" +
-        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Australian Postal Corporation|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Australian Postal Corporation|CCE||Y|\n" +
         "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Australian Sports Commission (Australian Institute of Sport)|CCE|||\n" +
         "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Civil Aviation Safety Authority|CCE|||\n" +
         "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Creative Australia|CCE|||\n" +
@@ -214,7 +214,7 @@ public static class NORMEntityProfile
         "Treasury|Australian Bureau of Statistics|NCE|||\n" +
         "Treasury|Australian Competition and Consumer Commission (ACCC)|NCE|||\n" +
         "Treasury|Australian Financial Security Authority|NCE|||\n" +
-        "Treasury|Australian Office of Financial Management (AOFM)|NCE|||\n" +
+        "Treasury|Australian Office of Financial Management (AOFM)|NCE||Y|\n" +
         "Treasury|Australian Prudential Regulation Authority (APRA)|NCE|||\n" +
         "Treasury|Australian Securities and Investments Commission (ASIC)|NCE|||\n" +
         "Treasury|Australian Taxation Office|NCE|||\n" +
@@ -225,14 +225,29 @@ public static class NORMEntityProfile
         "Treasury|Productivity Commission|NCE|||\n" +
         "Treasury|Royal Australian Mint|NCE|||\n" +
         "Treasury|Australian Reinsurance Pool Corporation|CCE|||\n" +
-        "Treasury|Housing Australia|CCE|||\n" +
-        "Treasury|Reserve Bank of Australia|CCE|||\n" +
+        "Treasury|Housing Australia|CCE||Y|\n" +
+        "Treasury|Reserve Bank of Australia|CCE||Y|\n" +
         "Veterans' Affairs|Department of Veterans' Affairs|NCE|||\n" +
         "Veterans' Affairs|Australian War Memorial|CCE|||\n" +
         "Parliamentary Departments|Department of the House of Representatives|NCE|||\n" +
         "Parliamentary Departments|Department of Parliamentary Services|NCE|||\n" +
         "Parliamentary Departments|Department of the Senate|NCE|||\n" +
         "Parliamentary Departments|Parliamentary Budget Office|NCE|||\n";
+
+    // FRR section 18(4): entity-specific matters that need Tier 1 disclosures (compilation 15 December 2026).
+    private static readonly Dictionary<string, string> PartialTier1 = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        { "Airservices Australia", "defined benefit superannuation, financial instruments and fair value (AASB 7, 13, 119)" },
+        { "Clean Energy Finance Corporation", "financial instruments and fair value (AASB 7, 13)" },
+        { "Department of Climate Change, Energy, the Environment and Water", "administered financial assets, financial instruments and fair value (AASB 7, 13)" },
+        { "Department of Defence", "administered defined benefit superannuation (AASB 119)" },
+        { "Department of Education", "administered financial assets, financial instruments and fair value (AASB 7, 13)" },
+        { "Department of Employment and Workplace Relations", "administered financial assets, financial instruments and fair value (AASB 7, 13)" },
+        { "Department of Finance", "administered defined benefit superannuation, investments, financial instruments and fair value (AASB 7, 13, 119)" },
+        { "Department of Foreign Affairs and Trade", "administered financial assets, financial instruments and fair value, plus non-financial assets and fair value (AASB 7, 12, 13, 116)" },
+        { "Department of Infrastructure, Transport, Regional Development, Communications, Sport and the Arts", "administered financial assets, financial instruments and fair value (AASB 7, 13)" },
+        { "Department of the Treasury", "administered financial instruments, investments and fair value (AASB 7, 12, 13)" }
+    };
 
     private static List<RegisterEntry> cache;
 
@@ -305,9 +320,11 @@ public static class NORMEntityProfile
         p.Tier = r.Tier1 == true ? 1 : 2;
         p.Why.Add(r.Tier1 == true
             ? "Tier 1: listed in section 18 of the Financial Reporting Rule."
-            : r.Tier1 == false
-                ? "Tier 2 (Simplified Disclosures): not on the Tier 1 list in section 18 of the Financial Reporting Rule. It may opt up to Tier 1."
-                : "Tier 2 (Simplified Disclosures) is the default under section 18 of the Financial Reporting Rule. Check the Tier 1 list there before confirming.");
+            : "Tier 2 (Simplified Disclosures): not one of the ten entities that section 18(3) of the Financial Reporting Rule puts on Tier 1 (compilation of 15 December 2026). It may choose Tier 1.");
+        string partial;
+        if (PartialTier1.TryGetValue(r.Name, out partial))
+            p.Why.Add("Section 18(4) also requires Tier 1 disclosures for: " + partial + ".");
+        p.Why.Add("All entities apply Tier 1 for AASB 16 Leases (section 18(2)).");
         p.Administered = r.Administered.HasValue ? r.Administered.Value : r.Type == "NCE";
         p.Why.Add(r.Administered.HasValue
             ? (p.Administered ? "Has administered items: administered programs in its Portfolio Budget Statements." : "No administered items in its Portfolio Budget Statements.")
@@ -442,6 +459,9 @@ public static class NORMEntityProfile
         Group(html, "Notes", notes.ToArray(),
             p.Tier == 2 ? "Tier 2: Simplified Disclosures under AASB 1060 apply, so several notes carry fewer disclosures. Notes judged not material can be switched off with a reason at step 5."
                         : "Tier 1: full disclosures. Notes judged not material can be switched off with a reason at step 5.");
+        string partialTier;
+        if (p.Tier == 2 && PartialTier1.TryGetValue(p.Name ?? "", out partialTier))
+            html.Append("<p class=\"norm-pack-forms\">Tier 1 disclosures still apply to: ").Append(Enc(partialTier)).Append(" (section 18(4)).</p>");
         html.Append("<p class=\"norm-pack-forms\">Finance PRIMA forms: <strong>").Append(p.Type == "COMPANY" ? "not applicable (Corporations Act)" : "Tier " + p.Tier)
             .Append("</strong>. The structure follows RMG 125 and the PRIMA forms; check against the current year's release.</p>");
         return html.Append("</div>").ToString();
