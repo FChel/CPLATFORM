@@ -461,6 +461,7 @@ namespace CPlatform.NORM
                 var assets=snapshot!=null && snapshot.Assets!=null?snapshot.Assets:NORMAssets.Load(releaseId,fy,runId,comparativeRun);
                 payload["assets"]=assets;
                 payload["publication"]=NORMPublication.Payload(releaseId);
+                if(snapshot!=null)payload["amounts"]=snapshot.Amounts;
                 payload["zeroDetails"]=NORMHelper.Query("SELECT LineCode FROM dbo.tblNORM_LineResult WHERE CalculationRunId IN (@r,@p) AND IsDeactivated=0 GROUP BY LineCode HAVING COUNT(*)=2 AND COUNT(DISTINCT CalculationRunId)=2 AND SUM(CASE WHEN ComputedAmount=0 AND ReportedAmount=0 THEN 1 ELSE 0 END)=2",NORMHelper.P("@r",runId),NORMHelper.P("@p",comparativeRun)).AsEnumerable().Select(x=>NORMHelper.Str(x,"LineCode")).ToArray();
                 payload["scope"]=NORMReportingFramework.CapabilityDefinitions().Select(d=>new {
                     code=d.Code,label=d.Label,detail=d.Detail,

@@ -334,3 +334,10 @@ body.norm-page :is(button,input[type=submit],input[type=button],.norm-button):di
  #printBook.annual .contents {break-after:page}
  #printBook.annual:before {position:fixed;right:0;top:-9mm;content:"DRAFT";font:bold 8pt Arial}
 }
+
+.extraEditor fieldset {border:1px solid #bbcbd1;margin:.6em 0;padding:.7em}
+.extraEditor select {max-width:75%}
+.extraEditor label {display:inline-block;margin:.25em}
+.extraEditor .working table {width:100%}
+.extraEditor .working td {text-align:right}
+.extraEditor .working th {text-align:left}

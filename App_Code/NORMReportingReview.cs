@@ -70,6 +70,8 @@ public static class NORMReportingReview
         public List<NORMReportingFramework.Disclosure> Notes;
         public List<NORMDisclosureCompleteness.Finding> Checks;
         public NORMAssets.Period[] Assets;
+        internal List<NORMManualEntry.Schedule> Schedules=new List<NORMManualEntry.Schedule>();
+        public Dictionary<string,decimal?[]> Amounts;
         public NORMEquity.Period[] Periods;
         public List<NORMReconciliationDecision> Choices;
         public List<string> Figures=new List<string>();
@@ -283,6 +285,7 @@ public static class NORMReportingReview
                     Unit = "AUD thousands", Value = line.ReportedAmount ?? line.Amount, Original = "Comparative: " + Number(line.Prior) });
         }
         var schedule = pilot.Schedule;
+        if(schedule!=null)view.Schedules.Add(schedule);
         if (schedule != null)
         {
             result.Preparers.UnionWith(NORMManualEntry.ReviewPreparers(schedule,view.Rolled));
@@ -470,7 +473,12 @@ public static class NORMReportingReview
         var assets=NORMAssets.Load(v.Release,v.Year,v.Run,prior);
         v.Assets=assets;
         var template=NORMPublication.Load(v.Release);
-        if(template.Length>0) manifest.AddRange(new object[]{"Publication",template});
+        v.Amounts=NORMPublication.Sources(v,lines,notes,periods,assets,adoption.Rows.Count>0);
+        if(template.Length>0){
+            var layout=Serializer().Deserialize<NORMPublication.Layout>(template);
+            NORMPublication.CheckLinks(layout,v.Amounts,v.Blockers,v.Year);
+            manifest.AddRange(new object[]{"Publication",template,"Reported amounts",v.Amounts.OrderBy(k=>k.Key,StringComparer.Ordinal).ToArray()});
+        }
         manifest.Add(assets);
         foreach(var asset in assets){
             if(asset.issues.Count>0) v.Blockers.Add("FY"+asset.year+" · Asset movements · "+String.Join(". ",asset.issues));

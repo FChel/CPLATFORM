@@ -22,3 +22,10 @@ assert.equal(book.publishedNote("2.2A-assets",structure),"7.1");
 assert(book.ordered(structure).some(x=>x.depth===2&&x.item.title==="Sites"));
 assert(!book.ordered(structure).some(x=>x.item.key==="NI_IS_REV_INT"));
 assert(!JSON.stringify(book.settings(structure)).includes('"source"'));
+
+const links=[{key:"land",values:[440,440]},{key:"building",values:[104,139]}];
+const extra={rows:[{kind:"group"},{kind:"linked",links:["land","building"]},{kind:"subtotal"},{kind:"manual",current:1547,prior:1629},{kind:"total"}]};
+let calculated=()=>book.supplement(extra,links).map(x=>x.pair);
+assert.deepEqual(calculated()[2],[544,579]);assert.deepEqual(calculated()[4],[2091,2208]);
+links[0].values[0]=500;assert.equal(calculated()[4][0],2151);
+links.pop();assert.deepEqual(calculated()[4],[null,null]);

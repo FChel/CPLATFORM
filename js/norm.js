@@ -1542,6 +1542,66 @@
       return d.note===note.note;
     });
   }
+  function supplementTable(d,items,live){
+    var sources=NORMBook.sources(data,items),headers=[data.meta.yearCurrent,data.meta.yearPrior];
+    var classified=d.fairValue||d.rows.some(function(r){return r.classification||r.priorClass;});
+    if(classified)headers=["Class "+headers[0],headers[0],"Class "+headers[1],headers[1]];
+    var html=NORMBook.supplement(d,sources).map(function(result){
+      var row=result.row,p=result.pair;
+      if(!p)return '<tr class="group"><th colspan="'+(headers.length+1)+'">'+esc(row.label)+'</th></tr>';
+      var total=["total","subtotal"].includes(row.kind);
+      if(!live&&d.suppress&&NORMBook.zero(p,total||!row.optional))return "";
+      return '<tr class="'+(total?row.kind:"detail")+'"><th>'+esc(row.label)+'</th>'+p.map(function(v,i){
+        return (classified?'<td class="norm-note">'+esc(total?"":(i?row.priorClass:row.classification)||(d.fairValue?"Missing":""))+'</td>':"")+'<td>'+NORMBook.amount(v,Number.isInteger(v)?0:3)+'</td>';
+      }).join("")+'</tr>';
+    }).join("");
+    return financialTable(headers,html);
+  }
+  function tableEditor(host,d,items,touch){
+    var choices=NORMBook.sources(data,items);
+    function draw(){
+      host.innerHTML='<p>Choose one or more reported amounts per row. All values are A$’000. Enter a manual amount only when no suitable source exists. Subtotal sums details since the preceding group or subtotal. Total sums all details once.</p>'+
+        '<label><input type="checkbox" class="fair" '+(d.fairValue?"checked":"")+'> Fair value measurement · require separate classifications for both years</label>'+
+        d.rows.map(function(row,index){
+          function input(k,label,type){
+            return '<label>'+label+' <input data-field="'+k+'" type="'+(type||"text")+'" '+(type==="number"?'step="0.001" required':'maxlength="180"')+' value="'+esc(row[k])+'"></label>';
+          }
+          var linked=row.kind==="linked",detail=linked||row.kind==="manual";
+          return '<fieldset data-row-index="'+index+'"><legend>'+esc(row.kind)+'</legend>'+input("label","Description")+
+            (linked?'<div>'+row.links.map(function(key,i){
+              return '<select aria-label="Linked amount" data-link="'+i+'"><option value="">Select amount</option>'+choices.map(function(o){return '<option value="'+esc(o.key)+'" '+(key===o.key?"selected":"")+'>'+esc(o.label)+'</option>';}).join("")+'</select><button type="button" data-remove="'+i+'">Remove source</button>';
+            }).join("")+'<button type="button" data-act="link">Add source</button></div>':row.kind==="manual"?input("current","Current","number")+input("prior","Comparative","number")+input("source","Source and reason"):"")+
+            (detail?input("classification","Current classification")+input("priorClass","Comparative classification")+'<label><input type="checkbox" data-field="optional" '+(row.optional?"checked":"")+'> Optional detail</label>':"")+
+            '<button type="button" data-act="up">Up</button><button type="button" data-act="down">Down</button><button type="button" data-act="remove">Remove row</button></fieldset>';
+        }).join("")+'<div>'+["group","linked","manual","subtotal","total"].map(function(k){return '<button type="button" data-new="'+k+'">Add '+k+'</button>';}).join("")+'</div><div class="working"></div>';
+      update();
+    }
+    function update(){host.querySelector(".working").innerHTML=supplementTable(d,items,true);}
+    host.oninput=function(e){
+      var el=e.target;
+      if(el.classList.contains("fair"))d.fairValue=el.checked;
+      else{
+        var row=d.rows[el.closest("fieldset").dataset.rowIndex];
+        if(el.dataset.link!=null)row.links[el.dataset.link]=el.value;
+        else row[el.dataset.field]=el.type==="number"?el.value===""?null:el.valueAsNumber:el.type==="checkbox"?el.checked:el.value;
+      }
+      touch();update();
+    };
+    host.onclick=function(e){
+      var b=e.target.closest("button");if(!b)return;
+      var kind=b.dataset.new;
+      if(kind)d.rows.push({kind:kind,label:"",links:kind==="linked"?[""]:[]});
+      else{
+        var i=Number(b.closest("fieldset").dataset.rowIndex),action=b.dataset.act;
+        if(action==="link")d.rows[i].links.push("");
+        else if(b.dataset.remove!=null)d.rows[i].links.splice(Number(b.dataset.remove),1);
+        else if(action==="remove")d.rows.splice(i,1);
+        else {var next=i+(action==="up"?-1:1);if(d.rows[next])d.rows.splice(next,0,d.rows.splice(i,1)[0]);}
+      }
+      touch();draw();
+    };
+    draw();
+  }
   function structureEditor(tools){
     var items=NORMBook.hierarchy(data);
     var box=document.createElement("details");
@@ -1565,6 +1625,12 @@
           '</div>'+(data.publication.layout.items.some(function(x){return x.key===d.key;})&&(group||d.kind==="extra")?editText(group?"Section|"+d.key.replace(/^section:/,""):"Note|"+d.key,d.title):"")+'<div class="extraEditor"></div></details>';
       }).join("");
     }
+    list.addEventListener("toggle",function(e){
+      var part=e.target;
+      if(!part.open||!part.hasAttribute("data-index"))return;
+      var d=items[part.dataset.index],host=part.querySelector(".extraEditor");
+      if(d.kind==="extra"&&!host.hasChildNodes())tableEditor(host,d,items,function(){dirty=true;});
+    },true);
     display();
     box.addEventListener("input",function(e){
       var el=e.target,k=el.dataset.prop;if(!k)return;
@@ -1582,6 +1648,9 @@
     byId("saveLayout").onclick=function(){
       var invalid=Array.from(list.querySelectorAll("input,select")).find(function(e){return !e.validity.valid;});
       if(invalid){invalid.closest("details").open=true;invalid.reportValidity();return;}
+      for(var table of items.filter(function(x){return x.kind==="extra"&&x.include;})){
+        if(NORMBook.supplement(table,NORMBook.sources(data,items)).some(function(r){return r.pair&&r.pair.some(function(x){return x==null;});}))return alert("Check missing sources and empty totals in "+table.title);
+      }
       if(pendingChanges.length)return alert("Recalculate financial changes before saving the layout.");
       dirty=false;
       postAccounting("layout",{version:data.publication.version,layout:JSON.stringify({items:NORMBook.settings(items)})});
@@ -1800,6 +1869,7 @@
         html='<p>'+(s.code==="SOFP"?"As at":"For the year ended")+' 30 June '+data.meta.yearCurrent+'</p>'+narrativeBlocks("Statement",k,"Before")+financialTable(["Notes"].concat(years),body)+narrativeBlocks("Statement",k,"After");
       }
       if(d.kind==="note")html+=noteTable(d)+(d.source.narrative?'<p>'+esc(d.source.narrative).replace(/\n/g,"<br>")+'</p>':"");
+      if(d.kind==="extra")html+=supplementTable(d,items,false);
       if(d.kind==="asset")html+=data.assets.filter(function(p){return !p.adopted;}).map(function(p){return assetTable(p,false,false,d.suppress);}).join("");
       if(!group)html+=blocks(d,"After");
       if(d.contents)toc.push('<li style="padding-left:'+depth*1.3+'em"><a href="#'+anchor+'">'+esc(title)+'</a></li>');

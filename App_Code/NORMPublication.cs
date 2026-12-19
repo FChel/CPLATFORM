@@ -11,7 +11,86 @@ public static class NORMPublication
     public sealed class Item {
         public string key,title,number,parent,kind;
         public int order;
-        public bool contents,include,page,suppress;
+        public bool contents,include,page,suppress,fairValue;
+        public Row[] rows;
+    }
+    public sealed class Row {
+        public string kind,label,classification,priorClass,source;
+        public string[] links;
+        public decimal? current,prior;
+        public bool optional;
+    }
+    public static Dictionary<string,decimal?[]> Sources(NORMReportingReview.View v,System.Data.DataTable lines,
+        List<NORMReportingFramework.Disclosure> notes,NORMEquity.Period[] periods,NORMAssets.Period[] assets,bool external){
+        var map=new Dictionary<string,decimal?[]>();
+        foreach(System.Data.DataRow line in lines.Rows){
+            string code=NORMHelper.Str(line,"LineCode");
+            int index=NORMHelper.Int(line,"CalculationRunId")==v.Run?0:1;
+            string id="face:"+NORMHelper.Str(line,"StatementCode")+":"+code;
+            if(!map.ContainsKey(id))map[id]=new decimal?[2];
+            if(!line.IsNull("ReportedAmount")){
+                decimal value=NORMHelper.Dec(line,"ReportedAmount");
+                if(id.StartsWith("face:SCF:") && (index==0||!external) && (code.Contains("_USE_")||code.EndsWith("_USE")))value=-value;
+                map[id][index]=value;
+            }
+        }
+        foreach(var period in periods)
+            foreach(var line in period.Lines){
+                string k="face:SOCE:"+line.Key;
+                if(!map.ContainsKey(k))map[k]=new decimal?[2];
+                map[k][period.Run==v.Run?0:1]=line.Value.Reported;
+            }
+        foreach(var note in notes.Where(n=>n.Required)){
+            string k="note:"+note.Code;
+            map[k]=new[]{note.ReportedAmount,note.PriorAmount};
+            foreach(var g in note.Lines.Where(l=>!String.IsNullOrWhiteSpace(l.SourceLineCode)).GroupBy(l=>l.SourceLineCode).Where(g=>g.Count()==1)){
+                var l=g.First();
+                map[k+":"+g.Key]=new[]{l.ReportedAmount,l.Prior};
+            }
+        }
+        foreach(var schedule in v.Schedules){
+            foreach(var row in schedule.Layout.Rows){
+                decimal?[] pair=new decimal?[2];
+                int i=0;
+                foreach(var cells in new[]{schedule.Current,schedule.Prior}){
+                    var cell=cells[row.Key];
+                    if(String.IsNullOrEmpty(cell.Issue)&&!(schedule.Layout.Splits??new NORMManualEntry.Split[0]).Any(x=>x.Entered==row.Key && NORMManualEntry.FailedSplit(cells[x.Residual])))
+                        pair[i]=cell.Presented*schedule.Layout.UnitFactor/1000m;
+                    i++;
+                }
+                map["manual:"+schedule.Code+":"+row.Key]=pair;
+            }
+        }
+        foreach(string k in new[]{"opening","purchases","construction","acquisition","disposal","depreciation","impairment","movement","closing","cash"}){
+            for(int i=0;i<=3;i++){
+                int column=i;
+                map["asset:"+k+":"+i]=assets.Select(a=>{
+                    int?[] values;
+                    if(!a.rows.TryGetValue(k,out values))return (decimal?)null;
+                    return column<3?(decimal?)values[column]:values.Any(x=>!x.HasValue)?null:(decimal?)values.Sum();
+                }).ToArray();
+            }
+        }
+        return map;
+    }
+    static void CheckRows(Item d){
+        if(d.kind!="extra")return;
+        Check(d.rows!=null && d.rows.Length<=120 && (!d.include||d.rows.Any(x=>x!=null && (x.kind=="linked"||x.kind=="manual"))),"Add a linked or manual detail to "+d.title+" or exclude the table.");
+        foreach(var row in d.rows){
+            Check(row!=null&&!String.IsNullOrWhiteSpace(row.label)&&row.label.Length<=180&&new[]{"group","linked","manual","subtotal","total"}.Contains(row.kind),"Use a labelled detail, heading or total.");
+            if(row.kind=="linked")Check(row.links!=null&&row.links.Length>0&&row.links.Distinct().Count()==row.links.Length&&row.links.All(k=>!String.IsNullOrEmpty(k)&&k.Length<=300),"Select distinct financial sources for "+row.label+".");
+            if(row.kind=="manual")Check(row.current.HasValue&&row.prior.HasValue&&!String.IsNullOrWhiteSpace(row.source),"Enter both manual amounts and the source for "+row.label+".");
+            if(d.fairValue&&(row.kind=="linked"||row.kind=="manual"))Check(!String.IsNullOrWhiteSpace(row.classification)&&!String.IsNullOrWhiteSpace(row.priorClass),"Confirm both measurement classifications for "+row.label+".");
+        }
+    }
+    internal static void CheckLinks(Layout layout,Dictionary<string,decimal?[]> sources,List<string> issues,int year){
+        foreach(var d in layout.items.Where(x=>x.include&&x.kind=="extra")){
+            foreach(var row in d.rows){
+                if(row.kind=="linked"&&row.links.Any(k=>!sources.ContainsKey(k)||sources[k].Any(x=>!x.HasValue)))
+                    issues.Add(d.title+" · "+row.label+" · replace missing links or complete both periods.");
+                if(layout.year!=year&&(row.kind=="manual"||d.fairValue))issues.Add(d.title+" · review amounts and classifications for the new reporting year.");
+            }
+        }
     }
     public sealed class Layout {
         public int year;
@@ -38,6 +117,7 @@ public static class NORMPublication
         var keys=new HashSet<string>();
         foreach(var d in layout.items){
             Check(d!=null && !String.IsNullOrWhiteSpace(d.key) && d.key.Length<=150 && keys.Add(d.key) && !String.IsNullOrWhiteSpace(d.title) && d.title.Length<=180 && (d.number??"").Length<=24 && d.order>=0 && d.order<=99999,"Check titles, numbering and sequence. Each entry needs its own position identifier.");
+            CheckRows(d);
             Check(new[]{"section","sub","face","note","asset","extra","overview","topic"}.Contains(d.kind),"Unknown publication entry.");
         }
         foreach(var d in layout.items.Where(x=>!String.IsNullOrEmpty(x.parent))){

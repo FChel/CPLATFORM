@@ -98,11 +98,51 @@ var NORMBook=(function(){
   }
   function settings(items){
     return items.map(function(x){
-      var out={};["key","kind","title","number","parent","order","contents","page","include","suppress","rows"].forEach(function(k){out[k]=x[k];});
+      var out={};["key","kind","title","number","parent","order","contents","page","include","suppress","fairValue","rows"].forEach(function(k){out[k]=x[k];});
       return out;
     });
   }
   function heading(d){return [d.number,d.title].filter(Boolean).join(" ");}
-  return {hierarchy:hierarchy,ordered:ordered,settings:settings,heading:heading,sum:sum,movement:movement,amount:amount,zero:zero,notes:notes,publishedNote:publishedNote};
+  function sources(data,items){
+    var out=[],seen=new Set();
+    function add(key,label){
+      if(!seen.has(key)&&data.amounts&&data.amounts[key]){
+        out.push({key:key,label:label,values:data.amounts[key]});seen.add(key);
+      }
+    }
+    items.forEach(function(d){
+      if(!d.include)return;
+      if(d.kind==="face")d.source.rows.forEach(function(r){
+        if(r.code&&!["CF_CSH_RECON","CF_CSH_CHANGE","EQU_RES_PRECISION"].includes(r.code))add(d.key+":"+r.code,d.title+" · "+r.label);
+      });
+      if(d.kind==="note"){
+        var prefix=heading(d)+" · ",id="note:"+d.key;
+        add(id,prefix+"Total");
+        (d.source.lines||[]).forEach(function(l){if(l.key)add(id+":"+l.key,prefix+l.label);});
+        if(d.source.manualSchedule)d.source.manualSchedule.rows.forEach(function(l){add("manual:"+d.key.slice(7)+":"+l.key,prefix+l.label);});
+      }
+    });
+    var names={opening:"Opening",purchases:"Additions",construction:"Work in progress additions",acquisition:"Other acquisitions",disposal:"Disposals",depreciation:"Depreciation",impairment:"Impairment",movement:"Movements",closing:"Closing",cash:"Cash purchases"};
+    Object.keys(names).forEach(function(k){
+      ["Land","Buildings","Plant and equipment","Total"].forEach(function(label,i){add("asset:"+k+":"+i,"Assets · "+names[k]+" · "+label);});
+    });
+    return out;
+  }
+  function supplement(d,sourceList){
+    var values=new Map(sourceList.map(function(s){return [s.key,s.values];})),group=[],all=[];
+    return (d.rows||[]).map(function(r){
+      if(r.kind==="group"){group=[];return {row:r};}
+      var pair=[0,1].map(function(i){
+        if(r.kind==="manual")return i===0?r.current:r.prior;
+        if(r.kind==="linked")return r.links.length?sum(r.links.map(function(k){var v=values.get(k);return v?v[i]:null;})):null;
+        var rows=r.kind==="total"?all:group;
+        return rows.length?sum(rows.map(function(v){return v[i];})):null;
+      });
+      if(r.kind==="manual"||r.kind==="linked"){group.push(pair);all.push(pair);}
+      if(r.kind==="subtotal")group=[];
+      return {row:r,pair:pair};
+    });
+  }
+  return {sources:sources,supplement:supplement,hierarchy:hierarchy,ordered:ordered,settings:settings,heading:heading,sum:sum,movement:movement,amount:amount,zero:zero,notes:notes,publishedNote:publishedNote};
 }());
 if(typeof module!=="undefined")module.exports=NORMBook;
