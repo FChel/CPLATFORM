@@ -66,8 +66,7 @@ namespace CPlatform.NORM
             using (ExcelPackage package = BuildWorkbook(run, mappings))
             {
                 byte[] content = package.GetAsByteArray();
-                string fileName = "NORM_FY" + NORMHelper.Int(run, "FinancialYear").ToString(CultureInfo.InvariantCulture) +
-                    "_Run_" + runId.ToString(CultureInfo.InvariantCulture) + "_Account_Mapping.xlsx";
+                string fileName = NORMDownloads.Run(runId,"GL_Mapping",".xlsx");
                 context.Response.Clear();
                 context.Response.ContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
                 context.Response.AddHeader("Content-Disposition", "attachment; filename=\"" + fileName + "\"");

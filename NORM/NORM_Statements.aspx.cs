@@ -223,7 +223,7 @@ namespace CPlatform.NORM
                     sheet.View.FreezePanes(2,3);
                     Response.Clear();
                     Response.ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-                    Response.AddHeader("Content-Disposition","attachment; filename=References-"+release+".xlsx");
+                    Response.AddHeader("Content-Disposition","attachment; filename="+NORMDownloads.Release(release,true));
                     Response.BinaryWrite(book.GetAsByteArray());
                     Response.End();
                 }
@@ -356,6 +356,7 @@ namespace CPlatform.NORM
             Dictionary<string, decimal> priorFigures = NORMStartOfYearSetup.LoadPriorActualFigures(entityCode, fy);
             Dictionary<string, decimal> priorAssetMovements = NORMStartOfYearSetup.LoadPriorAssetMovementFigures(entityCode, fy);
             meta["runId"] = runId;
+            meta["statementFile"] = NORMDownloads.Name(NORMHelper.Str(context,"EntityCode"),fy,"Financial_Statements","Draft","Run"+runId,"");
             meta["runGuid"] = Convert.ToString(context["RunGuid"]);
             meta["fingerprint"] = NORMHelper.Str(context, "InputFingerprint");
             meta["importId"] = importId;

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 class Check {
     public static void Main(){
+        if(NORMDownloads.Name("DOOR",2025,"GL Mapping","","v 2",".xlsx")!="DOOR_FY2025_GL_Mapping_v_2.xlsx")throw new Exception("Filename");
         string text=File.ReadAllText("tools/tests/AR084/Suppliers.html");
         string clean=NORMNarrativeBlocks.Sanitize(text);
         if(clean!=NORMNarrativeBlocks.Sanitize(clean) || !clean.Contains("“") || !clean.Contains("<u>") || clean.Contains("style="))throw new Exception("Round trip");

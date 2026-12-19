@@ -101,8 +101,7 @@ namespace CPlatform.NORM
             using (ExcelPackage package = BuildWorkbook(model))
             {
                 byte[] content = package.GetAsByteArray();
-                string fileName = SafeFileName(model.Entity) + "_FY" + model.Year.ToString(CultureInfo.InvariantCulture) +
-                    "_Financial_Statements_Run_" + runId.ToString(CultureInfo.InvariantCulture) + ".xlsx";
+                string fileName = NORMDownloads.Run(runId,"Financial_Statements",".xlsx");
                 context.Response.Clear();
                 context.Response.ContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
                 context.Response.AddHeader("Content-Disposition", "attachment; filename=\"" + fileName + "\"");

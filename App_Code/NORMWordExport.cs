@@ -65,7 +65,7 @@ public class NORM_WordExport : IHttpHandler
             ? NORMAdministeredStatements.Load(runId, releaseId, NORMHelper.Str(header, "EntityCode")) : null;
         bool nihracsHierarchy = NORMReportingFramework.UsesNihracsHierarchy(NORMHelper.Str(header, "EntityCode"), year, releaseId);
         string document = BuildDocument(runId, releaseId, year, entity, NORMHelper.Str(header, "VersionCode"), profile, disclosures, administered, nihracsHierarchy);
-        string fileName = "NORM_FY" + year.ToString(CultureInfo.InvariantCulture) + "_Run_" + runId.ToString(CultureInfo.InvariantCulture) + "_Financial_Statements.doc";
+        string fileName = NORMDownloads.Run(runId,"Financial_Statements",".doc");
         context.Response.Clear();
         context.Response.ContentType = "application/msword";
         context.Response.ContentEncoding = Encoding.UTF8;

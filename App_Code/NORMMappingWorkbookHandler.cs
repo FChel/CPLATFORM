@@ -25,7 +25,7 @@ namespace CPlatform.NORM
                 byte[] content = blank ? NORMMappingManagement.BuildBlankWorkbook() : NORMMappingManagement.BuildEditableWorkbook(releaseId);
                 context.Response.Clear(); context.Response.Buffer = true;
                 context.Response.ContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-                context.Response.AddHeader("Content-Disposition", "attachment; filename=\"NORM_GL_Mapping.xlsx\"");
+                context.Response.AddHeader("Content-Disposition", "attachment; filename=\"" + (blank ? "GL_Mapping_Template.xlsx" : NORMDownloads.Release(releaseId,false)) + "\"");
                 context.Response.AddHeader("Content-Length", content.Length.ToString(CultureInfo.InvariantCulture));
                 context.Response.BinaryWrite(content); context.ApplicationInstance.CompleteRequest();
             }

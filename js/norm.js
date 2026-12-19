@@ -1821,11 +1821,13 @@
       });
       downloadBook("xml","application/vnd.ms-excel",xml+"</Workbook>");
     };
-    window.addEventListener("beforeprint",function(){if(pendingChanges.length)byId("printBook").textContent="Awaiting recalculation";else buildPrintBook();});
+    var originalTitle=document.title;
+    window.addEventListener("afterprint",function(){document.title=originalTitle;});
+    window.addEventListener("beforeprint",function(){document.title=data.meta.statementFile;if(pendingChanges.length)byId("printBook").textContent="Awaiting recalculation";else buildPrintBook();});
   }
   function downloadBook(ext,type,content){
     var link=document.createElement("a");
-    link.download="Draft-financial-statements-"+data.meta.yearCurrent+"."+ext;
+    link.download=data.meta.statementFile+"."+ext;
     link.href=URL.createObjectURL(new Blob(["\ufeff",content],{type:type}));
     link.click();setTimeout(function(){URL.revokeObjectURL(link.href);},30000);
   }

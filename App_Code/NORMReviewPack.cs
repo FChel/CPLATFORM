@@ -86,8 +86,7 @@ namespace CPlatform.NORM
                 AddLineage(package, runId, true);
 
                 byte[] content = package.GetAsByteArray();
-                string fileName = "NORM_FY" + NORMHelper.Int(run, "FinancialYear").ToString() +
-                    "_Run_" + runId.ToString() + "_Review_Pack.xlsx";
+                string fileName = NORMDownloads.Run(runId,"Review_Pack",".xlsx");
                 context.Response.Clear();
                 context.Response.ContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
                 context.Response.AddHeader("Content-Disposition", "attachment; filename=\"" + fileName + "\"");
