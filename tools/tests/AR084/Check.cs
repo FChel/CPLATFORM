@@ -19,6 +19,13 @@ class Check {
         NORMPublication.Validate(layout);
         layout.items[0].parent="section:1";
         try{NORMPublication.Validate(layout);throw new Exception("Cycle accepted");}catch(CPlatform.NORM.NORMMappingManagement.DraftAccountingException){}
+        var sources=new System.Collections.Generic.Dictionary<string,decimal?[]>{{"asset:closing:3",new decimal?[]{2091,2208}}};
+        var headings=new System.Collections.Generic.Dictionary<string,NORMPublication.Item>();
+        bool missing=false;
+        var rendered=NORMPublication.Resolve("[[NORM|asset%3Aclosing%3A3|dollars|0|0]] / [[NORM|asset%3Aclosing%3A3|millions|1|3]]",sources,headings,()=>missing=true);
+        if(missing||rendered!="$2,091,000 / $2.208")throw new Exception(rendered);
+        NORMPublication.Resolve("[[NORM|heading%3Aoff|title|0|0]]",sources,headings,()=>missing=true);
+        if(!missing)throw new Exception("Missing heading");
         Console.WriteLine("Unicode and formatted narrative passed, "+large.Length+" characters");
     }
 }

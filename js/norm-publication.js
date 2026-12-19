@@ -143,6 +143,32 @@ var NORMBook=(function(){
       return {row:r,pair:pair};
     });
   }
-  return {sources:sources,supplement:supplement,hierarchy:hierarchy,ordered:ordered,settings:settings,heading:heading,sum:sum,movement:movement,amount:amount,zero:zero,notes:notes,publishedNote:publishedNote};
+  function references(data){
+    var items=hierarchy(data),choices=sources(data,items).map(function(s){return Object.assign({type:"amount"},s);});
+    items.filter(function(d){return d.include;}).forEach(function(d){choices.push({key:"heading:"+d.key,type:"heading",label:heading(d),item:d});});
+    return choices;
+  }
+  function token(key,format,period,precision){
+    return "[[NORM|"+encodeURIComponent(key).replace(/'/g,"%27")+"|"+format+"|"+period+"|"+precision+"]]";
+  }
+  function resolve(text,choices,emit){
+    return text.replace(/\[\[NORM\|([^|\]]+)\|(\w+)\|([01])\|([0-3])\]\]/g,function(raw,key,format,period,precision){
+      var source;
+      try{var id=decodeURIComponent(key);source=choices.find(function(x){return x.key===id;});}catch(ignore){}
+      var value=null;
+      if(source&&source.type==="heading"){
+        var d=source.item;
+        value=format==="number"?d.number:format==="title"?d.title:format==="both"?heading(d):null;
+      }else if(source&&["dollars","thousands","millions"].includes(format)){
+        var n=source.values[period];
+        if(Number.isFinite(n)){
+          var scaled=n*({dollars:1000,thousands:1,millions:0.001})[format];
+          value=scaled===0?"–":(scaled<0?"(":"")+"$"+amount(Math.abs(scaled),Number(precision))+(scaled<0?")":"");
+        }
+      }
+      return emit(value||null,raw);
+    });
+  }
+  return {references:references,resolve:resolve,token:token,sources:sources,supplement:supplement,hierarchy:hierarchy,ordered:ordered,settings:settings,heading:heading,sum:sum,movement:movement,amount:amount,zero:zero,notes:notes,publishedNote:publishedNote};
 }());
 if(typeof module!=="undefined")module.exports=NORMBook;

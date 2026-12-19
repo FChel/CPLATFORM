@@ -29,3 +29,10 @@ let calculated=()=>book.supplement(extra,links).map(x=>x.pair);
 assert.deepEqual(calculated()[2],[544,579]);assert.deepEqual(calculated()[4],[2091,2208]);
 links[0].values[0]=500;assert.equal(calculated()[4][0],2151);
 links.pop();assert.deepEqual(calculated()[4],[null,null]);
+
+const refs=[{key:"asset:closing:3",type:"amount",values:[2091,2208]},{key:"heading:L",type:"heading",item:{number:"2.2A",title:"Property"}}];
+const resolve=x=>book.resolve(x,refs,v=>v||"unavailable");
+let cf=book.token(refs[0].key,"dollars",0,0),pf=book.token(refs[0].key,"millions",1,3),hf=book.token("heading:L","both",0,0);
+assert.equal(resolve(cf+" and "+pf+" "+hf),"$2,091,000 and $2.208 2.2A Property");
+refs[0].values=[1000,2091];refs[1].item.number="4.2";assert.equal(resolve(cf+" "+pf+" "+hf),"$1,000,000 $2.091 4.2 Property");
+refs.pop();assert.equal(resolve(hf),"unavailable");

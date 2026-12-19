@@ -341,3 +341,8 @@ body.norm-page :is(button,input[type=submit],input[type=button],.norm-button):di
 .extraEditor .working table {width:100%}
 .extraEditor .working td {text-align:right}
 .extraEditor .working th {text-align:left}
+
+.insertedReference {background:#e1f0ed;color:#134a41;padding:0 2px}
+.insertReference {display:flex;gap:6px;flex-wrap:wrap;align-items:end;margin:1em 0}
+.insertReference select {display:block;max-width:320px}
+#referenceWarning {color:#932525}

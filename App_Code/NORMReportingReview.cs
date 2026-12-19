@@ -479,6 +479,7 @@ public static class NORMReportingReview
             NORMPublication.CheckLinks(layout,v.Amounts,v.Blockers,v.Year);
             manifest.AddRange(new object[]{"Publication",template,"Reported amounts",v.Amounts.OrderBy(k=>k.Key,StringComparer.Ordinal).ToArray()});
         }
+        NORMPublication.Freeze(v,notes,template,manifest);
         manifest.Add(assets);
         foreach(var asset in assets){
             if(asset.issues.Count>0) v.Blockers.Add("FY"+asset.year+" · Asset movements · "+String.Join(". ",asset.issues));

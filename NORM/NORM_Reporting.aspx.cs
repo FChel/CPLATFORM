@@ -272,7 +272,7 @@ namespace CPlatform.NORM
             if (!PlatformInstalled) return;
             DataTable prior = NarrativeCanEdit ? NORMNarrativeBlocks.PriorReleases(SelectedReleaseId) : new DataTable();
             var data = new {
-                editable = NarrativeCanEdit,
+                editable = NarrativeCanEdit,referenceRun=SelectedRunId,
                 destinations = NORMNarrativeBlocks.Destinations(SelectedReleaseId).Select(item => new { value = item.Value, label = item.Label }),
                 blocks = NORMNarrativeBlocks.Load(SelectedReleaseId),
                 pending = postedNarrative,

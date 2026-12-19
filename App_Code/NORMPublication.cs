@@ -92,6 +92,62 @@ public static class NORMPublication
             }
         }
     }
+    // Resolve against the same reported amounts and relative periods when freezing a pack.
+    internal static string Resolve(string html,Dictionary<string,decimal?[]> amounts,Dictionary<string,Item> headings,Action missing){
+        var rx=new System.Text.RegularExpressions.Regex(@"\[\[NORM\|([^|\]]+)\|(\w+)\|([01])\|([0-3])\]\]");
+        return rx.Replace(html??"",m=>{
+            string key=Uri.UnescapeDataString(m.Groups[1].Value),format=m.Groups[2].Value;
+            Item d;decimal?[] pair;
+            if(key.StartsWith("heading:") && headings.TryGetValue(key.Substring(8),out d) && d.include){
+                string value=format=="number"?d.number:format=="title"?d.title:format=="both"?((d.number??"")+" "+d.title).Trim():null;
+                if(!String.IsNullOrWhiteSpace(value))return System.Web.HttpUtility.HtmlEncode(value);
+            }
+            if(amounts.TryGetValue(key,out pair)&&new[]{"dollars","thousands","millions"}.Contains(format)){
+                decimal? n=pair[Int32.Parse(m.Groups[3].Value)];
+                if(n.HasValue){
+                    decimal v=n.Value*(format=="dollars"?1000m:format=="thousands"?1m:0.001m);
+                    if(v==0)return "\u2013";
+                    return (v<0?"(":"")+"$"+Math.Abs(v).ToString("N"+m.Groups[4].Value,System.Globalization.CultureInfo.InvariantCulture)+(v<0?")":"");
+                }
+            }
+            missing();return "[Missing reference]";
+        });
+    }
+    internal static void Freeze(NORMReportingReview.View v,List<NORMReportingFramework.Disclosure> notes,string text,List<object> manifest){
+        var blocks=NORMNarrativeBlocks.Load(v.Release);
+        if(!blocks.Any(b=>(b.Html??"").Contains("[[NORM|")))return;
+        var titles=new Dictionary<string,Item>();
+        Action<string,string,string> add=(key,title,number)=>titles[key]=new Item{key=key,title=title,number=number,include=true};
+        add("face:SOCI","Statement of Comprehensive Income","");
+        add("face:SOFP","Statement of Financial Position","");
+        add("face:SOCE","Statement of Changes in Equity","");
+        add("face:SCF","Statement of Cash Flows","");
+        add("overview","Overview","");
+        add("assets","Property, plant and equipment movements","2.2A");
+        int i=0;
+        foreach(string title in new[]{"Financial performance","Financial position","People and relationships","Managing uncertainties","Other information"}){
+            i++;add("section:"+i,title,i.ToString());
+        }
+        string[] codes={"1.1","1.2","2.1","2.2","2.3","2.4"};i=0;
+        foreach(string title in new[]{"Expenses","Revenue and gains","Financial assets","Non-financial assets","Payables","Interest bearing liabilities"}){
+            add("sub:"+codes[i],title,codes[i]);i++;
+        }
+        foreach(var d in notes.Where(x=>x.Required&&x.Code!="NI_IS_REV_INT"&&x.Code!="NI_IS_EXP_FIN"))add(d.Code,d.Title,d.NoteRef);
+        foreach(var s in v.Schedules)add("MANUAL_"+s.Code,s.Layout.Title,s.Layout.Note);
+        var profile=NORMReportingFramework.LoadProfile(v.Release);
+        foreach(var topic in NORMReportingFramework.CapabilityDefinitions())
+            if(profile.Requirements.ContainsKey(topic.Code)&&profile.Requirements[topic.Code])add("PROFILE_"+topic.Code,topic.Label,"");
+        if(text.Length>0)foreach(var d in new JavaScriptSerializer().Deserialize<Layout>(text).items){
+            if(titles.ContainsKey(d.key)||d.kind=="extra"||d.kind=="section"||d.kind=="sub"||d.key=="NI_IS_REV_INT"||d.key=="NI_IS_EXP_FIN")titles[d.key]=d;
+        }
+        var resolved=new List<object>();
+        foreach(var b in blocks){
+            if((b.Kind=="Note"||b.Kind=="Schedule")&&(!titles.ContainsKey(b.Key)||!titles[b.Key].include))continue;
+            string html=Resolve(b.Html,v.Amounts,titles,()=>v.Blockers.Add("Replace missing reference in "+(titles.ContainsKey(b.Key)?titles[b.Key].title:b.Key)));
+            resolved.Add(new object[]{b.Id,b.Kind,b.Key,b.Placement,b.Sequence,html});
+        }
+        manifest.AddRange(new object[]{"Resolved disclosure text",resolved});
+    }
     public sealed class Layout {
         public int year;
         public Item[] items=new Item[0];

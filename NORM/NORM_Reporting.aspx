@@ -94,6 +94,7 @@
             </section>
             <% } %>
             <script id="narrativeEditorData" type="application/json"><%= NarrativeEditorData %></script>
+            <script src="../js/norm-publication.js?v=AR08.4" defer></script>
             <script src="../js/norm-narrative.js?v=AR08.4" defer></script>
             <% } %>
         </section>

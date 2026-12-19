@@ -11,6 +11,7 @@
     function walk(node){
       if(node.nodeType===3)return node.data.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
       if(node.nodeType!==1)return "";
+      if(node.localName==="span"&&/^\[\[NORM\|[a-zA-Z0-9_.!~*%()-]+\|[a-z]+\|[01]\|[0-3]\]\]$/.test(node.dataset.reference||""))return node.dataset.reference;
       var tag=node.localName;
       if(/^(script|style|iframe|svg|math|object|template|embed|head|xml)$/.test(tag))return "";
       if(tag==="br")return "<br>";
@@ -42,6 +43,56 @@
 
   if(!Array.from(destination.options).some(function(o){return o.value===focusKey;}))focusKey=null;
   function relevant(b){return !focusKey||b.Kind+"|"+b.Key===focusKey;}
+  var refs=focusKey&&window.NORM_DATA&&window.NORM_DATA.publication?NORMBook.references(window.NORM_DATA):null;
+  function decorate(html){
+    if(!refs)return html;
+    return NORMBook.resolve(html,refs,function(value,raw){
+      var span=document.createElement("span");span.dataset.reference=raw;
+      span.contentEditable="false";span.className="insertedReference";
+      span.textContent=value||"Missing reference — replace";return span.outerHTML;
+    });
+  }
+  function referenceControls(){
+    var tools=document.createElement("div");
+    tools.className="insertReference";
+    tools.innerHTML='<label>Reference source <select></select></label><label>Display <select></select></label><label>Period <select><option value="0">Current</option><option value="1">Comparative</option></select></label><label>Decimals <select><option>0</option><option>1</option><option>2</option><option>3</option></select></label><button type="button">Insert reference</button>';
+    editor.before(tools);
+    var inputs=tools.querySelectorAll("select");
+    refs.forEach(function(r,i){option(inputs[0],i,(r.type==="amount"?"Amount · ":"Heading · ")+r.label);});
+    inputs[0].onchange=function(){
+      var ref=refs[inputs[0].value],money=ref.type==="amount";inputs[1].innerHTML="";
+      var formats=money?{dollars:"Dollars",thousands:"Thousands",millions:"Millions"}:{title:"Heading",number:"Note number",both:"Number and heading"};
+      Object.keys(formats).forEach(function(k){option(inputs[1],k,formats[k]);});
+      inputs[2].disabled=inputs[3].disabled=!money;
+    };
+    inputs[0].onchange();
+    tools.querySelector("button").onclick=function(){
+      var key=NORMBook.token(refs[inputs[0].value].key,inputs[1].value,inputs[2].value,inputs[3].value);
+      if(!NORMBook.resolve(key,refs,function(v){return v||"";})){notice.textContent="This value or number is unavailable. Choose another source or complete the disclosure.";notice.scrollIntoView();return;}
+      var range=selection;
+      editor.focus();
+      if(!range||!editor.contains(range.startContainer)){range=document.createRange();range.selectNodeContents(editor);range.collapse(false);}
+      range.deleteContents();var fragment=range.createContextualFragment(decorate(key)),last=fragment.lastChild;
+      range.insertNode(fragment);range.setStartAfter(last);range.collapse(true);
+      var active=window.getSelection();active.removeAllRanges();active.addRange(range);selection=range.cloneRange();dirty=true;
+    };
+  }
+  if(refs&&data.editable)referenceControls();
+  else if(data.referenceRun&&data.editable&&!focusKey){
+    var load=document.createElement("button");load.type="button";load.textContent="Insert reference";editor.before(load);
+    load.onclick=async function(){
+      load.disabled=true;
+      try{
+        var response=await fetch("NORM_Statements.aspx?run="+encodeURIComponent(data.referenceRun));
+        var doc=new DOMParser().parseFromString(await response.text(),"text/html");
+        var script=Array.from(doc.scripts).find(function(s){return s.textContent.includes("window.NORM_DATA =");});
+        var values=JSON.parse(script.textContent.replace(/^.*?window\.NORM_DATA\s*=\s*/,"").replace(/;\s*$/,""));
+        if(!values.amounts||!values.publication)throw Error();
+        refs=NORMBook.references(values);load.remove();referenceControls();
+        if(!dirty)editor.innerHTML=decorate(editor.innerHTML);
+      }catch(err){load.disabled=false;notice.textContent="Open a current annual calculation to insert a reference.";}
+    };
+  }
   function open(block) {
     current = block || null;
     selection = null;
@@ -60,7 +111,7 @@
     sequence.value = value.Sequence || next;
     status.value = value.Status || "Draft";
     // The server rebuilds each fragment from the permitted tags and strips every attribute.
-    editor.innerHTML = value.Html || "";
+    editor.innerHTML = decorate(value.Html || "");
     byId("blockReview").textContent = value.RolledForward ? "Carried forward · annual review required" : "Awaiting review";
     dirty = false;
   }

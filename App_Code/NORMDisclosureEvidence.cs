@@ -106,7 +106,7 @@ public static class NORMDisclosureEvidence
         {
             var check = finding.Check;
             var inputs = new List<object> { "disclosure-preparation-v1", run, prior, release, check.Id, check.Title, check.OpenDetail };
-            if(check.Id=="AN-INVENTORY"){
+            if(check.Id=="AN-INVENTORY" || blocks.Any(b=>b.Key==check.Rule && (b.Html??"").Contains("[[NORM|"))){
                 var template=NORMPublication.Load(release);
                 if(template.Length>0)inputs.Add(NORMCrypto.Sha256(template));
             }

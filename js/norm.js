@@ -32,6 +32,24 @@
   function pad2(value) { return Number(value) < 10 ? "0" + Number(value) : String(value); }
   function statusClass(value) { return String(value || "Mapped").toLowerCase(); }
   function noteId(value) { return "note-" + String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); }
+  function resolvedText(item){
+    if(!data.publication||!item.Html.includes("[[NORM|"))return item.Html;
+    return NORMBook.resolve(item.Html,NORMBook.references(data),function(value){return value?esc(value):"[… ]";});
+  }
+  function checkReferences(){
+    var warning=byId("referenceWarning");if(!warning)return;
+    var problems=[],choices=NORMBook.references(data),items=NORMBook.hierarchy(data);
+    (data.narrativeBlocks||[]).forEach(function(b){
+      var dest=items.find(function(x){return x.key===b.Key;});
+      if(dest&&!dest.include)return;
+      NORMBook.resolve(b.Html||"",choices,function(value){
+        if(!value)problems.push(dest?dest.title:b.Kind);
+        return "";
+      });
+    });
+    warning.textContent=problems.length?"Missing or excluded references in "+Array.from(new Set(problems)).join(", ")+". Open Edit text and policies, replace each missing reference and save.":"";
+    ["pdfBook","docBook","xlsBook","printStatements"].forEach(function(id){byId(id).disabled=problems.length>0;});
+  }
   function narrativeBlocks(kind, key, placement) {
     if (viewMode !== "preparation") return "";
     var labels = { Disclosure: "Narrative disclosure", AccountingPolicy: "Accounting policy",
@@ -41,7 +59,7 @@
     }).map(function (item) {
       // Only the server allowlisted fragment is rendered as markup.
       return '<section class="norm-narrative-block"><header><strong>' + esc(labels[item.Type]) + '</strong>' +
-        (item.RolledForward ? '<small>Carried forward · annual review required</small>' : '') + '</header>' + item.Html + '</section>';
+        (item.RolledForward ? '<small>Carried forward · annual review required</small>' : '') + '</header>' + resolvedText(item) + '</section>';
     }).join("");
   }
   function noteLines(lines) {
@@ -1721,6 +1739,7 @@
             });
             if(!saved){notice.textContent=status&&status!=="Narrative saved."?status:"Saved content does not match this edit. Your text is retained. Check the position and reopen the saved version before replacing it.";notice.scrollIntoView();return;}
             data.narrativeBlocks=records;
+            checkReferences();
             dialog.close();
             if(button.closest("#statementDocument"))renderStatement();
             else {
@@ -1745,6 +1764,8 @@
     tools.id="publicationTools";
     tools.innerHTML='<button type="button" id="showBook">Publication preview</button> <span hidden id="bookActions"><button type="button" id="pdfBook">Print / Save as PDF</button> <button type="button" id="docBook">Editable Word</button> <button type="button" id="xlsBook">Excel workbook (XML)</button></span>';
     byId("normApp").before(tools);
+    tools.insertAdjacentHTML("beforeend",'<p id="referenceWarning" role="alert"></p>');
+    checkReferences();
     if(accounting&&reconciliation){
       batchControls(tools);
       structureEditor(tools);
