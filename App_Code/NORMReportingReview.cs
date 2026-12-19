@@ -468,7 +468,7 @@ public static class NORMReportingReview
         manifest.Add(assets);
         foreach(var asset in assets){
             if(asset.issues.Count>0) v.Blockers.Add("FY"+asset.year+" · Asset movements · "+String.Join(". ",asset.issues));
-            v.Figures.Add("Asset movements FY"+asset.year+" · "+asset.source);
+            v.Figures.Add((asset.adopted?"Adopted closing assets · "+asset.limitation+" · FY":"Asset movements FY")+asset.year+" · "+asset.source);
             foreach(var row in asset.rows) v.Figures.Add(row.Key+" (land, buildings, equipment) "+String.Join(", ",row.Value));
         }
         if(v.Decisions.Count>0) manifest.AddRange(new object[]{"Acknowledgements",v.Decisions});

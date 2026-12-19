@@ -294,3 +294,10 @@ body.norm-page :is(button,input,.norm-button):focus-visible {outline:3px solid #
 body.norm-page :is(button,input[type=submit],input[type=button],.norm-button):disabled {
   background:#e6e9eb!important;color:#535962!important;opacity:1!important;cursor:not-allowed;border-style:dashed!important
 }
+
+#assetRegister .ppe .manual {background:#f2f7fd}
+#assetRegister .ppe input {color:#183f68;background:white;border:1px solid #6586a3}
+#assetRegister .ppe .derived th {font-weight:400}
+.ppe .ppeSection th {background:#ddede9;text-align:left;padding:.6em}
+#assetRegister .subtotal {border-top:2px solid #154e44}
+#assetRegister textarea {width:min(38em,90%);display:block}

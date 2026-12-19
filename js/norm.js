@@ -63,42 +63,69 @@
     return '<tr' + rowClass + '><th>' + esc(line.label) + '</th><td' + numberClass + '>' + reportedNumber(line, line.amount) + '</td><td' + numberClass + '>' + number(line.prior) + '</td></tr>';
   }
 
-  function assetTable(p,edit) {
-    var labels={gross:"Opening gross carrying amount",wip:"Opening work in progress",accumulated:"Opening accumulated depreciation and impairment",opening:"Opening net carrying amount",
-      purchases:"Additions",construction:"Additions to work in progress",acquisition:"Other acquisitions",transfers:"Transfers including work in progress",disposal:"Disposals at carrying amount",
-      charge:"Mapped depreciation including software",depreciationSplit:"Register allocation adjustment",depreciation:"Depreciation and amortisation",loss:"Mapped write-down (initially equipment)",impairmentSplit:"Register impairment allocation adjustment",impairment:"Impairment",
-      revaluation:"Revaluation",restructure:"Restructures",other:"Other movements",movement:"Total movements",expected:"Opening plus movements",closegross:"Closing gross carrying amount",closewip:"Closing work in progress",closeaccumulated:"Closing accumulated depreciation and impairment",closing:"Closing net carrying amount",face:"Statement of financial position",noncash:"Remove non-cash additions",timing:"Payment timing and other cash differences",cash:"Cash purchases"};
-    var manual="purchases construction acquisition transfers disposal depreciationSplit impairmentSplit revaluation restructure other noncash timing"+(p.year===data.meta.yearPrior?" gross wip accumulated":"");
-    var classes=["Land","Buildings","Plant and equipment"];
-    return '<h3>Property, plant and equipment movements · FY'+p.year+'</h3><table class="ppe"><thead><tr><th>A$’000</th><th>Land</th><th>Buildings</th><th>Plant and equipment</th><th>Total</th></tr></thead><tbody>'+
-      Object.keys(labels).filter(function(k){return edit||!("charge depreciationSplit loss impairmentSplit expected face noncash timing cash".split(" ").includes(k));}).map(function(k){
-        var values=p.rows[k],editable=edit && manual.split(" ").includes(k);
-        var total=values.includes(null)?null:values.reduce(function(a,b){return a+b;},0);
-        return '<tr class="'+(["opening","closing","movement","cash"].includes(k)?"subtotal":"")+'"><th>'+labels[k]+'</th>'+values.map(function(x,i){
-          return '<td>'+(editable?'<input type="number" step="1" min="-10000000" max="10000000" required data-item="'+k+'" aria-label="'+labels[k]+' · '+classes[i]+'" value="'+(x==null?"":x)+'">':number(x))+'</td>';
+  function assetTable(p,edit,adopted,suppress){
+    var labels={gross:"Gross carrying amount",wip:"Work in progress",accumulated:"Accumulated depreciation and impairment",opening:"Opening net carrying amount",
+      purchases:"Additions",construction:"Work in progress additions",acquisition:"Other acquisitions",transfers:"Transfers",disposal:"Disposals",charge:"Mapped charge including software",depreciationSplit:"Charge allocation",depreciation:"Depreciation and amortisation",loss:"Mapped write-down",impairmentSplit:"Impairment allocation",impairment:"Impairment",revaluation:"Revaluation",restructure:"Restructures",other:"Other movements",movement:"Total movements",
+      expected:"Calculated closing amount",closegross:"Gross carrying amount",closewip:"Work in progress",closeaccumulated:"Accumulated depreciation and impairment",closing:"Closing net carrying amount",gap:"Calculated less closing",face:"Financial position",positionGap:"Closing less financial position",acquired:"Acquisitions",noncash:"Non-cash amounts",timing:"Payment timing and other",cash:"Calculated cash purchases",payments:"Cash-flow purchases",cashGap:"Difference"};
+    var fields=adopted?"closegross closewip closeaccumulated":"purchases construction acquisition transfers disposal depreciationSplit impairmentSplit revaluation restructure other noncash timing"+(p.year===data.meta.yearPrior?" gross wip accumulated":"");
+    var sections={gross:"Opening balances at 1 July "+(p.year-1),purchases:"Movements during the year",expected:"Closing reconciliation",closegross:"Balances at 30 June "+p.year,acquired:"Cash purchase reconciliation"};
+    var rows=NORMBook.movement(p.rows,p.payments,adopted);
+    return '<h3>Property, plant and equipment · year ended 30 June '+p.year+'</h3><table class="ppe"><thead><tr><th>A$’000</th><th>Land</th><th>Buildings</th><th>Plant and equipment</th><th>Total</th></tr></thead><tbody>'+
+      Object.keys(labels).map(function(k){
+        if(adopted&&!"closegross closewip closeaccumulated closing face positionGap".split(" ").includes(k))return "";
+        if(!edit&&"charge depreciationSplit loss impairmentSplit expected gap face positionGap acquired noncash timing cash payments cashGap".split(" ").includes(k))return "";
+        var values=rows[k],input=edit&&fields.split(" ").includes(k),total=values.length===4?values[3]:NORMBook.sum(values);
+        var heading=sections[k]?'<tr class="ppeSection"><th colspan="5">'+sections[k]+'</th></tr>':"";
+        if(!edit&&suppress&&"purchases construction acquisition transfers disposal revaluation restructure other".split(" ").includes(k)&&values.every(function(x){return x===0;}))return heading;
+        var style=input?"manual":/^(opening|movement|expected|closing|cash|gap|positionGap|cashGap)$/.test(k)?"subtotal":"derived";
+        return heading+'<tr class="'+style+'" data-asset="'+k+'"><th>'+labels[k]+'</th>'+values.slice(0,3).map(function(x,i){
+          return '<td>'+(input?'<input type="number" step="1" min="-10000000" max="10000000" required data-item="'+k+'" aria-label="'+labels[k]+' · '+["Land","Buildings","Plant and equipment"][i]+'" value="'+(x==null?"":x)+'">':values.length===4?"":number(x))+'</td>';
         }).join("")+'<td>'+number(total)+'</td></tr>';
       }).join("")+'</tbody></table>';
   }
   function assetRegister(){
     var panel=document.createElement("details");
     panel.id="assetRegister";
-    panel.innerHTML='<summary>Asset movements · '+(data.assets.some(function(p){return p.issues.length;})?'Preparation required':'Reconciled')+'</summary>'+
-      '<p>Start with the earlier year. Enter signed whole thousands from the fixed asset register. Include acquisitions once. Record transfers net within each class. Check <a href="#note-2-2a-assets">asset classifications</a> and <a href="#note-2-2a">depreciation</a> before allocating charges. Explain any allocation outside these classes. Use negative amounts for reductions. Compare purchases to <a href="#scf">cash payments</a> including existing journals. Do not repeat those journals here.</p>';
+    panel.innerHTML='<summary>Asset movements · '+(data.assets.some(function(p){return p.issues.length;})?'Preparation required':'Reconciled')+'</summary><p>Enter signed whole thousands in shaded cells. Other amounts are calculated. Check <a href="#note-2-2a-assets">asset classifications</a>, <a href="#note-2-2a">depreciation</a> and <a href="#scf">cash payments including journals</a>. Explain software and impairment allocations. Remove non-cash acquisitions once.</p>';
     document.querySelector(".ar-nav").after(panel);
     data.assets.slice().reverse().forEach(function(p){
-      var part=document.createElement("details");
+      var part=document.createElement("details"),prior=p.year===data.meta.yearPrior,adopted=!!p.adopted;
       part.id="ppe"+p.year;
-      part.innerHTML='<summary>FY'+p.year+' · '+esc(p.issues.join(" · ")||"Reconciled")+'</summary>'+assetTable(p,true)+
-        '<p>Cash-flow payments '+number(p.payments)+' · Difference '+number(p.difference)+' · Totals update on save.</p>'+
-        '<label>Register reference and explanation <textarea required minlength="5" maxlength="900">'+esc(p.source||"")+'</textarea></label> <button type="button">Fill remaining movements with zero</button> <button type="button">Save FY'+p.year+' register</button>';
       panel.appendChild(part);
-      part.querySelector("button").onclick=function(){part.querySelectorAll("input").forEach(function(e){if(!e.value && !["gross","wip","accumulated"].includes(e.dataset.item))e.value=0;});};
-      part.querySelector("button:last-child").onclick=function(){
-        var entries={};
-        if(Array.from(part.querySelectorAll("input,textarea")).some(function(e){return !e.reportValidity();}))return;
-        part.querySelectorAll("input").forEach(function(e){var k=e.dataset.item;(entries[k]=entries[k]||[]).push(Number(e.value));});
-        postAccounting("assets",{accountingPrior:p.year===data.meta.yearPrior?1:0,register:JSON.stringify({version:p.version,source:part.querySelector("textarea").value,entries:entries})});
-      };
+      function draw(){
+        var model=Object.assign({},p,{rows:Object.assign({},p.rows)});
+        if(p.adopted&&!adopted)["closegross","closewip","closeaccumulated"].forEach(function(k){model.rows[k]=p.rows["mapped"+k];});
+        part.innerHTML='<summary>FY'+p.year+' · '+(p.adopted?'Adopted closing · ':'')+esc(p.issues.join(" · ")||"Reconciled")+'</summary>'+
+          (prior&&!data.meta.approvedPrior?'<label><input type="checkbox" class="adoption" '+(adopted?"checked":"")+'> Adopt historical closing balances only</label>':"")+
+          (adopted?'<p>Verify every amount against the historical statements. Save only if comparative movements are unavailable and disclosure is not required.</p><label>Limitation and basis for exclusion <textarea class="basis" required maxlength="500">'+esc(p.limitation||"")+'</textarea></label><label><input type="checkbox" required> Comparative movement disclosure is not required</label>':prior?"":"<p>Opening balances from FY"+data.meta.yearPrior+(data.assets[1].adopted?" adopted closing amounts":" calculated closing amounts")+"</p>")+
+          assetTable(model,true,adopted)+'<label>Source, page and explanation <textarea class="source" required maxlength="900">'+esc(p.source||"")+'</textarea></label> '+
+          (adopted?"":'<button type="button" class="zero">Fill remaining movements with zero</button> ')+
+          '<button type="button" class="saveAssets">Save FY'+p.year+(adopted?' adopted closing':' register')+'</button> <output></output>';
+        var changed=false,mode=part.querySelector(".adoption");
+        if(mode)mode.onchange=function(){if(changed&&!confirm("Discard unsaved register amounts and change the preparation basis?")){mode.checked=adopted;return;}adopted=mode.checked;draw();};
+        function live(){
+          var rows=Object.assign({},model.rows),entries={};
+          part.querySelectorAll("[data-item]").forEach(function(e){
+            var k=e.dataset.item;(entries[k]=entries[k]||[]).push(e.validity.valid?e.valueAsNumber:null);rows[k]=entries[k];
+          });
+          var r=NORMBook.movement(rows,p.payments,adopted);
+          part.querySelectorAll("[data-asset]").forEach(function(tr){
+            var values=r[tr.dataset.asset];
+            values.forEach(function(x,i){if(!tr.cells[i+1].firstChild||!tr.cells[i+1].querySelector("input"))tr.cells[i+1].textContent=values.length===4&&i<3?"":x==null?"Missing":number(x);});
+            if(values.length===3)tr.cells[4].textContent=NORMBook.sum(values)==null?"Missing":number(NORMBook.sum(values));
+          });
+          return entries;
+        }
+        part.oninput=function(){changed=true;live();part.querySelector("output").textContent="Unsaved";};
+        live();
+        if(!adopted)part.querySelector(".zero").onclick=function(){part.querySelectorAll("[data-item]").forEach(function(e){if(!e.value&&!["gross","wip","accumulated"].includes(e.dataset.item))e.value=0;});part.oninput();};
+        part.querySelector(".saveAssets").onclick=function(){
+          if(Array.from(part.querySelectorAll("input,textarea")).some(function(e){return !e.reportValidity();}))return;
+          if(Array.from(panel.querySelectorAll("output")).some(function(o){return !part.contains(o)&&o.textContent;})&&!confirm("Saving this period will discard unsaved changes in the other period. Continue?"))return;
+          postAccounting("assets",{accountingPrior:prior?1:0,register:JSON.stringify({version:p.version,adopted:adopted,comparativeNotRequired:adopted,limitation:adopted?part.querySelector(".basis").value:"",source:part.querySelector(".source").value,entries:live()})});
+        };
+      }
+      draw();
     });
     var restore=JSON.parse(sessionStorage.getItem("normRestore")||"null");
     if(restore&&restore.action==="assets"){panel.open=true;byId("ppe"+data.assets[restore.fields.accountingPrior].year).open=true;}
@@ -1688,10 +1715,10 @@
         if(!d.manualSchedule)rows+='<tr class="subtotal"><th>'+esc(noteTotalLabel(d))+'</th><td>'+reportedNumber(d,d.amount)+'</td><td>'+number(d.priorAmount)+'</td></tr>';
         page(notes,(i?"":before)+'<h2>'+esc(d.section)+'</h2><h3>'+esc((d.note?d.note+" · ":"")+d.title)+'</h3>'+blockPair(d,"Before")+(rows?table(rows,false):"")+
           (d.manualSchedule?manualScheduleTable(d.manualSchedule,false):"")+(d.narrative?'<p>'+esc(d.narrative).replace(/\n/g,"<br>")+'</p>':"")+blockPair(d,"After")+(i===items.length-1?after:""));
-        if(d.code==="NI_BS_ASS_NFA_PPE")data.assets.forEach(function(p){page(notes,assetTable(p,false));});
+        if(d.code==="NI_BS_ASS_NFA_PPE")data.assets.filter(function(p){return !p.adopted;}).forEach(function(p){page(notes,assetTable(p,false));});
       });
     });
-    if(!notes.disclosures.some(function(d){return d.required&&d.code==="NI_BS_ASS_NFA_PPE";}))data.assets.forEach(function(p){page(notes,assetTable(p,false));});
+    if(!notes.disclosures.some(function(d){return d.required&&d.code==="NI_BS_ASS_NFA_PPE";}))data.assets.filter(function(p){return !p.adopted;}).forEach(function(p){page(notes,assetTable(p,false));});
     data.scope.filter(function(d){return d.selected;}).forEach(function(d){
       var item={code:"PROFILE_"+d.code},text=blockPair(item,"Before")+blockPair(item,"After");
       if(text)page(notes,"<h2>"+esc(d.label)+"</h2>"+text);

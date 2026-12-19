@@ -7,6 +7,14 @@ class Check {
         if(clean!=NORMNarrativeBlocks.Sanitize(clean) || !clean.Contains("“") || !clean.Contains("<u>") || clean.Contains("style="))throw new Exception("Round trip");
         string large=String.Concat(System.Linq.Enumerable.Repeat(clean,9));
         if(large.Length<=4000 || NORMNarrativeBlocks.Sanitize(large)!=large)throw new Exception("Long content");
+        var p=new NORMAssets.Period{entries=new System.Collections.Generic.Dictionary<string,int[]>()};
+        p.entries["closegross"]=new[]{440,142,2349};p.entries["closewip"]=new[]{0,0,347};p.entries["closeaccumulated"]=new[]{0,-3,-1067};
+        foreach(var k in p.entries.Keys)p.rows[k]=Array.ConvertAll(p.entries[k],x=>(int?)x);
+        p.rows["face"]=new int?[]{440,139,1629};
+        NORMAssets.AdoptClosing(p,new[]{"Land","Buildings","Equipment"});
+        if(p.issues.Count!=0||p.rows["closing"][2]!=1629)throw new Exception("adoption");
+        p.rows["face"][2]=1628;NORMAssets.AdoptClosing(p,new[]{"Land","Buildings","Equipment"});
+        if(p.issues.Count==0)throw new Exception("mismatch");
         Console.WriteLine("Unicode and formatted narrative passed, "+large.Length+" characters");
     }
 }

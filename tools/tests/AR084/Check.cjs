@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict'),book=require('../../../js/norm-publication.js');
+const rows={gross:[440,142,2349],wip:[0,0,347],accumulated:[0,-3,-1067],purchases:[0,0,264],construction:[0,0,89],disposal:[0,0,-23],charge:[0,-35,-377],loss:[0,0,-35],closegross:[440,142,2590],closewip:[0,0,401],closeaccumulated:[0,-38,-1444],face:[440,104,1547]};
+for(const k of 'depreciationSplit impairmentSplit acquisition transfers revaluation restructure other noncash timing'.split(' '))rows[k]=[0,0,0];
+let v=book.movement(rows,353,false);
+assert.equal(book.sum(v.opening),2208);assert.equal(book.sum(v.closing),2091);
+assert.deepEqual(v.gap,[0,0,0]);assert.equal(v.cashGap[3],0);
+assert.equal(book.movement(rows,352,false).cashGap[3],1);
+assert.equal(book.movement({...rows,purchases:[0,0,null]},353,false).cashGap[3],null);
+assert.equal(book.movement(rows,null,true).movement,undefined);
+console.log("Live register checks passed");
