@@ -1,6 +1,31 @@
 # NORM accounting UX register
 
-## Current disposition · AR08 · private DEV
+## AR08.4 · local corrections on dev/steve
+
+All entries below await integration testing. Locally verified means the named isolated check passed. Locally implemented means the change is present and compiled or syntax checked. Both statuses remain open for browser and data verification. No AR08.4 release or Owner acceptance is recorded. See the [verification checklist](../tools/tests/AR084/ModeB.md) for provisional workflow changes.
+
+| ID | Requirement and local evidence | Status and remaining work |
+|---|---|---|
+| AR08-DOC-01 | Suppliers narrative saving. UTF-8 transport, long Unicode parameter, sanitised readback and retry at the same position. Multi-paragraph fixture and 5,994-character round trip passed. | Locally verified for content only. Reproduce the original failure and prove database save, retrieval, edits and duplicate protection. |
+| AR08-PPE-02 | Historical closing adoption with evidence, limitation and comparative decision. Component sum and mismatch checks passed. | Locally verified for arithmetic. Verify permissions, carry-forward and assurance on both bases. |
+| AR08-UX-01 | Asset sections, editable inputs, movement and cash totals. Missing and mismatched values tested. | Locally verified for calculations. Verify live typing, save and reload. |
+| AR08-UX-02 | Reserve space for the status and superscript rounding marker. | Locally implemented. Measure alignment and test double-click and drill-through. |
+| AR08-UX-03A | Recurring invisible button labels. Shared normal, primary, hover, focus and disabled styling. | Locally implemented. Inspect contrast throughout NORM. |
+| AR08-UX-03B | Save and close, discard or continue in the note dialog. Retain failed edits and protect navigation. | Locally implemented. Test close, Escape, validation and interrupted response. Other forms have limited protection. |
+| AR08-UX-04 | Recurring encoding regression. Correct source encoding and preserve Unicode. | Locally verified for fixture and compilation. Check generated assurance, existing stored descriptions and downloads. |
+| AR08-UX-05 | Blank unpublished references and resolve the shared asset number. | Locally verified for Finance, Interest, 2.2A and renumbering. Check real mappings. |
+| AR08-UX-06 | Dated class and total columns. Omit adopted movement period and internal controls. | Locally verified in assembled HTML. Compare to original NIHRACS publication. |
+| AR08-UX-07 | Dash for nil, missing values visible, optional suppression by table with explicit eligibility. | Locally verified for nil, missing, required and rounded examples. Confirm comparative treatment. |
+| AR08-UX-08 | Common financial table presentation, flowing notes and export styles. | Locally implemented. Inspect 2.4A and 3.2 in all four formats. |
+| AR08-UX-09 | Structure, parent, sequence, numbering, titles, placement, page breaks and contents membership. | Locally verified for hierarchy and invalid parent. Save and reopen across recalculation. |
+| AR08-UX-10 | Indented contents with links and Word page field instructions. | Locally verified for links. Accurate final page numbers and leaders outstanding in rendered output. |
+| AR08-DOC-02 | Supplementary linked amounts, grouped totals, sourced manual entries and separate classifications. | Locally verified for arithmetic, classification and exclusion. Actual NIHRACS table coverage outstanding. |
+| AR08-DOC-03 | Insert relative amount and heading references, resolve on preview and freeze in approval content. | Locally verified for scaling, renumbering and missing references. Verify persistence, rollover and actual approval. |
+| AR08-UX-11 | Use existing configuration, reference and calculation identifiers in filenames. | Locally verified for name formatting. Verify response headers, versions and print suggestions. |
+
+**Outstanding** — merge verified workflow changes into the maintained run sheet once available. The original NIHRACS source documents and run sheet were absent from this sandbox. **Deferred** — Option B database clean-up remains outside this work. Preserve all earlier dispositions and unverified observations below.
+
+## Previous disposition · AR08 · private DEV
 
 Maintain this section as requirements change. The historical text below preserves original wording and decisions. IDs are local to each source. Delivered records implementation within the stated scope. Only explicit acceptance evidence supports Owner accepted.
 
