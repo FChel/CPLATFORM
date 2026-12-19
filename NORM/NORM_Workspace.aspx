@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Home</title>
-    <link rel="stylesheet" href="../css/norm.css?v=20261219-2" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261219-3" />
 </head>
 <body class="norm-page">
 <div id="form1">
@@ -20,7 +20,7 @@
                 <h1>Choose entity and year</h1>
                 <label for="run">Pick the entity, year and calculation to work on</label>
                 <select class="norm-input" id="run" name="run" required><option value="">Choose an entity and year</option><%= Options %></select>
-                <div class="norm-hero-actions"><button class="norm-button" type="submit">Open</button><a href="NORM_YearSetup.aspx">Start a new entity or year</a></div>
+                <div class="norm-hero-actions"><button class="norm-button" type="submit">Open</button><a href="NORM_YearSetup.aspx">Set up a year</a><a href="NORM_NewEntity.aspx">Set up a new entity</a></div>
             </form>
         </section>
         <%= NORMWorkflow.HomeChecklist(ActiveRelease, ActiveRun) %>

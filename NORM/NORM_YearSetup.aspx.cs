@@ -49,57 +49,7 @@ namespace CPlatform.NORM
                 if (String.IsNullOrEmpty(wanted)) wanted = NORMWorkflow.CurrentEntity();
                 if (!String.IsNullOrEmpty(wanted) && EntitySelection.Items.FindByValue(wanted) != null) EntitySelection.SelectedValue = wanted;
                 LoadEntity();
-                BindRegister();
-            }
-            catch (Exception error) { ShowError(error); }
-        }
-
-        private void BindRegister()
-        {
-            RegisterPanel.Visible = NORMHelper.HasAdminAccess();
-            if (!RegisterPanel.Visible) return;
-            RegisterPortfolio.Items.Clear();
-            RegisterPortfolio.Items.Add(new ListItem("Choose a portfolio", ""));
-            foreach (string portfolio in NORMEntityProfile.Portfolios()) RegisterPortfolio.Items.Add(new ListItem(portfolio, portfolio));
-            RegisterEntity.Items.Clear();
-            RegisterEntity.Items.Add(new ListItem("Choose a portfolio first", ""));
-            ViewState["RegisterNote"] = "The register holds " + NORMEntityProfile.Register().Count + " entities from the Finance PGPA flipchart of 1 December 2026. Refresh it when Finance publishes a new one.";
-        }
-
-        protected void RegisterPortfolio_Changed(object sender, EventArgs e)
-        {
-            ClearMessages();
-            RegisterEntity.Items.Clear();
-            RegisterEntity.Items.Add(new ListItem("Choose an entity", ""));
-            foreach (NORMEntityProfile.RegisterEntry entry in NORMEntityProfile.Register())
-                if (entry.Portfolio == RegisterPortfolio.SelectedValue)
-                    RegisterEntity.Items.Add(new ListItem(entry.Name + " (" + entry.Type + ")", entry.Name));
-            RegisterCode.Text = "";
-        }
-
-        protected void RegisterEntity_Changed(object sender, EventArgs e)
-        {
-            ClearMessages();
-            NORMEntityProfile.RegisterEntry entry = NORMEntityProfile.Find(null, RegisterEntity.SelectedValue);
-            RegisterCode.Text = entry == null ? "" : (String.IsNullOrEmpty(entry.Code) ? NORMEntityProfile.SuggestCode(entry.Name) : entry.Code);
-            if (RegisterYear.Text.Trim().Length == 0 && CurrentFinancialYear.Text.Trim().Length == 4) RegisterYear.Text = CurrentFinancialYear.Text.Trim();
-        }
-
-        protected void RegisterAddButton_Click(object sender, EventArgs e)
-        {
-            ClearMessages();
-            try
-            {
-                int year; Int32.TryParse((RegisterYear.Text ?? "").Trim(), out year);
-                string code = (RegisterCode.Text ?? "").Trim().ToUpperInvariant();
-                NORMEntityProfile.AddEntity(code, RegisterEntity.SelectedValue, year, NORMHelper.CurrentUserId());
-                EntitySelection.Items.Clear();
-                foreach (DataRow row in NORMStartOfYearSetup.Entities().Rows)
-                    EntitySelection.Items.Add(new ListItem(NORMHelper.Str(row, "EntityCode"), NORMHelper.Str(row, "EntityCode")));
-                if (EntitySelection.Items.FindByValue(code) != null) EntitySelection.SelectedValue = code;
-                ViewState["ProfileFor"] = null;
-                LoadEntity();
-                ShowMessage("<strong>Entity added.</strong><span>" + Enc(code) + " is set up for FY" + year + ". Confirm its reporting profile, then set the year and load its documents.</span>");
+                if (Request.QueryString["created"] == "1") ShowMessage("<strong>Entity created.</strong><span>Its reporting profile is confirmed and its first year is set. Load last year's published statements and the original Portfolio Budget Statements at section 02.</span>");
             }
             catch (Exception error) { ShowError(error); }
         }

@@ -369,3 +369,9 @@ a.norm-flow-step:hover{border-color:var(--norm-orange);box-shadow:0 4px 12px rgb
 @media(max-width:900px){.norm-ep-grid{grid-template-columns:1fr}}
 .norm-ep-source{margin:-6px 0 14px;font-size:12px;color:#174f38;background:#eef6f2;border:1px solid #a7d1bf;border-radius:8px;padding:8px 12px}
 .norm-ep-check{margin:12px 0 0;font-size:12px;line-height:1.5;border-radius:8px;padding:8px 11px;background:#fff;border:1px solid #d7e1dd;color:#4e5963}.norm-ep-check-ok{color:#174f38;border-color:#a7d1bf;background:#eef6f2;font-weight:700}.norm-ep-check-warn{color:#8a3b12;border-color:#ecc19d;background:#fdf0e6;font-weight:700}
+.norm-ne-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:16px;align-items:end}.norm-ne-grid label>span{display:block;color:#4e5963;font-size:11px;font-weight:800;margin-bottom:6px}.norm-ne-grid .norm-input{width:100%}
+.norm-ne-grid-3{grid-template-columns:minmax(140px,220px) minmax(140px,200px) auto}.norm-ne-grid-3 .norm-button{justify-self:start}
+.norm-year-setup-shell [hidden]{display:none!important}
+.norm-ep-form label>span{display:block;color:#4e5963;font-size:11px;font-weight:800;margin-bottom:6px}
+.norm-ep-newentity{margin:16px 0 0;display:flex;align-items:center;gap:12px;font-size:13px;color:#4e5963}
+@media(max-width:820px){.norm-ne-grid,.norm-ne-grid-3{grid-template-columns:1fr}}

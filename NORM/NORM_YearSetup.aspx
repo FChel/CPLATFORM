@@ -1,11 +1,11 @@
-﻿<%@ Page Language="C#" AutoEventWireup="true" CodeFile="NORM_YearSetup.aspx.cs" Inherits="CPlatform.NORM.NORM_YearSetup" %>
+﻿<%@ Page Language="C#" AutoEventWireup="true" CodeFile="NORM_YearSetup.aspx.cs" Inherits="CPlatform.NORM.NORM_YearSetup" MaintainScrollPositionOnPostback="true" %>
 <!doctype html>
 <html lang="en-AU">
 <head runat="server">
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Start of Financial Year Setup</title>
-    <link rel="stylesheet" href="../css/norm.css?v=20261219-2" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261219-3" />
 </head>
 <body class="norm-page">
 <form id="form1" runat="server" enctype="multipart/form-data">
@@ -40,18 +40,7 @@
                 </div>
             </div>
             <details class="norm-pack-details" open><summary>What this entity will prepare</summary><%= PackHtml %></details>
-            <asp:Panel ID="RegisterPanel" runat="server" Visible="false" CssClass="norm-register-add">
-                <details><summary>Add a new entity from the register</summary>
-                    <div class="norm-register-grid">
-                        <label><span>Portfolio</span><asp:DropDownList ID="RegisterPortfolio" runat="server" CssClass="norm-input" AutoPostBack="true" OnSelectedIndexChanged="RegisterPortfolio_Changed" /></label>
-                        <label><span>Entity</span><asp:DropDownList ID="RegisterEntity" runat="server" CssClass="norm-input" AutoPostBack="true" OnSelectedIndexChanged="RegisterEntity_Changed" /></label>
-                        <label><span>Short code</span><asp:TextBox ID="RegisterCode" runat="server" CssClass="norm-input" MaxLength="20" /></label>
-                        <label><span>First financial year</span><asp:TextBox ID="RegisterYear" runat="server" CssClass="norm-input" MaxLength="4" inputmode="numeric" placeholder="2026" /></label>
-                        <asp:Button ID="RegisterAddButton" runat="server" Text="Add entity" CssClass="norm-button" OnClick="RegisterAddButton_Click" CausesValidation="false" />
-                    </div>
-                    <small><%= RegisterNote %></small>
-                </details>
-            </asp:Panel>
+            <p class="norm-ep-newentity">Entity not in the list? <a class="norm-button" href="NORM_NewEntity.aspx">Set up a new entity</a></p>
         </section>
 
         <section class="norm-year-setup-panel">
