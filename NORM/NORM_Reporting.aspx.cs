@@ -16,6 +16,7 @@ namespace CPlatform.NORM
         protected int SelectedReleaseId;
         protected string RunLabel = "No completed run";
         protected string EntityTypeOptions = "";
+        protected string ProfileSourceNote = "";
         protected string ReportingBasisOptions = "";
         protected string DisclosureTierOptions = "";
         protected string MaterialityBasis = "";
@@ -377,6 +378,8 @@ namespace CPlatform.NORM
             EntityTypeOptions = Options(new string[,] { { "NCE", "Non-corporate Commonwealth entity" }, { "CCE", "Corporate Commonwealth entity" }, { "COMMONWEALTH_COMPANY", "Commonwealth company" } }, profile.EntityType);
             ReportingBasisOptions = Options(new string[,] { { "GPFS", "General purpose financial statements" }, { "SPFS", "Special purpose financial statements" } }, profile.ReportingBasis);
             DisclosureTierOptions = Options(new string[,] { { "FULL", "Full disclosures" }, { "REDUCED", "Reduced disclosures (where permitted)" } }, profile.DisclosureTier);
+            ProfileSourceNote = NORMReportingFramework.FromEntityProfile(profile)
+                ? "<p class=\"norm-ep-source\">Started from the entity profile on Set up year: <strong>" + Server.HtmlEncode(profile.Rationales["_FROM_ENTITY_PROFILE"]) + "</strong>. Change anything here and save to make it this year's own.</p>" : "";
             CapabilityHtml = BuildCapabilities(profile);
             List<NORMDisclosureCompleteness.Finding> disclosureChecks;
             List<NORMReportingFramework.Disclosure> disclosures =

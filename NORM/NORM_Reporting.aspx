@@ -150,6 +150,7 @@
 
         <section class="norm-reporting-panel" id="entity-profile">
             <header><div><span class="norm-step">01</span><h2>Entity reporting profile</h2></div><p>This is the rules input. It decides which PRIMA schedules and notes appear.</p></header>
+            <%= ProfileSourceNote %>
             <div class="norm-profile-grid">
                 <label><span>Entity type</span><select name="entityType"><%= EntityTypeOptions %></select></label>
                 <label><span>Reporting basis</span><select name="reportingBasis"><%= ReportingBasisOptions %></select></label>

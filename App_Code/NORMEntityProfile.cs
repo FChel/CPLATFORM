@@ -269,7 +269,7 @@ public static class NORMEntityProfile
 
     public static string WhyHtml(Profile p)
     {
-        var html = new StringBuilder("<ul class=\"norm-profile-why\">");
+        var html = new StringBuilder("<ul class=\"norm-ep-why\">");
         foreach (string line in p.Why) html.Append("<li>").Append(Enc(line)).Append("</li>");
         return html.Append("</ul>").ToString();
     }

@@ -25,12 +25,12 @@
         <asp:Panel ID="ErrorPanel" runat="server" CssClass="norm-alert norm-alert-error" Visible="false"><strong>Setup could not be saved</strong><asp:Literal ID="ErrorText" runat="server" /></asp:Panel>
         <asp:Panel ID="InstallPanel" runat="server" CssClass="norm-reporting-install" Visible="false"><strong>Start-of-year database objects are not installed.</strong><p>Run <code>sql/NORM_08_StartOfFinancialYearSetup.sql</code>, then reload this page.</p></asp:Panel>
 
-        <section class="norm-year-setup-panel norm-profile-panel">
+        <section class="norm-year-setup-panel norm-ep-panel">
             <header><div><span class="norm-step">00</span><div><span class="norm-kicker">Entity</span><h2>Entity and reporting profile</h2></div></div><p>Pick the entity. NORM proposes what it must prepare from the entity register and the Financial Reporting Rule. Confirm it, or change a setting and say why.</p></header>
             <label><span>Entity</span><asp:DropDownList ID="EntitySelection" runat="server" CssClass="norm-input" AutoPostBack="true" OnSelectedIndexChanged="EntitySelection_Changed" /></label>
-            <div class="norm-profile-grid">
-                <div class="norm-profile-card"><%= ProfileHtml %></div>
-                <div class="norm-profile-form">
+            <div class="norm-ep-grid">
+                <div class="norm-ep-card"><%= ProfileHtml %></div>
+                <div class="norm-ep-form">
                     <label><span>Entity type</span><asp:DropDownList ID="ProfileType" runat="server" CssClass="norm-input"><asp:ListItem Value="">Choose</asp:ListItem><asp:ListItem Value="NCE">Non-corporate Commonwealth entity (NCE)</asp:ListItem><asp:ListItem Value="CCE">Corporate Commonwealth entity (CCE)</asp:ListItem><asp:ListItem Value="COMPANY">Commonwealth company</asp:ListItem></asp:DropDownList></label>
                     <label><span>Reporting tier</span><asp:DropDownList ID="ProfileTier" runat="server" CssClass="norm-input"><asp:ListItem Value="2">Tier 2: Simplified Disclosures</asp:ListItem><asp:ListItem Value="1">Tier 1: full disclosures</asp:ListItem></asp:DropDownList></label>
                     <label><span>Administered items</span><asp:DropDownList ID="ProfileAdministered" runat="server" CssClass="norm-input"><asp:ListItem Value="0">No administered items</asp:ListItem><asp:ListItem Value="1">Has administered items</asp:ListItem></asp:DropDownList></label>

@@ -183,7 +183,45 @@ public static class NORMReportingFramework
             profile.Requirements[code] = Convert.ToBoolean(row["IsRequired"]);
             profile.Rationales[code] = NORMHelper.Str(row, "Rationale");
         }
+        if (header.Rows.Count == 0) { ApplyEntityProfile(profile, releaseId, requirements.Rows.Count == 0); }
         return profile;
+    }
+
+    // Until a release's own reporting profile is saved, start it from the entity's confirmed
+    // reporting profile (an unconfirmed proposal changes nothing) on Set up year, so the statement pack follows the entity.
+    public static bool FromEntityProfile(ReportingProfile profile)
+    {
+        return profile != null && profile.Rationales.ContainsKey("_FROM_ENTITY_PROFILE");
+    }
+
+    private static void ApplyEntityProfile(ReportingProfile profile, int releaseId, bool setRequirements)
+    {
+        try
+        {
+            DataTable release = NORMHelper.Query(
+                "SELECT c.EntityCode,e.EntityName FROM dbo.tblNORM_ConfigurationRelease c LEFT JOIN dbo.tblNORM_ReportingEntity e " +
+                "ON e.EntityCode=c.EntityCode AND e.FinancialYear=c.FinancialYear WHERE c.ConfigurationReleaseId=@release",
+                NORMHelper.P("@release", releaseId));
+            if (release.Rows.Count != 1) { return; }
+            string entity = NORMHelper.Str(release.Rows[0], "EntityCode");
+            if (!NORMHelper.CanPrepareEntity(entity)) { return; }
+            NORMEntityProfile.Profile p = NORMEntityProfile.Load(entity, NORMHelper.Str(release.Rows[0], "EntityName"));
+            if (!p.Saved || String.IsNullOrEmpty(p.Type)) { return; }
+            profile.EntityType = p.Type == "COMPANY" ? "COMMONWEALTH_COMPANY" : p.Type;
+            profile.DisclosureTier = p.Tier == 1 ? "FULL" : "REDUCED";
+            if (setRequirements)
+            {
+                profile.Requirements["ADMINISTERED_ACTIVITIES"] = p.Administered;
+                profile.Requirements["CASH_ADMINISTERED"] = p.Administered;
+                profile.Requirements["APPROPRIATIONS"] = p.Type == "NCE";
+                profile.Requirements["EMPLOYEE_BENEFITS"] = true;
+                profile.Requirements["FINANCIAL_INSTRUMENTS"] = true;
+                profile.Requirements["CONTINGENCIES"] = true;
+                profile.Requirements["OUTCOMES_REPORTING"] = p.Type != "COMPANY";
+            }
+            profile.Rationales["_FROM_ENTITY_PROFILE"] = NORMEntityProfile.Passport(p);
+        }
+        catch (Exception) { }
     }
 
     public static void SaveProfile(int releaseId, string entityType, string reportingBasis, string disclosureTier,

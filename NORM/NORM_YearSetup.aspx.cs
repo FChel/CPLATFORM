@@ -114,7 +114,7 @@ namespace CPlatform.NORM
                 NORMEntityProfile.Save(entity, EntityName(entity), ProfileType.SelectedValue, ProfileTier.SelectedValue == "1" ? 1 : 2,
                     ProfileAdministered.SelectedValue == "1", ProfilePortfolio.Text, ProfileReason.Text, NORMHelper.CurrentUserId());
                 ProfileReason.Text = "";
-                ShowMessage("<strong>Reporting profile confirmed.</strong><span>The statement pack now follows this profile.</span>");
+                ShowMessage("<strong>Reporting profile confirmed.</strong><span>The statement pack now follows this profile. Any year whose Disclosures page has not been saved yet starts from it too.</span>");
             }
             catch (Exception error) { ShowError(error); }
         }
@@ -165,12 +165,12 @@ namespace CPlatform.NORM
             string passport = NORMEntityProfile.Passport(p);
             var card = new StringBuilder();
             card.Append(p.Saved
-                ? "<div class=\"norm-profile-status norm-profile-saved\">&#10003; Confirmed by " + Enc(p.SavedBy) + " on " + Enc(p.SavedUtc) + "</div>"
-                : "<div class=\"norm-profile-status\">Proposed. Not yet confirmed.</div>");
+                ? "<div class=\"norm-ep-status norm-ep-saved\">&#10003; Confirmed by " + Enc(p.SavedBy) + " on " + Enc(p.SavedUtc) + "</div>"
+                : "<div class=\"norm-ep-status\">Proposed. Not yet confirmed.</div>");
             card.Append("<strong class=\"norm-passport\">").Append(Enc(passport.Length == 0 ? "Profile not set" : passport)).Append("</strong>");
-            card.Append("<p class=\"norm-profile-name\">").Append(Enc(p.Name)).Append("</p>");
+            card.Append("<p class=\"norm-ep-name\">").Append(Enc(p.Name)).Append("</p>");
             card.Append("<span class=\"norm-kicker\">Why</span>").Append(NORMEntityProfile.WhyHtml(p));
-            if (p.Saved && !String.IsNullOrEmpty(p.Reason)) card.Append("<p class=\"norm-profile-reason\">Change reason: ").Append(Enc(p.Reason)).Append("</p>");
+            if (p.Saved && !String.IsNullOrEmpty(p.Reason)) card.Append("<p class=\"norm-ep-reason\">Change reason: ").Append(Enc(p.Reason)).Append("</p>");
             ProfileHtml = card.ToString();
             PackHtml = NORMEntityProfile.PackHtml(p);
             int year = SelectedSetupYear();
