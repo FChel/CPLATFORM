@@ -301,8 +301,14 @@ namespace CPlatform.NORM
             string[] parts = target.Split(new[] { '|' }, 2);
             // Only the editor HTML bypasses request validation. Save applies the server-side allowlist.
             string html = Request.Unvalidated.Form["blockHtml"] ?? "";
+            string encoded=Request.Form["blockUtf8"];
             try
             {
+                if(!String.IsNullOrEmpty(encoded)){
+                    try{html=new System.Text.UTF8Encoding(false,true).GetString(Convert.FromBase64String(encoded));}
+                    catch(FormatException){throw new NORMNarrativeBlocks.InputException("The text was not received intact. Retry from the editor.");}
+                    catch(System.Text.DecoderFallbackException){throw new NORMNarrativeBlocks.InputException("Check the pasted text encoding.");}
+                }
                 if (!Int64.TryParse(Request.Form["blockId"], out id) || id < 0 ||
                     !Int32.TryParse(Request.Form["blockSequence"], out sequence))
                     throw new NORMNarrativeBlocks.InputException("Choose a narrative block and enter a sequence from 1 to 999.");

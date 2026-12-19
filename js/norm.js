@@ -1538,23 +1538,45 @@
         form.id="writingForm";
         form.querySelectorAll(".norm-topbar,#narrativeRollover,script[src]").forEach(function(n){n.remove();});
         dialog.appendChild(form);
-        window.normNarrativeEditor(new URL(url,location.href).searchParams.get("focus"));
+        var editorState=window.normNarrativeEditor(new URL(url,location.href).searchParams.get("focus"));
         message.textContent="";
         var submit=byId("SaveNarrativeBlock");
         if(!submit)return;
         submit.removeAttribute("onclick");
+        function closeEditor(){
+          if(submit.disabled)return;
+          if(!editorState.changed()){dialog.close();return;}
+          message.innerHTML='<strong>Unsaved changes</strong> <button type="button">Save and close</button> <button type="button">Discard changes</button> <button type="button">Continue editing</button>';
+          var actions=message.querySelectorAll("button");
+          actions[0].onclick=function(){message.textContent="";submit.click();};
+          actions[1].onclick=function(){dialog.close();};
+          actions[2].onclick=function(){message.textContent="";byId("blockEditor").focus();};
+          actions[0].focus();
+        }
+        byId("closeWriting").onclick=closeEditor;
+        dialog.oncancel=function(e){e.preventDefault();closeEditor();};
         form.onsubmit=async function(event){
           event.preventDefault();
           if(!window.normSubmitNarrative()||submit.disabled)return;
           var fields=new FormData(form);
           fields.set(submit.name,submit.value);
           submit.disabled=true;
+          form.inert=true;
           var notice=byId("narrativeNotice");
           try{
-            var result=await read({method:"POST",body:fields});
+            var result;
+            try {result=await read({method:"POST",body:fields});}
+            catch(failure){result=await read({cache:"no-store"});}
             var status=result.querySelector("#narrativeNotice").textContent.trim();
-            if(status!=="Narrative saved."){notice.textContent=status;notice.scrollIntoView();return;}
-            data.narrativeBlocks=JSON.parse(result.querySelector("#narrativeEditorData").textContent).blocks;
+            var records=JSON.parse(result.querySelector("#narrativeEditorData").textContent).blocks;
+            var saved=records.find(function(b){
+              return b.Kind+"|"+b.Key===fields.get("blockDestination") && b.Placement===fields.get("blockPlacement") &&
+                String(b.Sequence)===fields.get("blockSequence") && b.Type===fields.get("blockType") && b.Status===fields.get("blockStatus") &&
+                (fields.get("blockId")==="0"||String(b.Id)===fields.get("blockId")) &&
+                editorState.clean(b.Html)===editorState.clean(byId("blockEditor").innerHTML);
+            });
+            if(!saved){notice.textContent=status&&status!=="Narrative saved."?status:"Saved content does not match this edit. Your text is retained. Check the position and reopen the saved version before replacing it.";notice.scrollIntoView();return;}
+            data.narrativeBlocks=records;
             dialog.close();
             if(button.closest("#statementDocument"))renderStatement();
             else {
@@ -1568,8 +1590,10 @@
               current.insertAdjacentHTML("beforebegin","<p role='status'>Narrative saved. Check the combined disclosure. Refresh assurance before review.</p>");
               current.scrollIntoView({block:"center"});
             }
-          }catch(err){notice.textContent="Save could not be confirmed. Reopen the note to check.";notice.scrollIntoView();}
-          finally{submit.disabled=false;}
+          }catch(err){
+            if(!dialog.open){alert("Narrative saved. Refresh to display the latest wording.");return;}
+            notice.textContent="Unable to retrieve the saved version. Your text is retained. Check your connection and sign-in, then retry this block at the same position.";notice.scrollIntoView();
+          }finally{form.inert=false;submit.disabled=false;}
         };
       }catch(err){message.textContent="Editor unavailable. Reopen the current calculation.";}
     });

@@ -82,6 +82,12 @@ public static class NORMNarrativeBlocks
         catch (InvalidOperationException) { return ""; }
     }
 
+    // NVARCHAR(MAX) can exceed the provider's short Unicode parameter limit.
+    private static OleDbParameter Content(string html)
+    {
+        return new OleDbParameter("@html",OleDbType.LongVarWChar,html.Length){Value=html};
+    }
+
     public static string Sanitize(string html)
     {
         if (String.IsNullOrWhiteSpace(html) || html.Length > 20000)
@@ -232,7 +238,7 @@ public static class NORMNarrativeBlocks
                 "UpdatedUtc=SYSUTCDATETIME() WHERE ConfigurationReleaseId=@release AND NarrativeBlockId=@id " +
                 "AND Revision=CONVERT(binary(8),CONVERT(varchar(16),@revision),2)",
                 NORMHelper.P("@kind", block.Kind), NORMHelper.P("@key", block.Key), NORMHelper.P("@type", block.Type),
-                NORMHelper.P("@placement", block.Placement), NORMHelper.P("@sequence", block.Sequence), NORMHelper.P("@html", html),
+                NORMHelper.P("@placement", block.Placement), NORMHelper.P("@sequence", block.Sequence), Content(html),
                 NORMHelper.P("@status", status), NORMHelper.P("@user", user), NORMHelper.P("@release", releaseId),
                 NORMHelper.P("@id", id), NORMHelper.P("@revision", editToken));
             if (changed != 1) throw new InputException("This narrative changed since you opened it. Reload it before saving.");
@@ -315,7 +321,7 @@ public static class NORMNarrativeBlocks
         return Convert.ToInt64(NORMHelper.Scalar(connection, transaction, Insert,
             NORMHelper.P("@release", releaseId), NORMHelper.P("@kind", block.Kind), NORMHelper.P("@key", block.Key),
             NORMHelper.P("@type", block.Type), NORMHelper.P("@placement", block.Placement), NORMHelper.P("@sequence", block.Sequence),
-            NORMHelper.P("@html", block.Html), NORMHelper.P("@status", block.Status), NORMHelper.P("@source", source), NORMHelper.P("@user", user)));
+            Content(block.Html), NORMHelper.P("@status", block.Status), NORMHelper.P("@source", source), NORMHelper.P("@user", user)));
     }
 
     internal static Dictionary<string, string[]> ReviewPreparers(int release)

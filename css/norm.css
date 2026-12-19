@@ -279,3 +279,18 @@ body.norm-upload-busy{overflow:hidden}
   .norm-narrative-layout { grid-template-columns: 1fr; }
   .norm-narrative-index { border-right: 0; padding-right: 0; }
 }
+
+/* One visible baseline including Web Forms submit inputs inside dialogs. */
+body.norm-page :is(button,input[type=submit],input[type=button],.norm-button):where(:not(.norm-figure,.norm-note-jump,.norm-brand)) {
+  background-color:#f2f7f6!important;color:#163a35!important;border:1px solid #54756e!important;
+  padding:.42em .75em;cursor:pointer;border-radius:4px;
+}
+body.norm-page :is(input[type=submit],.norm-button-dark,button[type=submit],button[id^=save],#applyBatch,#showBook) {
+  background:#125647!important;color:white!important;
+}
+body.norm-page :is(button,input[type=submit],input[type=button],.norm-button):enabled:hover,
+body.norm-page a.norm-button:hover {background:#12384a!important;color:white!important}
+body.norm-page :is(button,input,.norm-button):focus-visible {outline:3px solid #ba6800!important;outline-offset:3px}
+body.norm-page :is(button,input[type=submit],input[type=button],.norm-button):disabled {
+  background:#e6e9eb!important;color:#535962!important;opacity:1!important;cursor:not-allowed;border-style:dashed!important
+}

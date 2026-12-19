@@ -5,6 +5,28 @@ window.normNarrativeEditor=function(focusKey){
   var data = JSON.parse(byId("narrativeEditorData").textContent);
   var editor = byId("blockEditor"), destination = byId("blockDestination"), notice = byId("narrativeNotice");
   var type = byId("blockType"), placement = byId("blockPlacement"), sequence = byId("blockSequence"), status = byId("blockStatus");
+  // Rebuild only supported markup. Never attach pasted Office markup to the page.
+  function clean(html){
+    var template=document.createElement("template");template.innerHTML=html;
+    function walk(node){
+      if(node.nodeType===3)return node.data.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+      if(node.nodeType!==1)return "";
+      var tag=node.localName;
+      if(/^(script|style|iframe|svg|math|object|template|embed|head|xml)$/.test(tag))return "";
+      if(tag==="br")return "<br>";
+      var text=Array.from(node.childNodes,walk).join("");
+      if(/^h[1-6]$/.test(tag)||/^MsoHeading/.test(node.className))tag="h3";
+      if(tag==="div")tag=node.querySelector("p,div,h3")?"":"p";
+      if(tag==="b")tag="strong";
+      if(tag==="i")tag="em";
+      var style=node.style;
+      if(tag!=="strong"&&/bold|[6-9]00/.test(style.fontWeight))text="<strong>"+text+"</strong>";
+      if(tag!=="em"&&style.fontStyle==="italic")text="<em>"+text+"</em>";
+      if(tag!=="u"&&style.textDecoration.includes("underline"))text="<u>"+text+"</u>";
+      return /^(p|strong|em|u|h3|h4|ul|ol|li|sup|sub)$/.test(tag)?"<"+tag+">"+text+"</"+tag+">":text;
+    }
+    return Array.from(template.content.childNodes,walk).join("");
+  }
   var current = null, dirty = false, selection = null;
   var names = { Disclosure: "Narrative disclosure", AccountingPolicy: "Accounting policy",
     EntityOverview: "Entity overview", SectionIntroduction: "Section introduction" };
@@ -71,7 +93,10 @@ window.normNarrativeEditor=function(focusKey){
   editor.addEventListener("input", function () { dirty = true; });
   editor.addEventListener("paste", function (event) {
     event.preventDefault();
-    document.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
+    var html=event.clipboardData.getData("text/html");
+    if(html)document.execCommand("insertHTML",false,clean(html));
+    else document.execCommand("insertText",false,event.clipboardData.getData("text/plain"));
+    dirty=true;
   });
   editor.addEventListener("drop", function (event) { event.preventDefault(); });
   document.addEventListener("selectionchange", function track() {
@@ -104,13 +129,23 @@ window.normNarrativeEditor=function(focusKey){
 
   window.normSubmitNarrative = function () {
     if (!destination.value || !sequence.checkValidity() || !editor.textContent.trim()) {
-      notice.textContent = "Select a destination, enter a sequence from 1 to 999, and enter narrative text.";
+      notice.textContent = "Select a destination, enter a sequence from 1 to 999, and enter narrative text.";notice.scrollIntoView();
       return false;
     }
-    byId("blockHtml").value = editor.innerHTML;
+    var html=clean(editor.innerHTML);
+    if(html.length>20000){notice.textContent="This block exceeds 20,000 characters including formatting. Split it into smaller blocks.";notice.scrollIntoView();return false;}
+    byId("blockUtf8").value=btoa(String.fromCharCode.apply(null,new TextEncoder().encode(html)));
+    byId("blockHtml").value="";
+    if(!focusKey)dirty=false;
     return true;
   };
+  function protect(e){
+    if(!editor.isConnected){window.removeEventListener("beforeunload",protect);return;}
+    if(dirty){e.preventDefault();e.returnValue="";}
+  }
+  window.addEventListener("beforeunload",protect);
   window.normConfirmRollover = confirmDiscard;
+  if(focusKey)return {changed:function(){return dirty;},clean:clean};
   var prior = data.previous || [];
   if (prior.length && byId("narrativeRollover")) {
     prior.forEach(function (item) { option(byId("narrativeSource"), item.id, item.label); });

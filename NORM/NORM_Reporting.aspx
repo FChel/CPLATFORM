@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Reporting framework</title>
-    <link rel="stylesheet" href="../css/norm.css" />
+    <link rel="stylesheet" href="../css/norm.css?v=AR08.4" />
 </head>
 <body class="norm-page norm-reporting-page">
 <form id="form1" runat="server">
@@ -73,11 +73,11 @@
                         contenteditable="<%= NarrativeCanEdit ? "true" : "false" %>"></div>
                     <input type="hidden" name="blockId" id="blockId" value="0" />
                     <input type="hidden" name="blockEditToken" id="blockEditToken" />
-                    <input type="hidden" name="blockHtml" id="blockHtml" />
+                    <input type="hidden" name="blockHtml" id="blockHtml" /><input type="hidden" name="blockUtf8" id="blockUtf8" />
                     <input type="hidden" name="narrativeToken" value="<%= Server.HtmlEncode(NarrativeToken) %>" />
                     <% if (NarrativeCanEdit) { %>
                     <div class="norm-narrative-actions">
-                        <asp:Button ID="SaveNarrativeBlock" runat="server" Text="Save block" CssClass="norm-button"
+                        <asp:Button ID="SaveNarrativeBlock" runat="server" Text="Save block" CssClass="norm-button norm-button-dark"
                             OnClick="SaveNarrativeBlock_Click" OnClientClick="if (!window.normSubmitNarrative()) return false;" />
                         <button type="button" class="norm-button norm-button-quiet" id="cancelNarrative">Cancel</button>
                     </div>
@@ -94,7 +94,7 @@
             </section>
             <% } %>
             <script id="narrativeEditorData" type="application/json"><%= NarrativeEditorData %></script>
-            <script src="../js/norm-narrative.js?v=AR08.2.1" defer></script>
+            <script src="../js/norm-narrative.js?v=AR08.4" defer></script>
             <% } %>
         </section>
         <% } else if (EvidenceMode) { %>
