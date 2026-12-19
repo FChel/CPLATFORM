@@ -17,6 +17,13 @@ namespace CPlatform.NORM
         protected string PriorDocumentHtml = "";
         protected string BudgetDocumentHtml = "";
         protected string FigurePreviewHtml = "";
+        protected string ProfileHtml = "";
+        protected string PackHtml = "";
+        protected string RegisterNote = "";
+        protected string PriorFindHtml = "";
+        protected string BudgetFindHtml = "";
+        protected string PriorConfirmHtml = "";
+        protected string BudgetConfirmHtml = "";
 
         protected override void OnInit(EventArgs e)
         {
@@ -42,8 +49,152 @@ namespace CPlatform.NORM
                 if (String.IsNullOrEmpty(wanted)) wanted = NORMWorkflow.CurrentEntity();
                 if (!String.IsNullOrEmpty(wanted) && EntitySelection.Items.FindByValue(wanted) != null) EntitySelection.SelectedValue = wanted;
                 LoadEntity();
+                BindRegister();
             }
             catch (Exception error) { ShowError(error); }
+        }
+
+        private void BindRegister()
+        {
+            RegisterPanel.Visible = NORMHelper.HasAdminAccess();
+            if (!RegisterPanel.Visible) return;
+            RegisterPortfolio.Items.Clear();
+            RegisterPortfolio.Items.Add(new ListItem("Choose a portfolio", ""));
+            foreach (string portfolio in NORMEntityProfile.Portfolios()) RegisterPortfolio.Items.Add(new ListItem(portfolio, portfolio));
+            RegisterEntity.Items.Clear();
+            RegisterEntity.Items.Add(new ListItem("Choose a portfolio first", ""));
+            ViewState["RegisterNote"] = "The register holds " + NORMEntityProfile.Register().Count + " entities. Refresh it each year from the Finance PGPA Act Flipchart and List.";
+        }
+
+        protected void RegisterPortfolio_Changed(object sender, EventArgs e)
+        {
+            ClearMessages();
+            RegisterEntity.Items.Clear();
+            RegisterEntity.Items.Add(new ListItem("Choose an entity", ""));
+            foreach (NORMEntityProfile.RegisterEntry entry in NORMEntityProfile.Register())
+                if (entry.Portfolio == RegisterPortfolio.SelectedValue)
+                    RegisterEntity.Items.Add(new ListItem(entry.Name + " (" + entry.Type + ")", entry.Name));
+            RegisterCode.Text = "";
+        }
+
+        protected void RegisterEntity_Changed(object sender, EventArgs e)
+        {
+            ClearMessages();
+            NORMEntityProfile.RegisterEntry entry = NORMEntityProfile.Find(null, RegisterEntity.SelectedValue);
+            RegisterCode.Text = entry == null ? "" : (String.IsNullOrEmpty(entry.Code) ? NORMEntityProfile.SuggestCode(entry.Name) : entry.Code);
+            if (RegisterYear.Text.Trim().Length == 0 && CurrentFinancialYear.Text.Trim().Length == 4) RegisterYear.Text = CurrentFinancialYear.Text.Trim();
+        }
+
+        protected void RegisterAddButton_Click(object sender, EventArgs e)
+        {
+            ClearMessages();
+            try
+            {
+                int year; Int32.TryParse((RegisterYear.Text ?? "").Trim(), out year);
+                string code = (RegisterCode.Text ?? "").Trim().ToUpperInvariant();
+                NORMEntityProfile.AddEntity(code, RegisterEntity.SelectedValue, year, NORMHelper.CurrentUserId());
+                EntitySelection.Items.Clear();
+                foreach (DataRow row in NORMStartOfYearSetup.Entities().Rows)
+                    EntitySelection.Items.Add(new ListItem(NORMHelper.Str(row, "EntityCode"), NORMHelper.Str(row, "EntityCode")));
+                if (EntitySelection.Items.FindByValue(code) != null) EntitySelection.SelectedValue = code;
+                ViewState["ProfileFor"] = null;
+                LoadEntity();
+                ShowMessage("<strong>Entity added.</strong><span>" + Enc(code) + " is set up for FY" + year + ". Confirm its reporting profile, then set the year and load its documents.</span>");
+            }
+            catch (Exception error) { ShowError(error); }
+        }
+
+        protected void SaveProfileButton_Click(object sender, EventArgs e)
+        {
+            ClearMessages();
+            try
+            {
+                CheckEntityState();
+                string entity = EntityCode();
+                NORMEntityProfile.Save(entity, EntityName(entity), ProfileType.SelectedValue, ProfileTier.SelectedValue == "1" ? 1 : 2,
+                    ProfileAdministered.SelectedValue == "1", ProfilePortfolio.Text, ProfileReason.Text, NORMHelper.CurrentUserId());
+                ProfileReason.Text = "";
+                ShowMessage("<strong>Reporting profile confirmed.</strong><span>The statement pack now follows this profile.</span>");
+            }
+            catch (Exception error) { ShowError(error); }
+        }
+
+        protected void PriorConfirmButton_Click(object sender, EventArgs e) { ConfirmDocument(NORMStartOfYearSetup.PriorDocumentType, PriorConfirmPage); }
+        protected void BudgetConfirmButton_Click(object sender, EventArgs e) { ConfirmDocument(NORMStartOfYearSetup.BudgetDocumentType, BudgetConfirmPage); }
+
+        private void ConfirmDocument(string documentType, TextBox pageInput)
+        {
+            ClearMessages();
+            try
+            {
+                SelectedSetup();
+                int page; Int32.TryParse((pageInput.Text ?? "").Trim(), out page);
+                NORMEntityProfile.ConfirmDocument(Convert.ToInt64(ViewState[documentType] ?? 0L), EntityCode(), page, NORMHelper.CurrentUserId());
+                pageInput.Text = "";
+                ShowMessage("<strong>Figures confirmed.</strong><span>Your check is recorded with the source document.</span>");
+            }
+            catch (Exception error) { ShowError(error); }
+        }
+
+        private static string EntityName(string entity)
+        {
+            return Convert.ToString(NORMHelper.Scalar("SELECT TOP 1 EntityName FROM dbo.tblNORM_ReportingEntity WHERE EntityCode=@e AND IsDeactivated=0 ORDER BY FinancialYear DESC",
+                NORMHelper.P("@e", entity)));
+        }
+
+        private int SelectedSetupYear()
+        {
+            if (SetupSelection.SelectedItem == null) return 0;
+            Match m = Regex.Match(SetupSelection.SelectedItem.Text, "FY([0-9]{4})");
+            return m.Success ? Int32.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
+        }
+
+        private void RenderProfile()
+        {
+            string entity = EntitySelection.SelectedValue;
+            if (String.IsNullOrEmpty(entity)) return;
+            NORMEntityProfile.Profile p = NORMEntityProfile.Load(entity, EntityName(entity));
+            if (!String.Equals(Convert.ToString(ViewState["ProfileFor"]), entity, StringComparison.Ordinal))
+            {
+                ProfileType.SelectedValue = p.Type ?? "";
+                ProfileTier.SelectedValue = p.Tier == 1 ? "1" : "2";
+                ProfileAdministered.SelectedValue = p.Administered ? "1" : "0";
+                ProfilePortfolio.Text = p.Portfolio ?? "";
+                ViewState["ProfileFor"] = entity;
+            }
+            string passport = NORMEntityProfile.Passport(p);
+            var card = new StringBuilder();
+            card.Append(p.Saved
+                ? "<div class=\"norm-profile-status norm-profile-saved\">&#10003; Confirmed by " + Enc(p.SavedBy) + " on " + Enc(p.SavedUtc) + "</div>"
+                : "<div class=\"norm-profile-status\">Proposed. Not yet confirmed.</div>");
+            card.Append("<strong class=\"norm-passport\">").Append(Enc(passport.Length == 0 ? "Profile not set" : passport)).Append("</strong>");
+            card.Append("<p class=\"norm-profile-name\">").Append(Enc(p.Name)).Append("</p>");
+            card.Append("<span class=\"norm-kicker\">Why</span>").Append(NORMEntityProfile.WhyHtml(p));
+            if (p.Saved && !String.IsNullOrEmpty(p.Reason)) card.Append("<p class=\"norm-profile-reason\">Change reason: ").Append(Enc(p.Reason)).Append("</p>");
+            ProfileHtml = card.ToString();
+            PackHtml = NORMEntityProfile.PackHtml(p);
+            int year = SelectedSetupYear();
+            PriorFindHtml = NORMEntityProfile.FindHtml(NORMStartOfYearSetup.PriorDocumentType, p, year);
+            BudgetFindHtml = NORMEntityProfile.FindHtml(NORMStartOfYearSetup.BudgetDocumentType, p, year);
+            PriorConfirmHtml = ConfirmState(NORMStartOfYearSetup.PriorDocumentType, PriorConfirmPanel, PriorConfirmPage, PriorConfirmButton);
+            BudgetConfirmHtml = ConfirmState(NORMStartOfYearSetup.BudgetDocumentType, BudgetConfirmPanel, BudgetConfirmPage, BudgetConfirmButton);
+        }
+
+        private static string ConfirmState(string documentType, Panel panel, TextBox page, Button button, System.Web.UI.StateBag state)
+        {
+            long id = Convert.ToInt64(state[documentType] ?? 0L);
+            panel.Visible = id > 0;
+            if (id <= 0) return "";
+            string done = NORMEntityProfile.Confirmation(id);
+            page.Visible = button.Visible = done == null;
+            return done == null
+                ? "<p class=\"norm-confirm-todo\"><strong>Not yet checked.</strong> Compare the figures NORM read (table below) with the published document, then confirm.</p>"
+                : "<p class=\"norm-confirm-done\">&#10003; " + Enc(done) + "</p>";
+        }
+
+        private string ConfirmState(string documentType, Panel panel, TextBox page, Button button)
+        {
+            return ConfirmState(documentType, panel, page, button, ViewState);
         }
 
         protected void EntitySelection_Changed(object sender, EventArgs e)
@@ -189,6 +340,8 @@ namespace CPlatform.NORM
                 SaveYearButton.Enabled = SaveNameButton.Enabled = UploadPriorButton.Enabled = UploadBudgetButton.Enabled = false;
                 ShowError(error);
             }
+            try { RenderProfile(); } catch (Exception error) { ShowError(error); }
+            RegisterNote = Convert.ToString(ViewState["RegisterNote"] ?? "");
             CurrentYearDisplay = Convert.ToString(ViewState["CurrentDisplay"] ?? "—");
             PriorYearDisplay = Convert.ToString(ViewState["PriorDisplay"] ?? "—");
             base.OnPreRender(e);

@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Home</title>
-    <link rel="stylesheet" href="../css/norm.css?v=20261218-5" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261219-1" />
 </head>
 <body class="norm-page">
 <div id="form1">

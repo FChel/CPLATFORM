@@ -126,7 +126,7 @@ public static class NORMWorkflow
             html.Append("<div class=\"norm-flow-context\"><strong>").Append(Enc(String.IsNullOrEmpty(c.EntityName) ? c.Entity : c.EntityName))
                 .Append("</strong><span>FY").Append(c.Year.ToString(CultureInfo.InvariantCulture)).Append("</span>")
                 .Append(c.ReleaseStatus == "Approved" ? "<span class=\"norm-flow-approved\">Mapping approved</span>" : c.ReleaseStatus == "Draft" ? "<span>Mapping in draft</span>" : "")
-                .Append("<a href=\"NORM_Workspace.aspx\">Change entity</a></div>");
+                .Append(PassportSpan(c.Entity, c.EntityName)).Append("<a href=\"NORM_Workspace.aspx\">Change entity</a></div>");
         html.Append("<ol>");
         for (int i = 1; i <= 7; i++) Step(html, active, i, urls[i], done[i], badges[i]);
         html.Append("</ol>");
@@ -185,6 +185,18 @@ public static class NORMWorkflow
                 html.Append("</li>");
             }
             return html.Append("</ol></section>").ToString();
+        }
+        catch (Exception) { return ""; }
+    }
+
+    private static string PassportSpan(string entity, string name)
+    {
+        try
+        {
+            NORMEntityProfile.Profile p = NORMEntityProfile.Load(entity, name);
+            string passport = NORMEntityProfile.Passport(p);
+            if (passport.Length == 0) return "<span class=\"norm-flow-passport norm-flow-passport-todo\">Reporting profile not set</span>";
+            return "<span class=\"norm-flow-passport" + (p.Saved ? "" : " norm-flow-passport-todo") + "\" title=\"" + (p.Saved ? "Confirmed reporting profile" : "Proposed reporting profile, not yet confirmed") + "\">" + Enc(passport) + "</span>";
         }
         catch (Exception) { return ""; }
     }

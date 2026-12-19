@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Start of Financial Year Setup</title>
-    <link rel="stylesheet" href="../css/norm.css?v=20261218-5" />
+    <link rel="stylesheet" href="../css/norm.css?v=20261219-1" />
 </head>
 <body class="norm-page">
 <form id="form1" runat="server" enctype="multipart/form-data">
@@ -25,9 +25,37 @@
         <asp:Panel ID="ErrorPanel" runat="server" CssClass="norm-alert norm-alert-error" Visible="false"><strong>Setup could not be saved</strong><asp:Literal ID="ErrorText" runat="server" /></asp:Panel>
         <asp:Panel ID="InstallPanel" runat="server" CssClass="norm-reporting-install" Visible="false"><strong>Start-of-year database objects are not installed.</strong><p>Run <code>sql/NORM_08_StartOfFinancialYearSetup.sql</code>, then reload this page.</p></asp:Panel>
 
+        <section class="norm-year-setup-panel norm-profile-panel">
+            <header><div><span class="norm-step">00</span><div><span class="norm-kicker">Entity</span><h2>Entity and reporting profile</h2></div></div><p>Pick the entity. NORM proposes what it must prepare from the entity register and the Financial Reporting Rule. Confirm it, or change a setting and say why.</p></header>
+            <label><span>Entity</span><asp:DropDownList ID="EntitySelection" runat="server" CssClass="norm-input" AutoPostBack="true" OnSelectedIndexChanged="EntitySelection_Changed" /></label>
+            <div class="norm-profile-grid">
+                <div class="norm-profile-card"><%= ProfileHtml %></div>
+                <div class="norm-profile-form">
+                    <label><span>Entity type</span><asp:DropDownList ID="ProfileType" runat="server" CssClass="norm-input"><asp:ListItem Value="">Choose</asp:ListItem><asp:ListItem Value="NCE">Non-corporate Commonwealth entity (NCE)</asp:ListItem><asp:ListItem Value="CCE">Corporate Commonwealth entity (CCE)</asp:ListItem><asp:ListItem Value="COMPANY">Commonwealth company</asp:ListItem></asp:DropDownList></label>
+                    <label><span>Reporting tier</span><asp:DropDownList ID="ProfileTier" runat="server" CssClass="norm-input"><asp:ListItem Value="2">Tier 2: Simplified Disclosures</asp:ListItem><asp:ListItem Value="1">Tier 1: full disclosures</asp:ListItem></asp:DropDownList></label>
+                    <label><span>Administered items</span><asp:DropDownList ID="ProfileAdministered" runat="server" CssClass="norm-input"><asp:ListItem Value="0">No administered items</asp:ListItem><asp:ListItem Value="1">Has administered items</asp:ListItem></asp:DropDownList></label>
+                    <label><span>Portfolio</span><asp:TextBox ID="ProfilePortfolio" runat="server" CssClass="norm-input" MaxLength="200" /></label>
+                    <label><span>Reason for any change</span><asp:TextBox ID="ProfileReason" runat="server" CssClass="norm-input" MaxLength="400" placeholder="Only needed if you change a proposed setting" /></label>
+                    <asp:Button ID="SaveProfileButton" runat="server" Text="Confirm reporting profile" CssClass="norm-button" OnClick="SaveProfileButton_Click" CausesValidation="false" />
+                </div>
+            </div>
+            <details class="norm-pack-details" open><summary>What this entity will prepare</summary><%= PackHtml %></details>
+            <asp:Panel ID="RegisterPanel" runat="server" Visible="false" CssClass="norm-register-add">
+                <details><summary>Add a new entity from the register</summary>
+                    <div class="norm-register-grid">
+                        <label><span>Portfolio</span><asp:DropDownList ID="RegisterPortfolio" runat="server" CssClass="norm-input" AutoPostBack="true" OnSelectedIndexChanged="RegisterPortfolio_Changed" /></label>
+                        <label><span>Entity</span><asp:DropDownList ID="RegisterEntity" runat="server" CssClass="norm-input" AutoPostBack="true" OnSelectedIndexChanged="RegisterEntity_Changed" /></label>
+                        <label><span>Short code</span><asp:TextBox ID="RegisterCode" runat="server" CssClass="norm-input" MaxLength="20" /></label>
+                        <label><span>First financial year</span><asp:TextBox ID="RegisterYear" runat="server" CssClass="norm-input" MaxLength="4" inputmode="numeric" placeholder="2026" /></label>
+                        <asp:Button ID="RegisterAddButton" runat="server" Text="Add entity" CssClass="norm-button" OnClick="RegisterAddButton_Click" CausesValidation="false" />
+                    </div>
+                    <small><%= RegisterNote %></small>
+                </details>
+            </asp:Panel>
+        </section>
+
         <section class="norm-year-setup-panel">
             <header><div><span class="norm-step">01</span><div><span class="norm-kicker">Reporting period</span><h2>Set the current financial year</h2></div></div><p>The saved designation controls current-year import eligibility. Historical runs retain their reporting context.</p></header>
-            <label><span>Entity</span><asp:DropDownList ID="EntitySelection" runat="server" CssClass="norm-input" AutoPostBack="true" OnSelectedIndexChanged="EntitySelection_Changed" /></label>
             <div class="norm-year-field-row">
                 <label for="CurrentFinancialYear"><span>Current financial year</span><asp:TextBox ID="CurrentFinancialYear" runat="server" CssClass="norm-input" MaxLength="4" inputmode="numeric" pattern="[0-9]{4}" title="Enter exactly four digits, for example 2025." placeholder="2025" /></label>
                 <div class="norm-year-preview"><span>Previous financial year</span><strong id="priorYearPreview"><%= Server.HtmlEncode(PriorYearDisplay) %></strong><small>Calculated automatically</small></div>
@@ -43,18 +71,20 @@
             <asp:Button ID="SaveNameButton" runat="server" Text="Save reporting name" CssClass="norm-button" OnClick="SaveNameButton_Click" CausesValidation="false" />
             <div class="norm-year-upload-grid">
                 <article class="norm-year-upload-card">
-                    <div class="norm-year-upload-icon">PY</div><span class="norm-kicker">Comparative figures</span><h3>Prior Year Financial Statements</h3><p>Loads the audited current-year column from the prior-year statements into this year's comparative column.</p>
+                    <div class="norm-year-upload-icon">PY</div><span class="norm-kicker">Comparative figures</span><h3>Prior Year Financial Statements</h3><p>Loads the audited current-year column from the prior-year statements into this year's comparative column.</p><%= PriorFindHtml %>
                     <div class="norm-file-box"><asp:FileUpload ID="PriorYearFile" runat="server" CssClass="norm-file-input" accept=".pdf,.doc,.docx,.xls,.xlsx" /><small>PDF, Word or Excel · maximum 100 MB</small></div>
                     <label class="norm-pdf-page-field"><span>PDF page where the financial statements commence</span><asp:TextBox ID="PriorYearStartPage" runat="server" CssClass="norm-input" TextMode="Number" min="1" max="9999" step="1" inputmode="numeric" placeholder="e.g. 176" /><small>Required for PDF. Use the page number shown by your PDF viewer.</small></label>
                     <asp:Button ID="UploadPriorButton" runat="server" Text="Upload prior-year statements" CssClass="norm-button norm-button-dark" OnClick="UploadPriorButton_Click" CausesValidation="false" />
                     <%= PriorDocumentHtml %>
+                    <asp:Panel ID="PriorConfirmPanel" runat="server" CssClass="norm-confirm" Visible="false"><%= PriorConfirmHtml %><label><span>Page checked in the published document</span><asp:TextBox ID="PriorConfirmPage" runat="server" CssClass="norm-input" TextMode="Number" min="1" max="9999" /></label><asp:Button ID="PriorConfirmButton" runat="server" Text="I have checked these figures" CssClass="norm-button" OnClick="PriorConfirmButton_Click" CausesValidation="false" /></asp:Panel>
                 </article>
                 <article class="norm-year-upload-card">
-                    <div class="norm-year-upload-icon">OB</div><span class="norm-kicker">Original Budget</span><h3>Portfolio Budget Statements</h3><p>Loads the approved budget column into the Original Budget column used throughout the financial statements.</p>
+                    <div class="norm-year-upload-icon">OB</div><span class="norm-kicker">Original Budget</span><h3>Portfolio Budget Statements</h3><p>Loads the approved budget column into the Original Budget column used throughout the financial statements.</p><%= BudgetFindHtml %>
                     <div class="norm-file-box"><asp:FileUpload ID="BudgetFile" runat="server" CssClass="norm-file-input" accept=".pdf,.doc,.docx,.xls,.xlsx" /><small>PDF, Word or Excel · maximum 100 MB</small></div>
                     <label class="norm-pdf-page-field"><span>PDF page where the financial tables commence</span><asp:TextBox ID="BudgetStartPage" runat="server" CssClass="norm-input" TextMode="Number" min="1" max="9999" step="1" inputmode="numeric" placeholder="e.g. 84" /><small>Required for PDF. Use the page number shown by your PDF viewer.</small></label>
                     <asp:Button ID="UploadBudgetButton" runat="server" Text="Upload Portfolio Budget Statements" CssClass="norm-button norm-button-dark" OnClick="UploadBudgetButton_Click" CausesValidation="false" />
                     <%= BudgetDocumentHtml %>
+                    <asp:Panel ID="BudgetConfirmPanel" runat="server" CssClass="norm-confirm" Visible="false"><%= BudgetConfirmHtml %><label><span>Page checked in the published document</span><asp:TextBox ID="BudgetConfirmPage" runat="server" CssClass="norm-input" TextMode="Number" min="1" max="9999" /></label><asp:Button ID="BudgetConfirmButton" runat="server" Text="I have checked these figures" CssClass="norm-button" OnClick="BudgetConfirmButton_Click" CausesValidation="false" /></asp:Panel>
                 </article>
             </div>
         </section>
