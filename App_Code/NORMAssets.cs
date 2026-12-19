@@ -86,7 +86,7 @@ public static class NORMAssets
             if(r.Values.Any(row=>row.Any(x=>!x.HasValue))||!p.payments.HasValue) p.issues.Add("Missing calculation or register amount");
             for(int i=0;i<3;i++){
                 if(r["closing"][i]!=r["face"][i]) p.issues.Add(classes[i]+" closing components differ from financial position");
-                if(r["closing"][i]!=r["expected"][i]) p.issues.Add(classes[i]+" opening plus movements differs from closing by "+(r["expected"][i]-r["closing"][i]));
+                if(r["closing"][i].HasValue && r["expected"][i].HasValue && r["closing"][i]!=r["expected"][i]) p.issues.Add(classes[i]+" opening plus movements differs from closing by "+(r["expected"][i]-r["closing"][i]));
             }
             if(r["cash"].All(x=>x.HasValue)) p.difference=r["cash"].Sum()-p.payments;
             if(p.difference.HasValue && p.difference!=0) p.issues.Add("Purchases less cash payments "+p.difference);

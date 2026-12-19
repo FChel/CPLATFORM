@@ -1611,7 +1611,7 @@
           if(node.tagName==="TR"){
             xml+="<Row>";
             Array.from(node.cells).forEach(function(cell){
-              var v=cell.textContent.trim(),numeric=cell.tagName==="TD"&&!cell.classList.contains("norm-note")&&/^\(?[\d,]+(\.\d+)?\)?$/.test(v);
+              var v=cell.innerText.trim().replace(/\n/g," "),numeric=cell.tagName==="TD"&&!cell.classList.contains("norm-note")&&/^\(?[\d,]+(\.\d+)?\)?$/.test(v);
               xml+='<Cell><Data ss:Type="'+(numeric?"Number":"String")+'">'+(numeric?v.replace(/,/g,"").replace("(","-").replace(")",""):esc(v))+'</Data></Cell>';
             });
             xml+="</Row>";
@@ -1641,7 +1641,7 @@
     }
     statements.filter(function(s){return s.layout==="standard";}).forEach(function(s){
       var list=s.rows.filter(function(r){return !["CF_CSH_RECON","CF_CSH_CHANGE","EQU_RES_PRECISION"].includes(r.code);});
-      if(s.code==="SOCI")list=list.concat(statements.find(function(t){return t.code==="SOCE";}).rows.filter(function(r){return ["EQU_TOT_TCL_COI","EQU_TOT_TCL"].includes(r.code);}));
+      if(s.code==="SOCI"&&!list.some(function(r){return r.code==="OCI_TOTAL";}))list=list.concat(statements.find(function(t){return t.code==="SOCE";}).rows.filter(function(r){return ["EQU_TOT_TCL_COI","EQU_TOT_TCL"].includes(r.code);}));
       var k=s.code==="SCF"?"CASH":s.code;
       page(s,narrativeBlocks("Statement",k,"Before")+table(list.map(function(r){
         if(["section","subsection","major","lead"].includes(r.type))return '<tr class="subtotal"><th colspan="4">'+esc(r.label)+'</th></tr>';
@@ -1722,6 +1722,8 @@
     if(/^PPE_\d+$/.test(code))return '<p>Agree opening plus movements to closing and check cash purchases. Both differences must be zero.</p>'+go("","Open asset movements","ppe"+code.slice(4));
     if(code==="CASH_OWNER")return ' <a href="NORM_ReportingReview.aspx?run='+run+'&amp;check=CASH-SUPPORT#disclosure">Review cash disclosure</a>';
     if(code==="CASH_EVIDENCE")return ' <a href="NORM_Reporting.aspx?run='+run+'&amp;evidence=1&amp;check=CASH-SUPPORT">Check cash evidence</a>';
+    if(/^DISCLOSURE_(KMP|MATURITY)$/.test(code))return '<p>Complete both years and save the supporting references. Check for a reconciled outcome, then record your finding.</p><a href="NORM_ManualEntry.aspx?run='+run+'&amp;schedule='+code.slice(11)+'">Open manual schedule</a> · <a href="NORM_Reporting.aspx?run='+run+'&amp;evidence=1&amp;check='+code.slice(11)+'">Record evidence</a>';
+    if(code==="DISCLOSURE_CASH-SUPPORT")return '<p>'+esc(v.detail)+'</p><a href="NORM_Reporting.aspx?run='+run+'&amp;evidence=1&amp;check=CASH-SUPPORT">Record cash evidence</a>';
     if(/^DISCLOSURE_/.test(code))return ' <a href="NORM_Reporting.aspx?run='+run+'&amp;evidence=1&amp;check='+encodeURIComponent(code.slice(11))+'">Check disclosure</a>';
     if(/^(DRAFT_MAPPING_REVIEW|REVIEW_|CASH_JOURNAL_APPROVAL)/.test(code))return ' <a href="NORM_ReportingReview.aspx?run='+run+'">Submit and review</a>';
     if(/TRIAL_BALANCE|^TB_/.test(code))return ' <a href="NORM_SourceHistory.aspx">Check source imports</a>';

@@ -440,7 +440,7 @@ public static class NORMReportingReview
         }
         foreach(int id in new[]{v.Run,prior})
         {
-            if(!(external && id==prior) && !v.Decisions.Any(d=>d.Run==id && d.Code==NORMStatementEngine.CashFlowReconciliationCheckCode) && !checks.AsEnumerable().Any(r=>NORMHelper.Int(r,"CalculationRunId")==id && NORMHelper.Str(r,"CheckCode")==NORMStatementEngine.CashFlowReconciliationCheckCode && NORMHelper.Str(r,"ResultCode")=="Pass"))
+            if(!(external && id==prior) && !failed.Any(r=>NORMHelper.Int(r,"CalculationRunId")==id && NORMHelper.Str(r,"CheckCode")==NORMStatementEngine.CashFlowReconciliationCheckCode) && !v.Decisions.Any(d=>d.Run==id && d.Code==NORMStatementEngine.CashFlowReconciliationCheckCode) && !checks.AsEnumerable().Any(r=>NORMHelper.Int(r,"CalculationRunId")==id && NORMHelper.Str(r,"CheckCode")==NORMStatementEngine.CashFlowReconciliationCheckCode && NORMHelper.Str(r,"ResultCode")=="Pass"))
                 v.Blockers.Add("Reconcile cash for run #"+id+".");
         }
         if(!v.Draft || v.PackHash==null || prior==0 || !notes.Any(n=>n.Required)) v.Blockers.Add("A verified annual draft, comparative and required disclosure inventory are needed.");

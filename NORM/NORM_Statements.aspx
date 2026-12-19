@@ -241,7 +241,7 @@
 
     <script>window.NORM_DATA = <%= NormDataJson %>;</script>
     <script src="../js/norm-narrative.js?v=AR08.2.1"></script>
-    <script src="../js/norm.js?v=AR08.3"></script>
+    <script src="../js/norm.js?v=AR08.3.1"></script>
 </form>
 </body>
 </html>
