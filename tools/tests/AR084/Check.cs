@@ -27,6 +27,18 @@ class Check {
         if(missing||rendered!="$2,091,000 / $2.208")throw new Exception(rendered);
         NORMPublication.Resolve("[[NORM|heading%3Aoff|title|0|0]]",sources,headings,()=>missing=true);
         if(!missing)throw new Exception("Missing heading");
+        var excluded=new NORMPublication.Item{kind="note",title="Example",key="X",include=false};
+        var linked=new NORMPublication.Row{kind="linked",links=new[]{"note:X"},label="Financial assets"};
+        var table=new NORMPublication.Item{kind="extra",key="extra:test",title="Fair value",include=true,fairValue=true,rows=new[]{linked}};
+        layout.items=new[]{excluded,table};layout.year=2025;
+        try{NORMPublication.Validate(layout);throw new Exception("Unclassified fair value accepted");}catch(CPlatform.NORM.NORMMappingManagement.DraftAccountingException){}
+        linked.classification="Level 2";linked.priorClass="Level 3";
+        NORMPublication.Validate(layout);
+        sources.Add("note:X",new decimal?[]{4,3});
+        var issues=new System.Collections.Generic.List<string>();
+        NORMPublication.CheckLinks(layout,sources,issues,2026);
+        if(issues.Count!=2||sources.ContainsKey("note:X"))throw new Exception("Excluded or rolled-forward table");
+        Console.WriteLine("Filename, adopted balance, template, classification and snapshot reference checks passed");
         Console.WriteLine("Unicode and formatted narrative passed, "+large.Length+" characters");
     }
 }

@@ -474,8 +474,14 @@ public static class NORMReportingReview
         v.Assets=assets;
         var template=NORMPublication.Load(v.Release);
         v.Amounts=NORMPublication.Sources(v,lines,notes,periods,assets,adoption.Rows.Count>0);
+        var layout=String.IsNullOrEmpty(template)?new NORMPublication.Layout():Serializer().Deserialize<NORMPublication.Layout>(template);
+        foreach(var code in new[]{"NI_IS_REV_INT","NI_IS_EXP_FIN"}){
+            if(!layout.items.Any(d=>d.key==code&&d.include)){
+                string prefix="note:"+code;
+                foreach(var key in v.Amounts.Keys.Where(k=>k==prefix||k.StartsWith(prefix+":",StringComparison.Ordinal)).ToList())v.Amounts.Remove(key);
+            }
+        }
         if(template.Length>0){
-            var layout=Serializer().Deserialize<NORMPublication.Layout>(template);
             NORMPublication.CheckLinks(layout,v.Amounts,v.Blockers,v.Year);
             manifest.AddRange(new object[]{"Publication",template,"Reported amounts",v.Amounts.OrderBy(k=>k.Key,StringComparer.Ordinal).ToArray()});
         }

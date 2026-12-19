@@ -285,7 +285,7 @@ body.norm-page :is(button,input[type=submit],input[type=button],.norm-button):wh
   background-color:#f2f7f6!important;color:#163a35!important;border:1px solid #54756e!important;
   padding:.42em .75em;cursor:pointer;border-radius:4px;
 }
-body.norm-page :is(input[type=submit],.norm-button-dark,button[type=submit],button[id^=save],#applyBatch,#showBook) {
+body.norm-page :is(input[type=submit],.norm-button-dark,button[type=submit],button[id^=save],[id=applyBatch],[id=showBook]) {
   background:#125647!important;color:white!important;
 }
 body.norm-page :is(button,input[type=submit],input[type=button],.norm-button):enabled:hover,

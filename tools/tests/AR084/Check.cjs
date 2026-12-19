@@ -36,3 +36,34 @@ let cf=book.token(refs[0].key,"dollars",0,0),pf=book.token(refs[0].key,"millions
 assert.equal(resolve(cf+" and "+pf+" "+hf),"$2,091,000 and $2.208 2.2A Property");
 refs[0].values=[1000,2091];refs[1].item.number="4.2";assert.equal(resolve(cf+" "+pf+" "+hf),"$1,000,000 $2.091 4.2 Property");
 refs.pop();assert.equal(resolve(hf),"unavailable");
+
+// Run the production document builder without a browser or a database.
+const source=require("node:fs").readFileSync("js/norm.js","utf8");
+function part(start,end){
+  const i=source.indexOf("  function "+start+"("),k=source.indexOf("  function "+end+"(",i);
+  assert(i>=0&&k>i);return source.slice(i,k);
+}
+const statements=[{layout:"standard",title:"Statement of Financial Position",code:"SOFP",rows:[
+  {code:"land",label:"Land",note:"2.2A-assets",reported:440,prior:440},
+  {code:"interest",label:"Interest",note:"Interest",reported:0,prior:0}
+]},{layout:"notes",disclosures:[
+  {code:"NI_BS_ASS_NFA_LND",title:"Land",note:"2.2A",face:"land",required:true,amount:440,priorAmount:440},
+  {code:"NI_IS_REV_INT",title:"Interest",note:"Interest",required:true},
+  {code:"NI_IS_EXP_SUP",title:"Suppliers",note:"1.1B",required:true,amount:100,priorAmount:90}
+]}];
+const data={statements,scope:[],meta:{yearCurrent:2025,yearPrior:2024,entity:"Example"},
+ assets:[{year:2025,rows,payments:353},{year:2024,adopted:true}],
+ publication:{layout:{items:[{key:"extra:test",kind:"extra",title:"Fair value",number:"4.2",include:true,contents:true,parent:"section:4",order:1,
+ rows:[{label:"Sites",kind:"linked",classification:"Level 2",priorClass:"Level 3",links:["face:SOFP:land"]}]}]}},
+ amounts:{"face:SOFP:land":[440,440]},narrativeBlocks:[{Kind:"Note",Key:"NI_IS_EXP_SUP",Type:"AccountingPolicy",RolledForward:true,Placement:"After",Html:"<p>See "+book.token("heading:NI_BS_ASS_NFA_LND","both",0,0)+"</p>"}]};
+const build=part("esc","assetRegister")+part("noteLines","noteRow")+part("supplementTable","tableEditor")+part("financialTable","buildPrintBook")+"annualBook()";
+data.zeroDetails=["zero","required"];
+data.publication.layout.items.push({key:"NI_IS_EXP_SUP",kind:"note",number:"1.1B",include:true,title:"Suppliers",suppress:true,optionalDetails:["zero"]});
+statements[1].disclosures[2].lines=["zero","required","rounded"].map(key=>({key,label:key+" supplier line",amount:0,reported:0,prior:0,type:"detail"}));
+for(const viewMode of ["preparation","publication"]){
+ const html=require("node:vm").runInNewContext(build,{data,statements,viewMode,NORMBook:book});
+ for(const phrase of ["required supplier line","rounded supplier line","<td class=\"norm-note\">2.2A</td>","<p>See 2.2A Land</p>","Level 3","2,091","4.2 Fair value"])assert(html.includes(phrase),phrase);
+ for(const phrase of ["zero supplier line","-assets","annual review required","Cash purchase reconciliation","year ended 30 June 2024","[[NORM","Missing","undefined"])assert(!html.includes(phrase),phrase);
+ for(const [,target] of html.matchAll(/href="#(part\d+)"/g))assert(html.includes('id="'+target+'"'));
+}
+console.log("Annual preview, references, adoption and contents passed");

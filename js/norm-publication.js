@@ -36,7 +36,7 @@ var NORMBook=(function(){
   function zero(values,required){return !required&&values.length>0&&values.every(function(x){return x===0;});}
   function publishedNote(key,items,line){
     if(!key&&!line)return "";
-    var matches=items.filter(function(d){return d.include&&d.kind!=="asset"&&(d.original===key||d.face&&d.face===line);});
+    var matches=items.filter(function(d){return d.include&&d.kind!=="asset"&&((key&&d.original===key)||(d.face&&d.face===line));});
     var match=matches.find(function(d){return d.face===line;})||matches[0];
     return match?match.note:"";
   }
@@ -98,7 +98,7 @@ var NORMBook=(function(){
   }
   function settings(items){
     return items.map(function(x){
-      var out={};["key","kind","title","number","parent","order","contents","page","include","suppress","fairValue","rows"].forEach(function(k){out[k]=x[k];});
+      var out={};["key","kind","title","number","parent","order","contents","page","include","suppress","fairValue","rows","optionalDetails"].forEach(function(k){out[k]=x[k];});
       return out;
     });
   }

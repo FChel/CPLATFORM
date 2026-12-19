@@ -13,6 +13,7 @@ public static class NORMPublication
         public int order;
         public bool contents,include,page,suppress,fairValue;
         public Row[] rows;
+        public string[] optionalDetails;
     }
     public sealed class Row {
         public string kind,label,classification,priorClass,source;
@@ -42,10 +43,10 @@ public static class NORMPublication
             }
         foreach(var note in notes.Where(n=>n.Required)){
             string k="note:"+note.Code;
-            map[k]=new[]{note.ReportedAmount,note.PriorAmount};
+            map[k]=new[]{note.ReportedAmount??(note.SourceCount>0?(decimal?)note.Amount:null),note.PriorAmount};
             foreach(var g in note.Lines.Where(l=>!String.IsNullOrWhiteSpace(l.SourceLineCode)).GroupBy(l=>l.SourceLineCode).Where(g=>g.Count()==1)){
                 var l=g.First();
-                map[k+":"+g.Key]=new[]{l.ReportedAmount,l.Prior};
+                map[k+":"+g.Key]=new[]{l.ReportedAmount??(l.SourceCount>0?(decimal?)l.Amount:null),l.Prior};
             }
         }
         foreach(var schedule in v.Schedules){
@@ -84,6 +85,10 @@ public static class NORMPublication
         }
     }
     internal static void CheckLinks(Layout layout,Dictionary<string,decimal?[]> sources,List<string> issues,int year){
+        foreach(var d in layout.items.Where(x=>!x.include&&x.kind=="note")){
+            string prefix="note:"+d.key;
+            foreach(var key in sources.Keys.Where(k=>k==prefix||k.StartsWith(prefix+":",StringComparison.Ordinal)).ToList())sources.Remove(key);
+        }
         foreach(var d in layout.items.Where(x=>x.include&&x.kind=="extra")){
             foreach(var row in d.rows){
                 if(row.kind=="linked"&&row.links.Any(k=>!sources.ContainsKey(k)||sources[k].Any(x=>!x.HasValue)))

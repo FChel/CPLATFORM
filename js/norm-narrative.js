@@ -41,7 +41,9 @@
   (data.destinations || []).forEach(function (item) { option(destination, item.value, item.label); });
 
 
-  if(!Array.from(destination.options).some(function(o){return o.value===focusKey;}))focusKey=null;
+  if(focusKey&&!Array.from(destination.options).some(function(o){return o.value===focusKey;})){
+    throw Error("This destination is unavailable.");
+  }
   function relevant(b){return !focusKey||b.Kind+"|"+b.Key===focusKey;}
   var refs=focusKey&&window.NORM_DATA&&window.NORM_DATA.publication?NORMBook.references(window.NORM_DATA):null;
   function decorate(html){
@@ -83,7 +85,7 @@
     load.onclick=async function(){
       load.disabled=true;
       try{
-        var response=await fetch("NORM_Statements.aspx?run="+encodeURIComponent(data.referenceRun));
+        var response=await fetch("NORM_Statements.aspx?reconcile=soci&run="+encodeURIComponent(data.referenceRun));
         var doc=new DOMParser().parseFromString(await response.text(),"text/html");
         var script=Array.from(doc.scripts).find(function(s){return s.textContent.includes("window.NORM_DATA =");});
         var values=JSON.parse(script.textContent.replace(/^.*?window\.NORM_DATA\s*=\s*/,"").replace(/;\s*$/,""));
@@ -136,6 +138,7 @@
     byId("narrativeList").appendChild(item);
   });
   open(data.pending || (data.blocks || []).filter(relevant)[0]);
+  if(data.pending)dirty=true;
   [destination, type, placement, sequence, status].forEach(function (field) {
     field.disabled = !data.editable;
     field.addEventListener("change", function () { dirty = true; });
