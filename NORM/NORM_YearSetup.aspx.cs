@@ -63,7 +63,7 @@ namespace CPlatform.NORM
             foreach (string portfolio in NORMEntityProfile.Portfolios()) RegisterPortfolio.Items.Add(new ListItem(portfolio, portfolio));
             RegisterEntity.Items.Clear();
             RegisterEntity.Items.Add(new ListItem("Choose a portfolio first", ""));
-            ViewState["RegisterNote"] = "The register holds " + NORMEntityProfile.Register().Count + " entities. Refresh it each year from the Finance PGPA Act Flipchart and List.";
+            ViewState["RegisterNote"] = "The register holds " + NORMEntityProfile.Register().Count + " entities from the Finance PGPA flipchart of 1 December 2026. Refresh it when Finance publishes a new one.";
         }
 
         protected void RegisterPortfolio_Changed(object sender, EventArgs e)

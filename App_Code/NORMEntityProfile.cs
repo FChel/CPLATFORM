@@ -33,17 +33,206 @@ public static class NORMEntityProfile
     }
 
     // Portfolio|Entity name|Type (NCE, CCE or Company)|NORM code|Tier 1 (Y, N, or blank if not yet checked)|Administered (Y, N or blank)
-    // Refresh from the Department of Finance PGPA Act Flipchart and List (Excel), and the
-    // Tier 1 list in section 18 of the PGPA (Financial Reporting) Rule 2015.
+    // Source: Department of Finance, Flipchart of PGPA Act Commonwealth entities and companies,
+    // 1 December 2026 (196: 105 NCE, 74 CCE, 17 companies). Tier 1 and administered are blank
+    // until checked against FRR section 18 and each entity's Portfolio Budget Statements.
     private const string RegisterData =
-        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|High Speed Rail Authority|CCE|HSRA||\n" +
-        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Department of Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|NCE|||\n" +
-        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Australian Broadcasting Corporation|CCE|||\n" +
+        "Agriculture, Fisheries and Forestry|Department of Agriculture, Fisheries and Forestry|NCE|||\n" +
+        "Agriculture, Fisheries and Forestry|Australian Fisheries Management Authority|NCE|||\n" +
+        "Agriculture, Fisheries and Forestry|Australian Pesticides and Veterinary Medicines Authority (APVMA)|CCE|||\n" +
+        "Agriculture, Fisheries and Forestry|Cotton Research and Development Corporation|CCE|||\n" +
+        "Agriculture, Fisheries and Forestry|Fisheries Research and Development Corporation|CCE|||\n" +
+        "Agriculture, Fisheries and Forestry|Grains Research and Development Corporation|CCE|||\n" +
+        "Agriculture, Fisheries and Forestry|Regional Investment Corporation|CCE|||\n" +
+        "Agriculture, Fisheries and Forestry|Rural Industries Research and Development Corporation|CCE|||\n" +
+        "Agriculture, Fisheries and Forestry|Wine Australia|CCE|||\n" +
+        "Attorney-General's|Attorney-General's Department|NCE|||\n" +
+        "Attorney-General's|Administrative Review Tribunal|NCE|||\n" +
+        "Attorney-General's|Australian Law Reform Commission|NCE|||\n" +
+        "Attorney-General's|Federal Court of Australia|NCE|||\n" +
+        "Attorney-General's|National Anti-Corruption Commission|NCE|||\n" +
+        "Attorney-General's|Office of the Australian Information Commissioner|NCE|||\n" +
+        "Attorney-General's|Office of the Commonwealth Ombudsman|NCE|||\n" +
+        "Attorney-General's|Office of the Director of Public Prosecutions (CDPP)|NCE|||\n" +
+        "Attorney-General's|Office of the Inspector-General of Intelligence and Security|NCE|||\n" +
+        "Attorney-General's|Office of Parliamentary Counsel|NCE|||\n" +
+        "Attorney-General's|Office of the Special Investigator|NCE|||\n" +
+        "Attorney-General's|Australian Human Rights Commission|CCE|||\n" +
+        "Climate Change, Energy, the Environment and Water|Department of Climate Change, Energy, the Environment and Water|NCE|||\n" +
+        "Climate Change, Energy, the Environment and Water|Australian Energy Regulator (AER)|NCE|||\n" +
+        "Climate Change, Energy, the Environment and Water|Bureau of Meteorology|NCE|||\n" +
+        "Climate Change, Energy, the Environment and Water|Clean Energy Regulator|NCE|||\n" +
+        "Climate Change, Energy, the Environment and Water|Climate Change Authority|NCE|||\n" +
+        "Climate Change, Energy, the Environment and Water|Great Barrier Reef Marine Park Authority|NCE|||\n" +
+        "Climate Change, Energy, the Environment and Water|National Environmental Protection Agency (NEPA)|NCE|||\n" +
+        "Climate Change, Energy, the Environment and Water|Australian Institute of Marine Science|CCE|||\n" +
+        "Climate Change, Energy, the Environment and Water|Australian Renewable Energy Agency|CCE|||\n" +
+        "Climate Change, Energy, the Environment and Water|Clean Energy Finance Corporation|CCE|||\n" +
+        "Climate Change, Energy, the Environment and Water|Director of National Parks|CCE|||\n" +
+        "Climate Change, Energy, the Environment and Water|Murray-Darling Basin Authority|CCE|||\n" +
+        "Climate Change, Energy, the Environment and Water|Sydney Harbour Federation Trust|CCE|||\n" +
+        "Climate Change, Energy, the Environment and Water|Snowy Hydro Limited|COMPANY|||\n" +
         "Defence|Department of Defence|NCE|||\n" +
+        "Defence|Australian Naval Nuclear Power Safety Regulator|NCE|||\n" +
+        "Defence|Australian Signals Directorate|NCE|||\n" +
+        "Defence|Australian Submarine Agency|NCE|||\n" +
+        "Defence|Defence and Veterans' Service Commission|NCE|||\n" +
+        "Defence|Army and Air Force Canteen Service (Frontline Defence Services)|CCE|||\n" +
+        "Defence|Australian Military Forces Relief Trust Fund|CCE|||\n" +
+        "Defence|Defence Housing Australia|CCE|||\n" +
+        "Defence|Royal Australian Air Force Veterans' Residences Trust Fund|CCE|||\n" +
+        "Defence|Royal Australian Air Force Welfare Trust Fund|CCE|||\n" +
+        "Defence|Royal Australian Navy Central Canteens Board|CCE|||\n" +
+        "Defence|Royal Australian Navy Relief Trust Fund|CCE|||\n" +
+        "Defence|AAF Company|COMPANY|||\n" +
+        "Defence|Australian Strategic Policy Institute Ltd|COMPANY|||\n" +
+        "Defence|RAAF Welfare Recreational Company|COMPANY|||\n" +
+        "Education|Department of Education|NCE|||\n" +
+        "Education|Australian Research Council|NCE|||\n" +
+        "Education|Tertiary Education Quality and Standards Agency|NCE|||\n" +
+        "Education|Australian Curriculum, Assessment and Reporting Authority|CCE|||\n" +
+        "Education|Australian National University|CCE|||\n" +
+        "Education|Australian Institute for Teaching and School Leadership Limited|COMPANY|||\n" +
+        "Employment and Workplace Relations|Department of Employment and Workplace Relations|NCE|||\n" +
+        "Employment and Workplace Relations|Asbestos and Silica Safety and Eradication Agency|NCE|||\n" +
+        "Employment and Workplace Relations|Australian Skills Quality Authority (National Vocational Education and Training Regulator)|NCE|||\n" +
+        "Employment and Workplace Relations|Fair Work Commission|NCE|||\n" +
+        "Employment and Workplace Relations|Office of the Fair Work Ombudsman|NCE|||\n" +
+        "Employment and Workplace Relations|Safe Work Australia|NCE|||\n" +
+        "Employment and Workplace Relations|Seafarers Safety, Rehabilitation and Compensation Authority (Seacare Authority)|NCE|||\n" +
+        "Employment and Workplace Relations|Coal Mining Industry (Long Service Leave Funding) Corporation|CCE|||\n" +
+        "Employment and Workplace Relations|Comcare|CCE|||\n" +
         "Finance|Department of Finance|NCE|||\n" +
+        "Finance|Australian Electoral Commission|NCE|||\n" +
+        "Finance|Digital Transformation Agency|NCE|||\n" +
+        "Finance|Future Fund Management Agency|NCE|||\n" +
+        "Finance|Independent Parliamentary Expenses Authority|NCE|||\n" +
+        "Finance|Parliamentary Workplace Support Service|NCE|||\n" +
+        "Finance|Services Australia|NCE|||\n" +
+        "Finance|Commonwealth Superannuation Corporation (CSC)|CCE|||\n" +
+        "Finance|ASC Pty Ltd|COMPANY|||\n" +
+        "Finance|Australian Naval Infrastructure Pty Ltd|COMPANY|||\n" +
+        "Finance|CEA Technologies Pty Limited|COMPANY|||\n" +
+        "Foreign Affairs and Trade|Department of Foreign Affairs and Trade|NCE|||\n" +
+        "Foreign Affairs and Trade|Australian Centre for International Agricultural Research (ACIAR)|NCE|||\n" +
+        "Foreign Affairs and Trade|Australian Secret Intelligence Service|NCE|||\n" +
+        "Foreign Affairs and Trade|Australian Trade and Investment Commission (Austrade)|NCE|||\n" +
+        "Foreign Affairs and Trade|Export Finance and Insurance Corporation (EFIC, Export Finance Australia)|CCE|||\n" +
+        "Foreign Affairs and Trade|Tourism Australia|CCE|||\n" +
+        "Health, Disability and Ageing|Department of Health, Disability and Ageing|NCE|||\n" +
+        "Health, Disability and Ageing|Aged Care Quality and Safety Commission|NCE|||\n" +
+        "Health, Disability and Ageing|Australian Centre for Disease Control|NCE|||\n" +
+        "Health, Disability and Ageing|Australian Radiation Protection and Nuclear Safety Agency (ARPANSA)|NCE|||\n" +
+        "Health, Disability and Ageing|Cancer Australia|NCE|||\n" +
+        "Health, Disability and Ageing|National Blood Authority|NCE|||\n" +
+        "Health, Disability and Ageing|National Health Funding Body (NHFB)|NCE|||\n" +
+        "Health, Disability and Ageing|National Health and Medical Research Council (NHMRC)|NCE|||\n" +
+        "Health, Disability and Ageing|NDIS Quality and Safeguards Commission|NCE|||\n" +
+        "Health, Disability and Ageing|Office of the Inspector-General of Aged Care|NCE|||\n" +
+        "Health, Disability and Ageing|Organ and Tissue Authority|NCE|||\n" +
+        "Health, Disability and Ageing|Professional Services Review|NCE|||\n" +
+        "Health, Disability and Ageing|Australian Commission on Safety and Quality in Health Care|CCE|||\n" +
+        "Health, Disability and Ageing|Australian Digital Health Agency|CCE|||\n" +
+        "Health, Disability and Ageing|Australian Hearing Services (Hearing Australia)|CCE|||\n" +
+        "Health, Disability and Ageing|Australian Institute of Health and Welfare|CCE|||\n" +
+        "Health, Disability and Ageing|Food Standards Australia New Zealand|CCE|||\n" +
+        "Health, Disability and Ageing|Independent Health and Aged Care Pricing Authority|CCE|||\n" +
+        "Health, Disability and Ageing|National Disability Insurance Agency|CCE|||\n" +
+        "Home Affairs|Department of Home Affairs|NCE|||\n" +
+        "Home Affairs|Australian Crime Commission (Australian Criminal Intelligence Commission)|NCE|||\n" +
+        "Home Affairs|Australian Federal Police|NCE|||\n" +
+        "Home Affairs|Australian Institute of Criminology|NCE|||\n" +
+        "Home Affairs|Australian Security Intelligence Organisation|NCE|||\n" +
+        "Home Affairs|Australian Transaction Reports and Analysis Centre (AUSTRAC)|NCE|||\n" +
+        "Home Affairs|National Emergency Management Agency|NCE|||\n" +
+        "Industry, Science and Resources|Department of Industry, Science and Resources|NCE|||\n" +
+        "Industry, Science and Resources|Geoscience Australia|NCE|||\n" +
+        "Industry, Science and Resources|IP Australia|NCE|||\n" +
+        "Industry, Science and Resources|Net Zero Economy Authority|NCE|||\n" +
+        "Industry, Science and Resources|Australian Nuclear Science and Technology Organisation|CCE|||\n" +
+        "Industry, Science and Resources|Commonwealth Scientific and Industrial Research Organisation|CCE|||\n" +
+        "Industry, Science and Resources|National Offshore Petroleum Safety and Environmental Management Authority (NOPSEMA)|CCE|||\n" +
+        "Industry, Science and Resources|National Reconstruction Fund Corporation|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Department of Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|NCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Australian Communications and Media Authority (ACMA)|NCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Australian Transport Safety Bureau (ATSB)|NCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|National Archives of Australia|NCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|National Capital Authority|NCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Sport Integrity Australia|NCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Airservices Australia|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Australian Broadcasting Corporation|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Australian Film, Television and Radio School|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Australian Maritime Safety Authority|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Australian National Maritime Museum|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Australian Postal Corporation|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Australian Sports Commission (Australian Institute of Sport)|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Civil Aviation Safety Authority|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Creative Australia|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|High Speed Rail Authority|CCE|HSRA||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Infrastructure Australia|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|National Film and Sound Archive of Australia|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|National Gallery of Australia|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|National Library of Australia|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|National Museum of Australia|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|National Portrait Gallery of Australia|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|National Transport Commission|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Northern Australia Infrastructure Facility|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Old Parliament House|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Screen Australia|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Special Broadcasting Service Corporation|CCE|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Australian Rail Track Corporation Limited|COMPANY|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Australian Sports Foundation Limited|COMPANY|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|Bundanon Trust|COMPANY|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|National Intermodal Corporation Limited|COMPANY|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|NBN Co Limited|COMPANY|||\n" +
+        "Infrastructure, Transport, Regional Development, Communications, Sport and the Arts|WSA Co Ltd|COMPANY|||\n" +
+        "Prime Minister and Cabinet|Department of the Prime Minister and Cabinet|NCE|||\n" +
+        "Prime Minister and Cabinet|Australian National Audit Office|NCE|||\n" +
+        "Prime Minister and Cabinet|Australian Public Service Commission|NCE|||\n" +
+        "Prime Minister and Cabinet|National Indigenous Australians Agency|NCE|||\n" +
+        "Prime Minister and Cabinet|Office of National Intelligence|NCE|||\n" +
+        "Prime Minister and Cabinet|Office of the Official Secretary to the Governor-General|NCE|||\n" +
+        "Prime Minister and Cabinet|Workplace Gender Equality Agency|NCE|||\n" +
+        "Prime Minister and Cabinet|Anindilyakwa Land Council|CCE|||\n" +
+        "Prime Minister and Cabinet|Australian Institute of Aboriginal and Torres Strait Islander Studies|CCE|||\n" +
+        "Prime Minister and Cabinet|Central Land Council|CCE|||\n" +
+        "Prime Minister and Cabinet|Indigenous Business Australia|CCE|||\n" +
+        "Prime Minister and Cabinet|Indigenous Land and Sea Corporation|CCE|||\n" +
+        "Prime Minister and Cabinet|Northern Land Council|CCE|||\n" +
+        "Prime Minister and Cabinet|Northern Territory Aboriginal Investment Corporation (Aboriginal Investment NT)|CCE|||\n" +
+        "Prime Minister and Cabinet|Tiwi Land Council|CCE|||\n" +
+        "Prime Minister and Cabinet|Torres Strait Regional Authority|CCE|||\n" +
+        "Prime Minister and Cabinet|Wreck Bay Aboriginal Community Council|CCE|||\n" +
+        "Prime Minister and Cabinet|Aboriginal Hostels Limited|COMPANY|||\n" +
+        "Prime Minister and Cabinet|National Australia Day Council Limited|COMPANY|||\n" +
+        "Prime Minister and Cabinet|Outback Stores Pty Ltd|COMPANY|||\n" +
+        "Social Services|Department of Social Services|NCE|||\n" +
+        "Social Services|Australian Institute of Family Studies (AIFS)|NCE|||\n" +
+        "Social Services|Domestic, Family and Sexual Violence Commission|NCE|||\n" +
+        "Social Services|National Commission for Aboriginal and Torres Strait Islander Children and Young People|NCE|||\n" +
+        "Treasury|Department of the Treasury|NCE|||\n" +
+        "Treasury|Australian Bureau of Statistics|NCE|||\n" +
+        "Treasury|Australian Competition and Consumer Commission (ACCC)|NCE|||\n" +
+        "Treasury|Australian Financial Security Authority|NCE|||\n" +
+        "Treasury|Australian Office of Financial Management (AOFM)|NCE|||\n" +
+        "Treasury|Australian Prudential Regulation Authority (APRA)|NCE|||\n" +
+        "Treasury|Australian Securities and Investments Commission (ASIC)|NCE|||\n" +
         "Treasury|Australian Taxation Office|NCE|||\n" +
-        "Industry, Science and Resources|Commonwealth Scientific and Industrial Research Organisation|CCE|||\n";
-    // Starter set only. Load the full list from the Finance Excel file before roll-out.
+        "Treasury|Commonwealth Grants Commission|NCE|||\n" +
+        "Treasury|External Reporting Australia|NCE|||\n" +
+        "Treasury|Inspector-General of Taxation|NCE|||\n" +
+        "Treasury|National Competition Council|NCE|||\n" +
+        "Treasury|Productivity Commission|NCE|||\n" +
+        "Treasury|Royal Australian Mint|NCE|||\n" +
+        "Treasury|Australian Reinsurance Pool Corporation|CCE|||\n" +
+        "Treasury|Housing Australia|CCE|||\n" +
+        "Treasury|Reserve Bank of Australia|CCE|||\n" +
+        "Veterans' Affairs|Department of Veterans' Affairs|NCE|||\n" +
+        "Veterans' Affairs|Australian War Memorial|CCE|||\n" +
+        "Parliamentary Departments|Department of the House of Representatives|NCE|||\n" +
+        "Parliamentary Departments|Department of Parliamentary Services|NCE|||\n" +
+        "Parliamentary Departments|Department of the Senate|NCE|||\n" +
+        "Parliamentary Departments|Parliamentary Budget Office|NCE|||\n";
 
     private static List<RegisterEntry> cache;
 
