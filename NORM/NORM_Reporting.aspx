@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Reporting framework</title>
-    <link rel="stylesheet" href="../css/norm.css?v=AR08.4" />
+    <link rel="stylesheet" href="../css/norm.css?v=AR08.4b" />
 </head>
 <body class="norm-page norm-reporting-page">
 <form id="form1" runat="server">

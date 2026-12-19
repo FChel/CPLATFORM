@@ -332,6 +332,11 @@ body.norm-page :is(button,input[type=submit],input[type=button],.norm-button):di
 #printBook.annual .face {break-before:page}
 @media print{
  #printBook.annual .contents {break-after:page}
+ .preview08 #printBook.annual {padding:0;max-width:none}
+ #printBook.annual .face {padding:0;line-height:1.24}
+ #printBook.annual .face :is(td,th) {padding-block:2.4pt}
+ #printBook.annual tr:is(.subtotal,.total) {break-before:avoid}
+ #printBook.annual .ppe {break-inside:avoid}
  #printBook.annual:before {position:fixed;right:0;top:-9mm;content:"DRAFT";font:bold 8pt Arial}
 }
 

@@ -343,8 +343,9 @@
       if(missing.length) issues.push('<li>Cash flows · FY'+data.meta.yearCurrent+' / FY'+data.meta.yearPrior+' · '+missing.length+' classifications to check '+go("scf","Check mappings","configuredMappings")+'</li>');
 
     }
-    var incomplete=[new Set(),new Set()];
+    var incomplete=[new Set(),new Set()],manualByCode=new Map();
     reconciliationNotes.forEach(function(n){n.rows.forEach(function(r){
+      manualByCode.set(r.code,[r.current,r.prior].map(function(v){return v&&v.manual;}));
       [r.current,r.prior].forEach(function(v,i){
         if(v && v.reported!=null) return;
         var k=r.code;
@@ -377,6 +378,7 @@
       if (!/^(SOCI|SOFP|SCF|SOCE)$/.test(statement.code)) return;
       statement.rows.forEach(function (row) {
         if (!row.code) {row.partial=[false,false];return;}
+        if(!row.manual&&manualByCode.has(row.code))row.manual=manualByCode.get(row.code);
         row.reference = data.baseline[row.code] || [];
         row.partial = [data.meta.yearCurrent, data.meta.yearPrior].map(function (year) {
           if(incomplete[year===data.meta.yearPrior?1:0].has(row.code)) return true;
@@ -1824,12 +1826,21 @@
     byId("docBook").onclick=function(){
       // Word paginates locally. Use field instructions without cached page numbers.
       var copy=book.cloneNode(true);
-      copy.querySelectorAll(".contents li").forEach(function(li){
-        var target=li.querySelector("a").getAttribute("href").slice(1);
-        li.style.cssText+=";mso-tab-stops:right dotted 450pt";
-        li.insertAdjacentHTML("beforeend",'<span style="mso-tab-count:1"> </span><!--[if supportFields]><span style="mso-element:field-begin"></span> PAGEREF '+target+' <span style="mso-element:field-separator"></span><span style="mso-element:field-end"></span><![endif]-->');
+      copy.querySelectorAll(".face,.breakBefore").forEach(function(page){
+        page.firstElementChild.style.pageBreakBefore="always";
       });
-      downloadBook("doc","application/msword",'<html><head><meta charset="utf-8"><style>body{font:10pt Arial}table{border-collapse:collapse;width:100%}td,th{padding:4pt;border-bottom:1px solid #ddd}th{text-align:left}td{text-align:right}.face,.breakBefore{page-break-before:always}.face:first-child{page-break-before:auto}th{font-weight:normal}th:not(:first-child){text-align:right}.subtotal th,.total th,.total td,.subtotal td,thead th{border-top:1pt solid black;font-weight:bold}h2,h3,thead{page-break-after:avoid}tr{page-break-inside:avoid}.norm-print-draft{font-weight:bold;color:#822}</style></head><body>'+copy.innerHTML.replace(/<(\/?)(section|header|article)\b/g,"<$1div")+'</body></html>');
+      var contents=copy.querySelector(".contents ol");
+      var entries=document.createElement("div");
+      contents.querySelectorAll("li").forEach(function(li){
+        var target=li.querySelector("a").getAttribute("href").slice(1);
+        var line=document.createElement("p");
+        line.setAttribute("style","margin:0 0 5pt "+li.style.paddingLeft+";tab-stops:right dotted 425pt");
+        line.appendChild(li.querySelector("a"));
+        entries.appendChild(line);
+        line.insertAdjacentHTML("beforeend",'<span style="mso-tab-count:1">\t</span><!--[if supportFields]><span style="mso-element:field-begin"></span> PAGEREF '+target+' <span style="mso-element:field-separator"></span><span style="mso-element:field-end"></span><![endif]-->');
+      });
+      contents.replaceWith(entries);
+      downloadBook("doc","application/msword",'<html><head><meta charset="utf-8"><style>body{font:10pt Arial}table{border-collapse:collapse;width:100%}td,th{padding:4pt;border-bottom:1px solid #ddd}th{text-align:left}td{text-align:right}h1{font: bold 14pt Arial}h2{font: bold 12pt Arial}h3{font: bold 11pt Arial}td,th{padding:2pt 4pt}p{margin:4pt 0}th{font-weight:normal}th:not(:first-child){text-align:right}.subtotal th,.total th,.total td,.subtotal td,thead th{border-top:1pt solid black;font-weight:bold}h2,h3,thead{page-break-after:avoid}tr{page-break-inside:avoid}.norm-print-draft{font-weight:bold;color:#822}</style></head><body>'+copy.innerHTML.replace(/<(\/?)(section|header|article)\b/g,"<$1div")+'</body></html>');
     };
     byId("xlsBook").onclick=function(){
       var xml='<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="Default"><Alignment ss:Vertical="Top" ss:WrapText="1"/><Font ss:FontName="Arial" ss:Size="10"/></Style><Style ss:ID="Money"><Alignment ss:Horizontal="Right"/><NumberFormat ss:Format="#,##0.###;(#,##0.###);–"/></Style><Style ss:ID="Sum" ss:Parent="Money"><Font ss:Bold="1"/><Borders><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/></Borders></Style><Style ss:ID="Head"><Font ss:Bold="1"/></Style></Styles>';
