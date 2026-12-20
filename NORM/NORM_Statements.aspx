@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Financial statements</title>
-    <link rel="stylesheet" href="../css/norm.css?v=AR08.4.1" />
+    <link rel="stylesheet" href="../css/norm.css?v=AR08.4.1b" />
     <% if (ReconciliationRequested) { %>
     <style>
         .norm-reconciliation .norm-statement-shell { grid-template-columns: minmax(0, 1fr); }
@@ -71,6 +71,9 @@
         .ppe input {width:7em;text-align:right}
         .ppe .subtotal {font-weight:bold;background:#eef5f5}
         #assetRegister summary {cursor:pointer;font-weight:bold;padding:.6em}
+    </style>
+    <% } %>
+    <style>
         #publicationTools {background:white;max-width:1120px;margin:0 auto;padding:10px}
         #publicationTools button {padding:8px;cursor:pointer}
         #publicationTools summary,.editText {cursor:pointer;color:#175c48;padding:.6em;font-weight:bold}
@@ -93,7 +96,6 @@
         .stale08 {padding-top:110px}
         .stale08 .editText {display:none}
         </style>
-    <% } %>
 <style>
         #validationList {display:block;max-height:none}
         .assurance-group {margin:8px 0;border-left:4px solid var(--accent);background:#fff}
@@ -240,9 +242,9 @@
     <div id="printBook" class="norm-print-book" aria-hidden="true"></div>
 
     <script>window.NORM_DATA = <%= NormDataJson %>;</script>
-    <script src="../js/norm-publication.js?v=AR08.4.1"></script>
-    <script src="../js/norm-narrative.js?v=AR08.4.1"></script>
-    <script src="../js/norm.js?v=AR08.4.1"></script>
+    <script src="../js/norm-publication.js?v=AR08.4.1b"></script>
+    <script src="../js/norm-narrative.js?v=AR08.4.1b"></script>
+    <script src="../js/norm.js?v=AR08.4.1b"></script>
 </form>
 </body>
 </html>

@@ -77,7 +77,7 @@ for(let [format,places,a,b] of [["dollars",0,"$388,486","$608,054"],["thousands"
 }
 money[0].raw=[-388.486,null];
 assert.equal(readToken(money,inventory,"dollars",0,0),"($388,486)");
-assert.equal(readToken(money,inventory,"dollars",1,0),"missing");
+assert.equal(readToken(money,inventory,"dollars",1,0),"$608,000 (rounded to thousands)");
 assert.equal(readToken(money,inventory,"reported",1,0),"$608");
 for(let year of [2025,2026]){
  let choices=book.references({...data,meta:{yearCurrent:year}});

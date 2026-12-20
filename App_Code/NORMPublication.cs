@@ -74,7 +74,7 @@ public static class NORMPublication
                     var cell=cells[row.Key];
                     if(String.IsNullOrEmpty(cell.Issue)&&!(schedule.Layout.Splits??new NORMManualEntry.Split[0]).Any(x=>x.Entered==row.Key && NORMManualEntry.FailedSplit(cells[x.Residual])))
                         pair[i]=cell.Presented*schedule.Layout.UnitFactor/1000m;
-                    if(pair[i].HasValue&&cell.Exact.HasValue&&cell.Exact!=cell.Presented)raw[i]=cell.Exact*schedule.Layout.UnitFactor/1000m;
+                    if(pair[i].HasValue&&cell.Exact.HasValue)raw[i]=cell.Exact*schedule.Layout.UnitFactor/1000m;
                     i++;
                 }
                 map["manual:"+schedule.Code+":"+row.Key]=pair;
@@ -140,14 +140,17 @@ public static class NORMPublication
             if(amounts.TryGetValue(key,out pair)&&new[]{"dollars","thousands","millions"}.Contains(format)){
                 decimal?[] raw;
                 decimal? n=pair[period];
+                bool rounded=false;
                 if(!displayed&&exact!=null){
                     if(exact.TryGetValue(key,out raw)&&raw[period].HasValue)n=raw[period];
-                    else if(format!="thousands"||m.Groups[4].Value!="0")n=null;
+                    else rounded=format!="thousands"||m.Groups[4].Value!="0";
                 }
                 if(n.HasValue){
                     decimal v=n.Value*(format=="dollars"?1000m:format=="thousands"?1m:0.001m);
-                    if(v==0)return "\u2013";
-                    return (v<0?"(":"")+(m.Index>0&&html[m.Index-1]=='$'?"":"$")+Math.Abs(v).ToString("N"+m.Groups[4].Value,System.Globalization.CultureInfo.InvariantCulture)+(v<0?")":"");
+                    string suffix=rounded?" (rounded to thousands)":"";
+                    string digits=rounded?(format=="millions"?"3":"0"):m.Groups[4].Value;
+                    if(v==0)return "\u2013"+suffix;
+                    return (v<0?"(":"")+(m.Index>0&&html[m.Index-1]=='$'?"":"$")+Math.Abs(v).ToString("N"+digits,System.Globalization.CultureInfo.InvariantCulture)+(v<0?")":"")+suffix;
                 }
             }
             missing();return "[Missing reference]";

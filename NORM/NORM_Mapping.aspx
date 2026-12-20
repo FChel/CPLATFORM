@@ -4,7 +4,7 @@
 <head runat="server">
     <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>NORM - Edit mapping workbook</title>
-    <link rel="stylesheet" href="../css/norm.css?v=AR08.4.1" /><link rel="stylesheet" href="../css/norm-mapping.css" /><link rel="stylesheet" href="../css/norm-mapping-simplified.css" />
+    <link rel="stylesheet" href="../css/norm.css?v=AR08.4.1b" /><link rel="stylesheet" href="../css/norm-mapping.css" /><link rel="stylesheet" href="../css/norm-mapping-simplified.css" />
 </head>
 <body class="norm-page">
 <form id="form1" runat="server" enctype="multipart/form-data">

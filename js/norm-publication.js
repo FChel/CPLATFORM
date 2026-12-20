@@ -176,10 +176,13 @@ var NORMBook=(function(){
         var displayed=format==="reported";
         if(displayed)format="thousands";
         var n=displayed||!source.raw?source.values[period]:source.raw[period];
-        if(n==null&&format==="thousands"&&precision==="0")n=source.values[period];
+        var rounded=n==null&&!!source.raw&&(format!=="thousands"||precision!=="0");
+        if(n==null)n=source.values[period];
+        if(rounded)precision=format==="millions"?"3":"0";
         if(Number.isFinite(n)){
           var scaled=n*({dollars:1000,thousands:1,millions:0.001})[format];
           value=scaled===0?"–":(scaled<0?"(":"")+(text[offset-1]==="$"?"":"$")+amount(Math.abs(scaled),Number(precision))+(scaled<0?")":"");
+          if(rounded)value+=" (rounded to thousands)";
         }
       }
       return emit(value||null,raw);

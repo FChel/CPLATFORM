@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Manual Entry</title>
-    <link rel="stylesheet" href="../css/norm.css?v=AR08.4.1" />
+    <link rel="stylesheet" href="../css/norm.css?v=AR08.4.1b" />
     <style>
         .norm-manual-panel { max-width: 1050px; margin-inline: auto; }
         .norm-manual-table { table-layout: fixed; }

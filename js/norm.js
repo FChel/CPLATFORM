@@ -45,7 +45,7 @@
     });
     (data.narrativeBlocks||[]).forEach(function(b){
       var dest=items.find(function(x){return x.key===b.Key;});
-      if(dest&&!dest.include)return;
+      if(dest&&!dest.include&&!dest.replacement)return;
       NORMBook.resolve(b.Html||"",choices,function(value){
         if(!value)problems.push(dest?dest.title:b.Kind);
         return "";
@@ -62,6 +62,7 @@
       return item.Kind === kind && item.Key === key && item.Placement === placement && item.Html;
     }).map(function (item) {
       // Only the server allowlisted fragment is rendered as markup.
+      if(data.publication&&!reconciliation)return '<div class="norm-narrative-block">'+(item.Type==="AccountingPolicy"?"<h3>Accounting policy</h3>":"")+resolvedText(item)+"</div>";
       return '<section class="norm-narrative-block"><header><strong>' + esc(labels[item.Type]) + '</strong>' +
         (item.RolledForward ? '<small>Carried forward · annual review required</small>' : '') + '</header>' + resolvedText(item) + '</section>';
     }).join("");
@@ -1097,6 +1098,7 @@
     if (statement.layout === "notes") { renderNotes(statement); return; }
     if (statement.layout === "adminNotes") { renderAdministeredNotes(statement); return; }
     if (statement.layout === "assetMovement") { renderAssetMovement(statement); return; }
+    var publicationItems=!reconciliation&&data.publication?NORMBook.hierarchy(data):null;
     var currentYear = data.meta.yearCurrent;
     var priorYear = data.meta.yearPrior;
     var rows = (statement.rows || []).map(function (row, index) {
@@ -1124,7 +1126,8 @@
       var priorAmount = (row.priorSources || (reconciliation && /^CF_/.test(row.code) && row.code !== "CF_CSH_CHANGE")) && viewMode === "preparation"
         ? '<button type="button" class="norm-figure" data-prior-row="' + index + '">' + priorText + '</button>'
         : priorText;
-      var note = row.note ? '<button type="button" class="norm-note-jump" data-note="' + esc(row.note) + '" aria-label="Open note ' + esc(row.note) + '">' + esc(row.note) + '</button>' : '';
+      var publicNumber=publicationItems?NORMBook.publishedNote(row.note,publicationItems,row.code):row.note;
+      var note = publicNumber ? '<button type="button" class="norm-note-jump" data-note="' + esc(publicNumber) + '" aria-label="Open note ' + esc(publicNumber) + '">' + esc(publicNumber) + '</button>' : '';
       var cashWorking = statement.code === "CASH" && (row.original !== undefined || row.adjustment !== undefined)
         ? '<small class="norm-cash-working">Original ' + number(row.original || 0) + ' · adjustments ' + number(row.adjustment || 0) + '</small>' : '';
       if (reconciliation) {
@@ -1289,7 +1292,8 @@
   function scrollToRoutedNote() {
     var hash = String(window.location.hash || "").replace(/^#/, "");
     if (hash.indexOf("note-") !== 0) { return; }
-    var target = byId(hash);
+    var target = Array.from(document.querySelectorAll("#draftNotes [data-published]")).find(function(x){return noteId(x.dataset.published)===hash;})||byId(hash);
+    if(target&&target.closest("#sourceNotes"))byId("sourceNotes").open=true;
     if (target) { window.setTimeout(function () { target.scrollIntoView({ behavior: "smooth", block: "start" }); target.focus({ preventScroll: true }); }, 30); }
   }
 
@@ -1969,7 +1973,7 @@
       if(!group)html+=blocks(d,"After");
       if(d.contents&&!d.hideHeading)toc.push('<li style="padding-left:'+depth*1.3+'em"><a href="#'+anchor+'">'+esc(title)+'</a></li>');
       var tag="h"+(depth+1);
-      pages.push('<section class="norm-print-page '+(face?"face":"disclosure")+(group?" groupHeading":"")+(d.page?" breakBefore":"")+'">'+(d.hideHeading?"":'<'+tag+' id="'+anchor+'"><a name="'+anchor+'"></a>'+esc(title)+'</'+tag+'>')+html+(draftNotes&&["note","extra"].includes(d.kind)?editText((d.source&&d.source.manualSchedule?"Schedule|":"Note|")+d.key,d.title):"")+'</section>');
+      pages.push('<section class="norm-print-page '+(face?"face":"disclosure")+(group?" groupHeading":"")+(d.page?" breakBefore":"")+'"'+(draftNotes&&d.number?' data-published="'+esc(d.number)+'" tabindex="-1"':'')+'>'+(d.hideHeading?"":'<'+tag+' id="'+anchor+'"><a name="'+anchor+'"></a>'+esc(title)+'</'+tag+'>')+html+(draftNotes&&["note","extra"].includes(d.kind)?editText((d.source&&d.source.manualSchedule?"Schedule|":"Note|")+d.key,d.title):"")+'</section>');
     });
     close(0);
     if(draftNotes)return pages.join("");

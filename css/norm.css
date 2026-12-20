@@ -362,3 +362,9 @@ body.norm-page :is(button,input[type=submit],input[type=button],.norm-button):di
   #batchStatus{font-weight:bold}
 }
 @media print{.norm-page .norm-topbar,.pending841{display:none!important}}
+
+@media screen and (min-width:1025px){
+  .norm-statements-page:not(.norm-reconciliation) :is(.norm-rail,.norm-assurance){
+    top:var(--norm-nav-height,80px);height:calc(100vh - var(--norm-nav-height,80px))
+  }
+}

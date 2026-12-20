@@ -54,7 +54,7 @@ namespace CPlatform.NORM
             {
                 EditAccounting();
                 if(Staging){
-                    stageReply=new JavaScriptSerializer().Serialize(new {message=AccountingMessage,run=batchRun,pending=NORMMappingManagement.PendingCount(Convert.ToInt32(NORMHelper.Scalar("SELECT ConfigurationReleaseId FROM dbo.tblNORM_CalculationRun WHERE CalculationRunId=@r",NORMHelper.P("@r",selectedRunId))))});
+                    stageReply=new JavaScriptSerializer().Serialize(new {message=AccountingMessage,run=batchRun,pending=NORMMappingManagement.PendingCount(batchRelease)});
                     return;
                 }
                 if(sendingReferenceWorkbook || Response.IsRequestBeingRedirected) return;
@@ -69,7 +69,7 @@ namespace CPlatform.NORM
             }
         }
 
-        private int batchRun;
+        private int batchRun,batchRelease;
         private void EditAccounting()
         {
             string user = NORMHelper.CurrentUserId();
@@ -80,6 +80,7 @@ namespace CPlatform.NORM
             int release = Convert.ToInt32(NORMHelper.Scalar(
                 "SELECT ConfigurationReleaseId FROM dbo.tblNORM_CalculationRun WHERE CalculationRunId=@run",
                 NORMHelper.P("@run", selectedRunId)));
+            batchRelease=release;
             bool prior = Request.Form["accountingPrior"] == "1";
             string action = Request.Form["accountingAction"];
             string cashSelection = "";
