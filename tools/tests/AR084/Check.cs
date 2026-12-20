@@ -27,6 +27,10 @@ class Check {
         if(missing||rendered!="$2,091,000 / $2.208")throw new Exception(rendered);
         NORMPublication.Resolve("[[NORM|heading%3Aoff|title|0|0]]",sources,headings,()=>missing=true);
         if(!missing)throw new Exception("Missing heading");
+        var raw=new System.Collections.Generic.Dictionary<string,decimal?[]>{{"inventory",new decimal?[]{388.486m,608.054m}}};
+        sources["inventory"]=new decimal?[]{388,608};
+        var date=NORMPublication.Resolve("[[NORM|date%3Aopen|long|1|0]] / [[NORM|inventory|dollars|0|0]]",sources,headings,()=>{throw new Exception("link");},2025,raw);
+        if(date!="1 July 2023 / $388,486")throw new Exception(date);
         var excluded=new NORMPublication.Item{kind="note",title="Example",key="X",include=false};
         var linked=new NORMPublication.Row{kind="linked",links=new[]{"note:X"},label="Financial assets"};
         var table=new NORMPublication.Item{kind="extra",key="extra:test",title="Fair value",include=true,fairValue=true,rows=new[]{linked}};
@@ -37,7 +41,7 @@ class Check {
         sources.Add("note:X",new decimal?[]{4,3});
         var issues=new System.Collections.Generic.List<string>();
         NORMPublication.CheckLinks(layout,sources,issues,2026);
-        if(issues.Count!=2||sources.ContainsKey("note:X"))throw new Exception("Excluded or rolled-forward table");
+        if(issues.Count!=1||!sources.ContainsKey("note:X"))throw new Exception("Excluded or rolled-forward table");
         Console.WriteLine("Filename, adopted balance, template, classification and snapshot reference checks passed");
         Console.WriteLine("Unicode and formatted narrative passed, "+large.Length+" characters");
     }

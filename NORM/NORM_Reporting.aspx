@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Reporting framework</title>
-    <link rel="stylesheet" href="../css/norm.css?v=AR08.4b" />
+    <link rel="stylesheet" href="../css/norm.css?v=AR08.4.1" />
 </head>
 <body class="norm-page norm-reporting-page">
 <form id="form1" runat="server">
@@ -58,6 +58,7 @@
                     <p id="blockReview" class="norm-muted">Awaiting review</p>
                     <% if (NarrativeCanEdit) { %>
                     <div class="norm-narrative-toolbar" role="toolbar" aria-label="Text formatting">
+                        <button type="button" data-format="removeFormat">Clear formatting</button>
                         <button type="button" data-format="bold"><strong>Bold</strong></button>
                         <button type="button" data-format="italic"><em>Italic</em></button>
                         <button type="button" data-format="underline"><u>Underline</u></button>
@@ -94,8 +95,8 @@
             </section>
             <% } %>
             <script id="narrativeEditorData" type="application/json"><%= NarrativeEditorData %></script>
-            <script src="../js/norm-publication.js?v=AR08.4" defer></script>
-            <script src="../js/norm-narrative.js?v=AR08.4" defer></script>
+            <script src="../js/norm-publication.js?v=AR08.4.1" defer></script>
+            <script src="../js/norm-narrative.js?v=AR08.4.1" defer></script>
             <% } %>
         </section>
         <% } else if (EvidenceMode) { %>

@@ -304,21 +304,21 @@ body.norm-page :is(button,input[type=submit],input[type=button],.norm-button):di
 
 .norm-amount .tieMark {display:inline-grid;grid-template-columns:16px 19px;align-items:center;width:35px;vertical-align:middle}
 .tieMark sup {font:600 10px Arial;color:#175c48;align-self:start;position:relative;top:-.4em}
-#printBook.annual .norm-print-page {font:10pt/1.4 Arial,sans-serif;break-after:auto;page-break-after:auto;margin:0;padding:1em 0;break-inside:auto}
-.preview08 #printBook.annual {padding:2em;background:white}
-#printBook.annual table {font:inherit;width:100%;border-collapse:collapse;table-layout:fixed}
-#printBook.annual th,#printBook.annual td {text-align:right;border:0;font-weight:400;padding:3pt 4pt;vertical-align:bottom;font-variant-numeric:tabular-nums}
-#printBook.annual th:first-child {text-align:left;width:44%}
-#printBook.annual .detail th {padding-left:14pt}
-#printBook.annual :is(.total,.subtotal,thead tr) > * {border-top:1px solid #172c35;font-weight:bold;background:none}
-#printBook.annual :is(.group,.ppeSection,thead) th {font-weight:bold;border-bottom:1px solid #62747c}
-#printBook.annual .total > * {border-bottom:3px double #172c35}
-#printBook.annual :is(h1,h2,h3,.ppeSection,.group,thead) {break-after:avoid;margin:6pt 0}
-#printBook.annual .norm-narrative-block {border:0;background:white;padding:0;margin:8pt 0}
+:is(#printBook,#draftNotes).annual .norm-print-page {font:10pt/1.4 Arial,sans-serif;break-after:auto;page-break-after:auto;margin:0;padding:1em 0;break-inside:auto}
+.preview08 :is(#printBook,#draftNotes).annual {padding:2em;background:white}
+:is(#printBook,#draftNotes).annual table {font:inherit;width:100%;border-collapse:collapse;table-layout:fixed}
+:is(#printBook,#draftNotes).annual th,:is(#printBook,#draftNotes).annual td {text-align:right;border:0;font-weight:400;padding:3pt 4pt;vertical-align:bottom;font-variant-numeric:tabular-nums}
+:is(#printBook,#draftNotes).annual th:first-child {text-align:left;width:44%}
+:is(#printBook,#draftNotes).annual .detail th {padding-left:14pt}
+:is(#printBook,#draftNotes).annual :is(.total,.subtotal,thead tr) > * {border-top:1px solid #172c35;font-weight:bold;background:none}
+:is(#printBook,#draftNotes).annual :is(.group,.ppeSection,thead) th {font-weight:bold;border-bottom:1px solid #62747c}
+:is(#printBook,#draftNotes).annual .total > * {border-bottom:3px double #172c35}
+:is(#printBook,#draftNotes).annual :is(h1,h2,h3,.ppeSection,.group,thead) {break-after:avoid;margin:6pt 0}
+:is(#printBook,#draftNotes).annual .norm-narrative-block {border:0;background:white;padding:0;margin:8pt 0}
 @media print{
- #printBook.annual .face + section,#printBook.annual .breakBefore {break-before:page}
- #printBook.annual tr {break-inside:avoid}
- #printBook.annual thead {display:table-header-group}
+ :is(#printBook,#draftNotes).annual .face + section,:is(#printBook,#draftNotes).annual .breakBefore {break-before:page}
+ :is(#printBook,#draftNotes).annual tr {break-inside:avoid}
+ :is(#printBook,#draftNotes).annual thead {display:table-header-group}
 }
 
 #structure .layoutFields {display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px;background:#f1f6f8}
@@ -328,15 +328,15 @@ body.norm-page :is(button,input[type=submit],input[type=button],.norm-button):di
 #printBook .contents ol {list-style:none;padding:0}
 #printBook .contents li {margin:.32em 0}
 #printBook .contents a {color:inherit;text-decoration:underline}
-#printBook.annual .groupHeading {break-after:avoid;padding-bottom:0}
-#printBook.annual .face {break-before:page}
+:is(#printBook,#draftNotes).annual .groupHeading {break-after:avoid;padding-bottom:0}
+:is(#printBook,#draftNotes).annual .face {break-before:page}
 @media print{
- #printBook.annual .contents {break-after:page}
- .preview08 #printBook.annual {padding:0;max-width:none}
- #printBook.annual .face {padding:0;line-height:1.24}
- #printBook.annual .face :is(td,th) {padding-block:2.4pt}
- #printBook.annual tr:is(.subtotal,.total) {break-before:avoid}
- #printBook.annual .ppe {break-inside:avoid}
+ :is(#printBook,#draftNotes).annual .contents {break-after:page}
+ .preview08 :is(#printBook,#draftNotes).annual {padding:0;max-width:none}
+ :is(#printBook,#draftNotes).annual .face {padding:0;line-height:1.24}
+ :is(#printBook,#draftNotes).annual .face :is(td,th) {padding-block:2.4pt}
+ :is(#printBook,#draftNotes).annual tr:is(.subtotal,.total) {break-before:avoid}
+ :is(#printBook,#draftNotes).annual .ppe {break-inside:avoid}
  #printBook.annual:before {position:fixed;right:0;top:-9mm;content:"DRAFT";font:bold 8pt Arial}
 }
 
@@ -351,3 +351,14 @@ body.norm-page :is(button,input[type=submit],input[type=button],.norm-button):di
 .insertReference {display:flex;gap:6px;flex-wrap:wrap;align-items:end;margin:1em 0}
 .insertReference select {display:block;max-width:320px}
 #referenceWarning {color:#932525}
+
+@media screen{
+  body.norm-page .norm-topbar{position:sticky;top:0;z-index:25;height:auto;min-height:54px;flex-wrap:wrap;padding:8px 16px;gap:6px 12px}
+  .norm-page .norm-top-actions{flex-wrap:wrap;gap:6px 10px}
+  html:has(.norm-topbar){scroll-padding-top:calc(var(--norm-nav-height,110px) + 12px)}
+  html:has(.stale08){scroll-padding-top:calc(var(--norm-nav-height,110px) + 122px)}
+  .pending841{padding:12px;background:#fff0ce;color:#3b2700;font-weight:bold}
+  #batch{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+  #batchStatus{font-weight:bold}
+}
+@media print{.norm-page .norm-topbar,.pending841{display:none!important}}

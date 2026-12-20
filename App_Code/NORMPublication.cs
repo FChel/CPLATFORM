@@ -9,7 +9,8 @@ using CPlatform.NORM;
 public static class NORMPublication
 {
     public sealed class Item {
-        public string key,title,number,parent,kind;
+        public string key,title,number,parent,kind,replacement;
+        public bool hideHeading;
         public int order;
         public bool contents,include,page,suppress,fairValue;
         public Row[] rows;
@@ -24,11 +25,22 @@ public static class NORMPublication
     public static Dictionary<string,decimal?[]> Sources(NORMReportingReview.View v,System.Data.DataTable lines,
         List<NORMReportingFramework.Disclosure> notes,NORMEquity.Period[] periods,NORMAssets.Period[] assets,bool external){
         var map=new Dictionary<string,decimal?[]>();
+        var exact=v.Underlying=new Dictionary<string,decimal?[]>();
+        var byCode=new Dictionary<string,decimal?[]>();
+        // The statement engine keeps computed amounts in thousands before presentation adjustments.
+
         foreach(System.Data.DataRow line in lines.Rows){
             string code=NORMHelper.Str(line,"LineCode");
             int index=NORMHelper.Int(line,"CalculationRunId")==v.Run?0:1;
             string id="face:"+NORMHelper.Str(line,"StatementCode")+":"+code;
             if(!map.ContainsKey(id))map[id]=new decimal?[2];
+            if(!exact.ContainsKey(id))exact[id]=new decimal?[2];
+            if(!line.IsNull("ComputedAmount")){
+                decimal raw=NORMHelper.Dec(line,"ComputedAmount");
+                if(id.StartsWith("face:SCF:") && (index==0||!external) && (code.Contains("_USE_")||code.EndsWith("_USE")))raw=-raw;
+                exact[id][index]=raw;
+                byCode[code]=exact[id];
+            }
             if(!line.IsNull("ReportedAmount")){
                 decimal value=NORMHelper.Dec(line,"ReportedAmount");
                 if(id.StartsWith("face:SCF:") && (index==0||!external) && (code.Contains("_USE_")||code.EndsWith("_USE")))value=-value;
@@ -40,26 +52,33 @@ public static class NORMPublication
                 string k="face:SOCE:"+line.Key;
                 if(!map.ContainsKey(k))map[k]=new decimal?[2];
                 map[k][period.Run==v.Run?0:1]=line.Value.Reported;
+                if(!exact.ContainsKey(k))exact[k]=new decimal?[2];
+                if(line.Value.Low==0&&line.Value.High==0)exact[k][period.Run==v.Run?0:1]=line.Value.Amount;
             }
         foreach(var note in notes.Where(n=>n.Required)){
             string k="note:"+note.Code;
+            decimal?[] pair;
+            if(note.FaceCode!=null&&byCode.TryGetValue(note.FaceCode,out pair))exact[k]=pair;
             map[k]=new[]{note.ReportedAmount??(note.SourceCount>0?(decimal?)note.Amount:null),note.PriorAmount};
             foreach(var g in note.Lines.Where(l=>!String.IsNullOrWhiteSpace(l.SourceLineCode)).GroupBy(l=>l.SourceLineCode).Where(g=>g.Count()==1)){
                 var l=g.First();
+                if(byCode.TryGetValue(g.Key,out pair))exact[k+":"+g.Key]=pair;
                 map[k+":"+g.Key]=new[]{l.ReportedAmount??(l.SourceCount>0?(decimal?)l.Amount:null),l.Prior};
             }
         }
         foreach(var schedule in v.Schedules){
             foreach(var row in schedule.Layout.Rows){
-                decimal?[] pair=new decimal?[2];
+                decimal?[] pair=new decimal?[2],raw=new decimal?[2];
                 int i=0;
                 foreach(var cells in new[]{schedule.Current,schedule.Prior}){
                     var cell=cells[row.Key];
                     if(String.IsNullOrEmpty(cell.Issue)&&!(schedule.Layout.Splits??new NORMManualEntry.Split[0]).Any(x=>x.Entered==row.Key && NORMManualEntry.FailedSplit(cells[x.Residual])))
                         pair[i]=cell.Presented*schedule.Layout.UnitFactor/1000m;
+                    if(pair[i].HasValue&&cell.Exact.HasValue&&cell.Exact!=cell.Presented)raw[i]=cell.Exact*schedule.Layout.UnitFactor/1000m;
                     i++;
                 }
                 map["manual:"+schedule.Code+":"+row.Key]=pair;
+                exact["manual:"+schedule.Code+":"+row.Key]=raw;
             }
         }
         foreach(string k in new[]{"opening","purchases","construction","acquisition","disposal","depreciation","impairment","movement","closing","cash"}){
@@ -85,10 +104,9 @@ public static class NORMPublication
         }
     }
     internal static void CheckLinks(Layout layout,Dictionary<string,decimal?[]> sources,List<string> issues,int year){
-        foreach(var d in layout.items.Where(x=>!x.include&&x.kind=="note")){
-            string prefix="note:"+d.key;
-            foreach(var key in sources.Keys.Where(k=>k==prefix||k.StartsWith(prefix+":",StringComparison.Ordinal)).ToList())sources.Remove(key);
-        }
+        foreach(var d in layout.items.Where(x=>!x.include&&!String.IsNullOrEmpty(x.replacement)))
+            if(!layout.items.Any(x=>x.include&&x.key==d.replacement&&new[]{"note","asset","extra"}.Contains(x.kind)))
+                issues.Add("Check replacement for "+d.title);
         foreach(var d in layout.items.Where(x=>x.include&&x.kind=="extra")){
             foreach(var row in d.rows){
                 if(row.kind=="linked"&&row.links.Any(k=>!sources.ContainsKey(k)||sources[k].Any(x=>!x.HasValue)))
@@ -98,21 +116,38 @@ public static class NORMPublication
         }
     }
     // Resolve against the same reported amounts and relative periods when freezing a pack.
-    internal static string Resolve(string html,Dictionary<string,decimal?[]> amounts,Dictionary<string,Item> headings,Action missing){
+    internal static string Resolve(string html,Dictionary<string,decimal?[]> amounts,Dictionary<string,Item> headings,Action missing,int year=0,Dictionary<string,decimal?[]> exact=null){
         var rx=new System.Text.RegularExpressions.Regex(@"\[\[NORM\|([^|\]]+)\|(\w+)\|([01])\|([0-3])\]\]");
         return rx.Replace(html??"",m=>{
             string key=Uri.UnescapeDataString(m.Groups[1].Value),format=m.Groups[2].Value;
             Item d;decimal?[] pair;
+            int period=Int32.Parse(m.Groups[3].Value);
+            if(key.StartsWith("date:")&&year>0){
+                int fy=year-period;
+                if(key=="date:year"&&format=="year")return fy.ToString();
+                if(key=="date:year"&&format=="range")return (fy-1)+"\u2013"+(fy%100).ToString("D2");
+                if(key=="date:open"||key=="date:close"){
+                    var date=key=="date:open"?new DateTime(fy-1,7,1):new DateTime(fy,6,30);
+                    if(new[]{"long","short","month"}.Contains(format))return date.ToString(format=="long"?"d MMMM yyyy":format=="month"?"MMMM yyyy":"dd/MM/yyyy",System.Globalization.CultureInfo.InvariantCulture);
+                }
+            }
+            bool displayed=format=="reported";
+            if(displayed)format="thousands";
             if(key.StartsWith("heading:") && headings.TryGetValue(key.Substring(8),out d) && d.include){
                 string value=format=="number"?d.number:format=="title"?d.title:format=="both"?((d.number??"")+" "+d.title).Trim():null;
                 if(!String.IsNullOrWhiteSpace(value))return System.Web.HttpUtility.HtmlEncode(value);
             }
             if(amounts.TryGetValue(key,out pair)&&new[]{"dollars","thousands","millions"}.Contains(format)){
-                decimal? n=pair[Int32.Parse(m.Groups[3].Value)];
+                decimal?[] raw;
+                decimal? n=pair[period];
+                if(!displayed&&exact!=null){
+                    if(exact.TryGetValue(key,out raw)&&raw[period].HasValue)n=raw[period];
+                    else if(format!="thousands"||m.Groups[4].Value!="0")n=null;
+                }
                 if(n.HasValue){
                     decimal v=n.Value*(format=="dollars"?1000m:format=="thousands"?1m:0.001m);
                     if(v==0)return "\u2013";
-                    return (v<0?"(":"")+"$"+Math.Abs(v).ToString("N"+m.Groups[4].Value,System.Globalization.CultureInfo.InvariantCulture)+(v<0?")":"");
+                    return (v<0?"(":"")+(m.Index>0&&html[m.Index-1]=='$'?"":"$")+Math.Abs(v).ToString("N"+m.Groups[4].Value,System.Globalization.CultureInfo.InvariantCulture)+(v<0?")":"");
                 }
             }
             missing();return "[Missing reference]";
@@ -120,7 +155,7 @@ public static class NORMPublication
     }
     internal static void Freeze(NORMReportingReview.View v,List<NORMReportingFramework.Disclosure> notes,string text,List<object> manifest){
         var blocks=NORMNarrativeBlocks.Load(v.Release);
-        if(!blocks.Any(b=>(b.Html??"").Contains("[[NORM|")))return;
+        if(text.Length==0&&!blocks.Any(b=>(b.Html??"").Contains("[[NORM|")))return;
         var titles=new Dictionary<string,Item>();
         Action<string,string,string> add=(key,title,number)=>titles[key]=new Item{key=key,title=title,number=number,include=true};
         add("face:SOCI","Statement of Comprehensive Income","");
@@ -145,10 +180,17 @@ public static class NORMPublication
         if(text.Length>0)foreach(var d in new JavaScriptSerializer().Deserialize<Layout>(text).items){
             if(titles.ContainsKey(d.key)||d.kind=="extra"||d.kind=="section"||d.kind=="sub"||d.key=="NI_IS_REV_INT"||d.key=="NI_IS_EXP_FIN")titles[d.key]=d;
         }
+        foreach(var pair in titles.ToArray()){
+            var item=pair.Value;
+            Item target;
+            if(!item.include&&!String.IsNullOrEmpty(item.replacement)&&titles.TryGetValue(item.replacement,out target)&&target.include)titles[pair.Key]=target;
+            else if(!item.include&&(item.kind=="asset"||notes.Any(n=>n.Required&&n.Code==pair.Key&&n.Code!="NI_IS_REV_INT"&&n.Code!="NI_IS_EXP_FIN")||pair.Key.StartsWith("MANUAL_")))
+                v.Blockers.Add("Check required disclosure or replacement for "+item.title);
+        }
         var resolved=new List<object>();
         foreach(var b in blocks){
             if((b.Kind=="Note"||b.Kind=="Schedule")&&(!titles.ContainsKey(b.Key)||!titles[b.Key].include))continue;
-            string html=Resolve(b.Html,v.Amounts,titles,()=>v.Blockers.Add("Replace missing reference in "+(titles.ContainsKey(b.Key)?titles[b.Key].title:b.Key)));
+            string html=Resolve(b.Html,v.Amounts,titles,()=>v.Blockers.Add("Replace missing reference in "+(titles.ContainsKey(b.Key)?titles[b.Key].title:b.Key)),v.Year,v.Underlying);
             resolved.Add(new object[]{b.Id,b.Kind,b.Key,b.Placement,b.Sequence,html});
         }
         manifest.AddRange(new object[]{"Resolved disclosure text",resolved});

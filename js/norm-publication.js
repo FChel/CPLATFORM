@@ -38,7 +38,10 @@ var NORMBook=(function(){
     if(!key&&!line)return "";
     var matches=items.filter(function(d){return d.include&&d.kind!=="asset"&&((key&&d.original===key)||(d.face&&d.face===line));});
     var match=matches.find(function(d){return d.face===line;})||matches[0];
-    return match?match.note:"";
+    if(match)return match.note;
+    var hidden=items.find(function(d){return d.kind==="note"&&!d.include&&((line&&d.face===line)||(key&&d.original===key));});
+    var replacement=hidden&&items.find(function(d){return d.include&&d.key===hidden.replacement;});
+    return replacement?replacement.number||"":"";
   }
   function notes(data){
     return data.statements.find(function(s){return s.layout==="notes";}).disclosures.map(function(d,i){
@@ -57,7 +60,7 @@ var NORMBook=(function(){
       var d=Object.assign({key:key,kind:kind,title:title,number:number,parent:parent,order:order,contents:contents,include:true,suppress:false,page:false},extra);
       var settings=saved.find(function(x){return x.key===key&&x.kind===kind;});
       if(settings)Object.assign(d,settings);
-      if(d.required||kind==="face"||kind==="section"||kind==="sub")d.include=true;
+      if((d.required&&kind!=="asset"&&kind!=="note")||kind==="face"||kind==="section"||kind==="sub")d.include=true;
       items.push(d);return d;
     }
     data.statements.filter(function(s){return s.layout==="standard";}).forEach(function(s,i){
@@ -74,6 +77,7 @@ var NORMBook=(function(){
       var item=add(d.key,"note",d.title,d.note,parent,d.order,false,d);
       item.number=item.number||"";
       item.note=item.number;
+      if(!item.include&&item.source.note==="2.2A"&&!item.replacement)item.replacement="assets";
       if(!d.required&&!d.source.required&&!d.source.manualSchedule)item.include=false;
     });
     add("assets","asset","Property, plant and equipment movements","2.2A","sub:2.2",265,false,{required:true});
@@ -98,7 +102,7 @@ var NORMBook=(function(){
   }
   function settings(items){
     return items.map(function(x){
-      var out={};["key","kind","title","number","parent","order","contents","page","include","suppress","fairValue","rows","optionalDetails"].forEach(function(k){out[k]=x[k];});
+      var out={};["key","kind","title","number","parent","order","contents","page","include","suppress","fairValue","rows","optionalDetails","hideHeading","replacement"].forEach(function(k){out[k]=x[k];});
       return out;
     });
   }
@@ -111,7 +115,7 @@ var NORMBook=(function(){
       }
     }
     items.forEach(function(d){
-      if(!d.include)return;
+      if(!d.include&&d.kind!=="note")return;
       if(d.kind==="face")d.source.rows.forEach(function(r){
         if(r.code&&!["CF_CSH_RECON","CF_CSH_CHANGE","EQU_RES_PRECISION"].includes(r.code))add(d.key+":"+r.code,d.title+" · "+r.label);
       });
@@ -144,26 +148,38 @@ var NORMBook=(function(){
     });
   }
   function references(data){
-    var items=hierarchy(data),choices=sources(data,items).map(function(s){return Object.assign({type:"amount"},s);});
+    var items=hierarchy(data),choices=sources(data,items).map(function(s){return Object.assign({type:"amount",raw:data.underlying?(data.underlying[s.key]||[]):s.values},s);});
     items.filter(function(d){return d.include;}).forEach(function(d){choices.push({key:"heading:"+d.key,type:"heading",label:heading(d),item:d});});
+    items.filter(function(d){return !d.include&&d.replacement;}).forEach(function(d){
+      var target=items.find(function(x){return x.include&&x.key===d.replacement;});
+      if(target)choices.push({key:"heading:"+d.key,type:"heading",item:target,label:heading(d)+" → "+heading(target)});
+    });
+    ["year","open","close"].forEach(function(k,i){choices.push({type:"date",key:"date:"+k,label:["Financial year","Opening date","Closing date"][i],year:data.meta.yearCurrent});});
     return choices;
   }
   function token(key,format,period,precision){
     return "[[NORM|"+encodeURIComponent(key).replace(/'/g,"%27")+"|"+format+"|"+period+"|"+precision+"]]";
   }
   function resolve(text,choices,emit){
-    return text.replace(/\[\[NORM\|([^|\]]+)\|(\w+)\|([01])\|([0-3])\]\]/g,function(raw,key,format,period,precision){
+    return text.replace(/\[\[NORM\|([^|\]]+)\|(\w+)\|([01])\|([0-3])\]\]/g,function(raw,key,format,period,precision,offset){
       var source;
       try{var id=decodeURIComponent(key);source=choices.find(function(x){return x.key===id;});}catch(ignore){}
       var value=null;
-      if(source&&source.type==="heading"){
+      if(source&&source.type==="date"){
+        var year=source.year-Number(period),opening=id==="date:open",y=opening?year-1:year;
+        if(id==="date:year")value=format==="year"?String(year):format==="range"?(year-1)+"–"+String(year).slice(-2):null;
+        else value=format==="short"?(opening?"01/07/":"30/06/")+y:["long","month"].includes(format)?(format==="month"?"":opening?"1 ":"30 ")+(opening?"July ":"June ")+y:null;
+      }else if(source&&source.type==="heading"){
         var d=source.item;
         value=format==="number"?d.number:format==="title"?d.title:format==="both"?heading(d):null;
-      }else if(source&&["dollars","thousands","millions"].includes(format)){
-        var n=source.values[period];
+      }else if(source&&["dollars","thousands","millions","reported"].includes(format)){
+        var displayed=format==="reported";
+        if(displayed)format="thousands";
+        var n=displayed||!source.raw?source.values[period]:source.raw[period];
+        if(n==null&&format==="thousands"&&precision==="0")n=source.values[period];
         if(Number.isFinite(n)){
           var scaled=n*({dollars:1000,thousands:1,millions:0.001})[format];
-          value=scaled===0?"–":(scaled<0?"(":"")+"$"+amount(Math.abs(scaled),Number(precision))+(scaled<0?")":"");
+          value=scaled===0?"–":(scaled<0?"(":"")+(text[offset-1]==="$"?"":"$")+amount(Math.abs(scaled),Number(precision))+(scaled<0?")":"");
         }
       }
       return emit(value||null,raw);

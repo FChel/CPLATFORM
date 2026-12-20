@@ -56,7 +56,7 @@ const data={statements,scope:[],meta:{yearCurrent:2025,yearPrior:2024,entity:"Ex
  publication:{layout:{items:[{key:"extra:test",kind:"extra",title:"Fair value",number:"4.2",include:true,contents:true,parent:"section:4",order:1,
  rows:[{label:"Sites",kind:"linked",classification:"Level 2",priorClass:"Level 3",links:["face:SOFP:land"]}]}]}},
  amounts:{"face:SOFP:land":[440,440]},narrativeBlocks:[{Kind:"Note",Key:"NI_IS_EXP_SUP",Type:"AccountingPolicy",RolledForward:true,Placement:"After",Html:"<p>See "+book.token("heading:NI_BS_ASS_NFA_LND","both",0,0)+"</p>"}]};
-const build=part("esc","assetRegister")+part("noteLines","noteRow")+part("supplementTable","tableEditor")+part("financialTable","buildPrintBook")+"annualBook()";
+const build=part("esc","assetRegister")+part("editText","supplementTable")+part("noteLines","noteRow")+part("supplementTable","tableEditor")+part("financialTable","buildPrintBook")+"annualBook()";
 data.zeroDetails=["zero","required"];
 data.publication.layout.items.push({key:"NI_IS_EXP_SUP",kind:"note",number:"1.1B",include:true,title:"Suppliers",suppress:true,optionalDetails:["zero"]});
 statements[1].disclosures[2].lines=["zero","required","rounded"].map(key=>({key,label:key+" supplier line",amount:0,reported:0,prior:0,type:"detail"}));
@@ -67,3 +67,33 @@ for(const viewMode of ["preparation","publication"]){
  for(const [,target] of html.matchAll(/href="#(part\d+)"/g))assert(html.includes('id="'+target+'"'));
 }
 console.log("Annual preview, references, adoption and contents passed");
+
+const inventory="note:NI_IS_EXP_SUP:SUP_GAS_GDS_INC";
+const money=[{type:"amount",key:inventory,values:[388,608],raw:[388.486,608.054]}];
+function readToken(src,key,fmt,period,digits){return book.resolve(book.token(key,fmt,period,digits),src,x=>x||"missing")}
+for(let [format,places,a,b] of [["dollars",0,"$388,486","$608,054"],["thousands",0,"$388","$608"],["thousands",3,"$388.486","$608.054"],["millions",3,"$0.388","$0.608"]]){
+ assert.equal(readToken(money,inventory,format,0,places),a);
+ assert.equal(readToken(money,inventory,format,1,places),b);
+}
+money[0].raw=[-388.486,null];
+assert.equal(readToken(money,inventory,"dollars",0,0),"($388,486)");
+assert.equal(readToken(money,inventory,"dollars",1,0),"missing");
+assert.equal(readToken(money,inventory,"reported",1,0),"$608");
+for(let year of [2025,2026]){
+ let choices=book.references({...data,meta:{yearCurrent:year}});
+ for(let i of [0,1]){
+ let y=year-i;
+ assert.equal(readToken(choices,"date:year","year",i,0),String(y));
+ assert.equal(readToken(choices,"date:year","range",i,0),(y-1)+"–"+String(y).slice(-2));
+ assert.equal(readToken(choices,"date:open","long",i,0),"1 July "+(y-1));
+ assert.equal(readToken(choices,"date:close","short",i,0),"30/06/"+y);
+ assert.equal(readToken(choices,"date:close","month",i,0),"June "+y);
+ }
+}
+data.publication.layout.items.push({kind:"note",key:"NI_BS_ASS_NFA_LND",title:"Land",include:false,replacement:"assets"});
+data.publication.layout.items[0].hideHeading=true;
+data.narrativeBlocks.push({Kind:"Note",Key:"NI_BS_ASS_NFA_LND",Placement:"Before",Html:"<p>Retained wording</p>"});
+const pub=require("node:vm").runInNewContext(build,{data,statements,viewMode:"preparation",NORMBook:book});
+assert(pub.includes("Retained wording"));assert(!pub.includes("4.2 Fair value"));assert(pub.includes("Level 3"));
+assert(pub.includes("Accounting policy"));assert(pub.includes('class="norm-note">2.2A</td>'));
+console.log("Reporting dates, underlying amounts and replacement checks passed");

@@ -4,7 +4,7 @@
 <head runat="server">
     <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>NORM - Edit mapping workbook</title>
-    <link rel="stylesheet" href="../css/norm.css?v=AR08.4b" /><link rel="stylesheet" href="../css/norm-mapping.css" /><link rel="stylesheet" href="../css/norm-mapping-simplified.css" />
+    <link rel="stylesheet" href="../css/norm.css?v=AR08.4.1" /><link rel="stylesheet" href="../css/norm-mapping.css" /><link rel="stylesheet" href="../css/norm-mapping-simplified.css" />
 </head>
 <body class="norm-page">
 <form id="form1" runat="server" enctype="multipart/form-data">
@@ -79,7 +79,7 @@
                     <asp:Panel ID="DraftReviewPanel" runat="server" Visible="false">
                         <span class="norm-kicker">Draft review</span><h2>Calculate with draft mappings</h2>
                         <p>Review both years and their unmapped source amounts using this draft and the retained trial balances.</p>
-                        <% if(Request.QueryString["pending"]=="1"){ %><p role="status">Saved financial changes require recalculation. Choose Calculate draft for review to refresh statements.</p><% } %>
+                        <% int savedCount=CPlatform.NORM.NORMMappingManagement.PendingCount(CurrentReleaseId); if(savedCount>0){ %><p role="status" class="pending841"><%= savedCount %> saved changes awaiting recalculation. Figures are outdated. Choose Calculate draft for review.</p><% } %>
                         <asp:Button ID="DraftReviewButton" runat="server" Text="Calculate draft for review" CssClass="norm-button norm-button-dark" OnClick="DraftReviewButton_Click" />
                     </asp:Panel>
                     <asp:Panel ID="RecalculatePanel" runat="server">

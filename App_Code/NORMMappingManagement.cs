@@ -772,6 +772,20 @@ namespace CPlatform.NORM
 
         // Each staged save commits the ordinary financial change. Its audit revision
         // invalidates the displayed run for all readers, including approval.
+        // Count successful writes alongside the existing per-run revision in the preparer's session.
+        public static Dictionary<int,int> PendingChanges {
+            get {
+                var http=System.Web.HttpContext.Current;
+                if(http==null||http.Session==null)return new Dictionary<int,int>();
+                string key="NORM.Pending."+NORMHelper.CurrentUserId();
+                var pending=http.Session[key] as Dictionary<int,int>;
+                if(pending==null)http.Session[key]=pending=new Dictionary<int,int>();
+                return pending;
+            }
+        }
+        public static int PendingCount(int release){
+            int n; return PendingChanges.TryGetValue(release,out n)?n:0;
+        }
         private static string BatchKey(int run){return "NORM.Staged."+NORMHelper.CurrentUserId()+"."+run;}
         public static string BatchRevision(int run){
             var context=System.Web.HttpContext.Current;
@@ -823,7 +837,10 @@ namespace CPlatform.NORM
                 if(context!=null && context.Items["NORM.Stage"]!=null)
                     next=Convert.ToString(NORMHelper.Scalar(connection,transaction,"SELECT "+NORMStatementEngine.DraftRevisionSql+" FROM dbo.tblNORM_ConfigurationRelease c WHERE c.ConfigurationReleaseId=@id",NORMHelper.P("@id",releaseId)));
                 transaction.Commit();
-                if(next!=null)context.Session[BatchKey(runId)]=next;
+                if(next!=null){
+                    context.Session[BatchKey(runId)]=next;
+                    if(context.Items["NORM.CountStage"]!=null)PendingChanges[releaseId]=PendingCount(releaseId)+1;
+                }
             }
         }
 
@@ -1525,7 +1542,9 @@ namespace CPlatform.NORM
             int importId = NORMImportService.FindCurrentAnnualDepartmentalImport(entity, year);
             int comparativeImport = NORMImportService.FindAnnualDepartmentalImport(entity, year, year - 1);
             int openingImport = NORMImportService.FindAnnualDepartmentalImport(entity, year, year - 2, cashFlowOpening: true);
-            return NORMStatementEngine.RunAnnualDraftReview(importId, comparativeImport, releaseId, user, openingImport);
+            int calculated=NORMStatementEngine.RunAnnualDraftReview(importId, comparativeImport, releaseId, user, openingImport);
+            if(calculated>0)PendingChanges.Remove(releaseId);
+            return calculated;
         }
 
         private static bool HasReportingHierarchy(DataRow release)

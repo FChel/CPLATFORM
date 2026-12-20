@@ -40,7 +40,10 @@ namespace CPlatform.NORM
         protected void Page_Load(object sender, EventArgs e)
         {
             CanPrepare = NORMHelper.HasPrepareAccess();
-            if(Staging) Context.Items["NORM.Stage"]=true;
+            if(Staging){
+                Context.Items["NORM.Stage"]=true;
+                if(Request.Form["accountingAction"]!="calculate")Context.Items["NORM.CountStage"]=true;
+            }
             selectedRunId = ResolveRunId();
             int stale;
             if(!Staging && selectedRunId==0 && CanPrepare && ReconciliationRequested && Int32.TryParse(Request.QueryString["run"],out stale) && Session["NORM.Staged."+NORMHelper.CurrentUserId()+"."+stale]!=null){
@@ -51,7 +54,7 @@ namespace CPlatform.NORM
             {
                 EditAccounting();
                 if(Staging){
-                    stageReply=new JavaScriptSerializer().Serialize(new {message=AccountingMessage,run=batchRun});
+                    stageReply=new JavaScriptSerializer().Serialize(new {message=AccountingMessage,run=batchRun,pending=NORMMappingManagement.PendingCount(Convert.ToInt32(NORMHelper.Scalar("SELECT ConfigurationReleaseId FROM dbo.tblNORM_CalculationRun WHERE CalculationRunId=@r",NORMHelper.P("@r",selectedRunId))))});
                     return;
                 }
                 if(sendingReferenceWorkbook || Response.IsRequestBeingRedirected) return;
@@ -468,7 +471,12 @@ namespace CPlatform.NORM
                 var assets=snapshot!=null && snapshot.Assets!=null?snapshot.Assets:NORMAssets.Load(releaseId,fy,runId,comparativeRun);
                 payload["assets"]=assets;
                 payload["publication"]=NORMPublication.Payload(releaseId);
-                if(snapshot!=null)payload["amounts"]=snapshot.Amounts;
+                if(snapshot!=null){
+                    payload["amounts"]=snapshot.Amounts;
+                    payload["underlying"]=snapshot.Underlying;
+                    if(!String.IsNullOrEmpty(snapshot.PackHash))
+                        meta["statementFile"]=NORMDownloads.Name(entityCode,fy,"Financial_Statements","Draft","Run"+runId+"_"+snapshot.PackHash.Substring(0,12),"");
+                }
                 payload["zeroDetails"]=NORMHelper.Query("SELECT LineCode FROM dbo.tblNORM_LineResult WHERE CalculationRunId IN (@r,@p) AND IsDeactivated=0 GROUP BY LineCode HAVING COUNT(*)=2 AND COUNT(DISTINCT CalculationRunId)=2 AND SUM(CASE WHEN ComputedAmount=0 AND ReportedAmount=0 THEN 1 ELSE 0 END)=2",NORMHelper.P("@r",runId),NORMHelper.P("@p",comparativeRun)).AsEnumerable().Select(x=>NORMHelper.Str(x,"LineCode")).ToArray();
                 payload["scope"]=NORMReportingFramework.CapabilityDefinitions().Select(d=>new {
                     code=d.Code,label=d.Label,detail=d.Detail,

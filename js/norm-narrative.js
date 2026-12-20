@@ -60,17 +60,21 @@
     tools.innerHTML='<label>Reference source <select></select></label><label>Display <select></select></label><label>Period <select><option value="0">Current</option><option value="1">Comparative</option></select></label><label>Decimals <select><option>0</option><option>1</option><option>2</option><option>3</option></select></label><button type="button">Insert reference</button>';
     editor.before(tools);
     var inputs=tools.querySelectorAll("select");
-    refs.forEach(function(r,i){option(inputs[0],i,(r.type==="amount"?"Amount · ":"Heading · ")+r.label);});
+    refs.forEach(function(r,i){option(inputs[0],i,(r.type==="amount"?"Amount · ":r.type==="date"?"Reporting period · ":"Heading · ")+r.label);});
     inputs[0].onchange=function(){
       var ref=refs[inputs[0].value],money=ref.type==="amount";inputs[1].innerHTML="";
-      var formats=money?{dollars:"Dollars",thousands:"Thousands",millions:"Millions"}:{title:"Heading",number:"Note number",both:"Number and heading"};
+      var formats=money?{dollars:"Dollars",thousands:"Thousands",millions:"Millions",reported:"As displayed in thousands"}:
+        ref.type==="date"?(ref.key==="date:year"?{year:"Year",range:"Financial year range"}:{long:"Day month year",short:"DD/MM/YYYY",month:"Month and year"}):
+        ref.item.number?{title:"Heading",number:"Note number",both:"Number and heading"}:{title:"Heading"};
       Object.keys(formats).forEach(function(k){option(inputs[1],k,formats[k]);});
-      inputs[2].disabled=inputs[3].disabled=!money;
+      inputs[2].disabled=ref.type==="heading";inputs[3].disabled=!money;
+      inputs[3].value="0";
+      inputs[1].onchange=function(){inputs[3].disabled=!money||inputs[1].value==="reported";if(inputs[3].disabled)inputs[3].value="0";};
     };
     inputs[0].onchange();
     tools.querySelector("button").onclick=function(){
       var key=NORMBook.token(refs[inputs[0].value].key,inputs[1].value,inputs[2].value,inputs[3].value);
-      if(!NORMBook.resolve(key,refs,function(v){return v||"";})){notice.textContent="This value or number is unavailable. Choose another source or complete the disclosure.";notice.scrollIntoView();return;}
+      if(!NORMBook.resolve(key,refs,function(v){return v||"";})){notice.textContent="This source lacks the requested amount or precision. For rounded sources choose As displayed in thousands.";notice.scrollIntoView();return;}
       var range=selection;
       editor.focus();
       if(!range||!editor.contains(range.startContainer)){range=document.createRange();range.selectNodeContents(editor);range.collapse(false);}
@@ -147,9 +151,8 @@
   editor.addEventListener("input", function () { dirty = true; });
   editor.addEventListener("paste", function (event) {
     event.preventDefault();
-    var html=event.clipboardData.getData("text/html");
-    if(html)document.execCommand("insertHTML",false,clean(html));
-    else document.execCommand("insertText",false,event.clipboardData.getData("text/plain"));
+    var text=event.clipboardData.getData("text/plain").replace(/\r\n?/g,"\n");
+    if(text)document.execCommand("insertText",false,text);
     dirty=true;
   });
   editor.addEventListener("drop", function (event) { event.preventDefault(); });
