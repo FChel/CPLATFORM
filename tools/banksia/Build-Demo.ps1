@@ -30,6 +30,16 @@ try{
  }
 }finally{$archive.Dispose()}
 if($files.Count -lt 90 -or 'NORM/NORM_Statements.aspx' -cnotin $files.path){throw 'Incomplete NORM application.'}
+# Keep the visitor copy compatible with the read-only reporting transformation on BANKSIA.
+$report=[IO.File]::ReadAllText("$www\NORM\NORM_Reporting.aspx.cs")
+$presenterOnly=@(
+ 'NORMStatementEnhancements.EnsureRunTemplates(SelectedRunId, NORMHelper.CurrentUserId());',
+ 'NORMStatementEnhancements.EnsureBudgetTemplates(SelectedRunId, SelectedReleaseId, NORMHelper.CurrentUserId());',
+ 'NORMReportingFramework.EnsureWorkflow(SelectedRunId, NORMHelper.CurrentUserId());'
+)
+foreach($line in $presenterOnly){
+ if([regex]::Matches($report,[regex]::Escape($line)).Count -ne 1){throw 'Review the BANKSIA read-only visitor adaptation before publishing this version.'}
+}
 $utf8=New-Object Text.UTF8Encoding($false)
 $manifest=@{schema=1;owner='hsra';commit=$commit;sqlTree=$sqlTree;files=$files}
 [IO.File]::WriteAllText("$stage\manifest.json",($manifest|ConvertTo-Json -Depth 5 -Compress),$utf8)
