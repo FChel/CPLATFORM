@@ -1,5 +1,23 @@
 # NORM accounting UX register
 
+## AR08.4.2 · Steve’s private DEV · 21 December 2026
+
+Application revisions cc10f12 and a5e9bfc on dev/steve. Owner business acceptance remains open. The 13-page DOOR FY2025 preparer run sheet in Deploy remains the operating guide. All earlier observations and deferrals below are retained.
+
+| ID | Correction | Technical evidence and limits |
+|---|---|---|
+| AR08-UX-20 | No replacement is valid. Omit the table, contents link and unsupported face note. Keep internal data, wording and required disclosure checks. | Browser confirmed 1.1E saved without replacement and reinstated, and all four 2.2A links survived. Local rendering confirmed retained text and face references. |
+| AR08-UX-21 | Keep the authorised calculation and release binding, transaction, version check and entity checks. Read back before commit. Explain an expired editing session and recover same-tab entries. | On AR08.4.1 an authorised 5.1 replacement persisted. An expired token reproduced the generic entity 403. The historical request cannot be uniquely identified from the retained diagnostics. AR08.4.2 saved and reopened 5.1 against the asset table, a calculated note and a supplementary table in succession. Stale token rejected with 403 and unsigned session redirected. No separate authenticated restricted user was available for a live denial test. |
+| AR08-UX-22 | Total restarts after Total. Subtotal restarts after Group, Subtotal or Total. | Isolated FY2025 / FY2024 linked assets 6,674 / 5,420 and liabilities 5,918 / 4,476. All five subtotals agreed. No saved pre-release table had multiple totals. |
+| AR08-UX-23 | Use detail indentation, group headings, accounting rules and numeric formats from row type. | Browser weights 700 / 400 / 700 / 700 for group, detail, subtotal and total. Both PDF renderings retained the totals. Excel retained numeric cells and distinct subtotal and final rules. |
+| AR08-UX-24 | Save confirmation, adjacent validation, highlighted field and removal checks. | The unfinished New disclosure table was identified and removed while retaining the linked Fair Value Measurement rows. Reverting cleared the dirty indicator. Removal of a used table named the dependent 5.1 schedule. |
+| AR08-UX-25 | Insert and maintain descriptive tables inside existing policy and disclosure blocks. | Saved and reopened a synthetic Suppliers policy, edited a cell, added and removed rows and columns and changed headers. The browser PDF, Word PDF and Excel XML retained the table. The sanitiser stripped an event attribute. Existing 20,000-character block limit includes markup. |
+| AR08-UX-26 | Restrict the selector to the destination and dates. Show all reference sources restores cross-note choices. | Suppliers opened with 27 options. Expanded the list, inserted Land, restricted it again and changed destinations. Both PDFs retained $440,000. Full precision and reporting dates passed regression checks. |
+| AR08-UX-27 | Order maintenance entries by the effective publication hierarchy and placement. Flag unpublished entries. | Changing the financial performance sequence moved Suppliers relative to Lease Liability Maturity in the browser. Local checks covered before, after, multiple sequences, replacements and exclusions. |
+
+The isolated test used AR08-ISOLATED, release 24 and run 227. The private DEV workspace displayed AR08.4.2. NIHRACS run 51 opened. DOOR run 205 matched its fresh browser digest and all 41 scoped table fingerprints matched. Word opened 28 tables and Excel opened 38 sheets. No database schema change. The preservation comparison covers persisted records only. The Owner’s active browser tab and any edits held solely there are outside the baseline.
+
+
 ## AR08.4.1 · Steve’s private DEV · 20 December 2026
 
 Application commits eb1a40f and 22d3ef7 on dev/steve. Technical checks only. Owner business acceptance remains open. The earlier AR08.4 and Mode A sections are retained as historical records. The existing DOOR FY2025 run sheet in Deploy has been revised for AR08.4.1.

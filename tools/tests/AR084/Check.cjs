@@ -114,3 +114,24 @@ console.log("Reporting dates, underlying amounts and replacement checks passed")
  assert(sorted[0].label.includes("2.2A")&&sorted[3].label.includes("Unpublished"));
  console.log("Independent totals, mixed amounts, missing periods, reorder and replacement ordering passed");
 }
+
+{
+ const source={code:"NI_IS_EXP_LAS",title:"Loss on disposal of assets",note:"1.1E",face:"loss",required:true};
+ const copy=JSON.parse(JSON.stringify(data));
+ copy.statements[1].disclosures.push(source);
+ const hidden={kind:"note",key:source.code,include:false,replacement:"",contents:true};
+ copy.publication.layout.items.push(hidden);
+ copy.narrativeBlocks.push({Kind:"Note",Key:source.code,Placement:"After",Sequence:2,Html:"<p>Retained disposal policy</p>"});
+ function render(){return require("node:vm").runInNewContext(build,{data:copy,statements:copy.statements,viewMode:"preparation",NORMBook:book});}
+ assert(!render().includes("Retained disposal policy"));
+ assert(!render().includes("1.1E Loss"));
+ assert.equal(book.publishedNote(source.note,book.hierarchy(copy),source.face),"");
+ assert(book.blockOrder(copy,copy.narrativeBlocks).at(-1).label.includes("Unpublished"));
+ hidden.replacement="extra:test";
+ assert(render().includes("Retained disposal policy"));
+ assert.equal(book.publishedNote(source.note,book.hierarchy(copy),source.face),"4.2");
+ hidden.replacement="";hidden.include=true;
+ assert(render().includes("Retained disposal policy"));
+ assert.equal(book.publishedNote(source.note,book.hierarchy(copy),source.face),"1.1E");
+ console.log("Optional replacement, retained text, contents, face note and reinstatement passed");
+}
