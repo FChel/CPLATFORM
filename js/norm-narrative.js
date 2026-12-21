@@ -24,7 +24,7 @@
       if(tag!=="strong"&&/bold|[6-9]00/.test(style.fontWeight))text="<strong>"+text+"</strong>";
       if(tag!=="em"&&style.fontStyle==="italic")text="<em>"+text+"</em>";
       if(tag!=="u"&&style.textDecoration.includes("underline"))text="<u>"+text+"</u>";
-      return /^(p|strong|em|u|h3|h4|ul|ol|li|sup|sub)$/.test(tag)?"<"+tag+">"+text+"</"+tag+">":text;
+      return /^(p|strong|em|u|h3|h4|ul|ol|li|sup|sub|table|thead|tbody|tr|td|th)$/.test(tag)?"<"+tag+">"+text+"</"+tag+">":text;
     }
     return Array.from(template.content.childNodes,walk).join("");
   }
@@ -54,13 +54,30 @@
       span.textContent=value||"Missing reference — replace";return span.outerHTML;
     });
   }
+  var filterReferences,publication=focusKey?window.NORM_DATA:null;
   function referenceControls(){
     var tools=document.createElement("div");
     tools.className="insertReference";
     tools.innerHTML='<label>Reference source <select></select></label><label>Display <select></select></label><label>Period <select><option value="0">Current</option><option value="1">Comparative</option></select></label><label>Decimals <select><option>0</option><option>1</option><option>2</option><option>3</option></select></label><button type="button">Insert reference</button>';
     editor.before(tools);
     var inputs=tools.querySelectorAll("select");
-    refs.forEach(function(r,i){option(inputs[0],i,(r.type==="amount"?"Amount · ":r.type==="date"?"Reporting period · ":"Heading · ")+r.label);});
+    tools.insertAdjacentHTML("afterbegin",'<label><input type="checkbox"> Show all reference sources</label>');
+    var all=tools.querySelector("input");
+    filterReferences=function(reset){
+      if(reset)all.checked=false;
+      var k=NORMBook.destinationKey(destination.value);
+      var d=NORMBook.hierarchy(publication).find(function(x){return x.key===k;});
+      inputs[0].replaceChildren();
+      refs.forEach(function(r,i){
+        if(!all.checked&&r.type!=="date"&&r.key!=="heading:"+k&&r.key!=="note:"+k&&
+          !r.key.startsWith("note:"+k+":")&&!r.key.startsWith(k+":")&&
+          !(k.startsWith("MANUAL_")&&r.key.startsWith("manual:"+k.slice(7)+":"))&&
+          !(d&&d.rows&&d.rows.some(function(row){return (row.links||[]).includes(r.key);})))return;
+        option(inputs[0],i,(r.type==="amount"?"Amount · ":r.type==="date"?"Reporting period · ":"Heading · ")+r.label);});
+      inputs[0].onchange();
+    };
+    all.onchange=function(){filterReferences(false);};
+    destination.addEventListener("change",function(){filterReferences(false);});
     inputs[0].onchange=function(){
       var ref=refs[inputs[0].value],money=ref.type==="amount";inputs[1].innerHTML="";
       var formats=money?{dollars:"Dollars",thousands:"Thousands",millions:"Millions",reported:"As displayed in thousands"}:
@@ -71,7 +88,7 @@
       inputs[3].value="0";
       inputs[1].onchange=function(){inputs[3].disabled=!money||inputs[1].value==="reported";if(inputs[3].disabled)inputs[3].value="0";};
     };
-    inputs[0].onchange();
+    filterReferences(true);
     tools.querySelector("button").onclick=function(){
       var key=NORMBook.token(refs[inputs[0].value].key,inputs[1].value,inputs[2].value,inputs[3].value);
       if(!NORMBook.resolve(key,refs,function(v){return v||"";})){notice.textContent="This source lacks the requested amount or precision. For rounded sources choose As displayed in thousands.";notice.scrollIntoView();return;}
@@ -84,7 +101,7 @@
     };
   }
   if(refs&&data.editable)referenceControls();
-  else if(data.referenceRun&&data.editable&&!focusKey){
+  else if(data.referenceRun&&!focusKey){
     var load=document.createElement("button");load.type="button";load.textContent="Insert reference";editor.before(load);
     load.onclick=async function(){
       load.disabled=true;
@@ -94,10 +111,11 @@
         var script=Array.from(doc.scripts).find(function(s){return s.textContent.includes("window.NORM_DATA =");});
         var values=JSON.parse(script.textContent.replace(/^.*?window\.NORM_DATA\s*=\s*/,"").replace(/;\s*$/,""));
         if(!values.amounts||!values.publication)throw Error();
-        refs=NORMBook.references(values);load.remove();referenceControls();
+        publication=values;refs=NORMBook.references(values);load.remove();drawList();if(data.editable)referenceControls();
         if(!dirty)editor.innerHTML=decorate(editor.innerHTML);
       }catch(err){load.disabled=false;notice.textContent="Open a current annual calculation to insert a reference.";}
     };
+    load.click();
   }
   function open(block) {
     current = block || null;
@@ -106,6 +124,7 @@
     byId("blockId").value = value.Id || "0";
     byId("blockEditToken").value = value.EditToken || "";
     destination.value = value.Kind ? value.Kind + "|" + value.Key : (focusKey||destination.options[0].value);
+    if(filterReferences)filterReferences(true);
     type.value = value.Type || "Disclosure";
     placement.value = value.Placement || "Before";
     var next=1;
@@ -126,7 +145,11 @@
     return !dirty || window.confirm("Discard unsaved changes to this block?");
   }
 
-  (data.blocks || []).forEach(function (block) {
+  function drawList(){
+    byId("narrativeList").replaceChildren();
+    var entries=publication?NORMBook.blockOrder(publication,data.blocks||[]):(data.blocks||[]).map(function(b){return {block:b,label:""};});
+    entries.forEach(function(entry){
+    var block=entry.block;
     if(!relevant(block))return;
     var item = document.createElement("li");
     var button = document.createElement("button");
@@ -134,13 +157,15 @@
     button.type = "button";
     button.textContent = (label ? label.label : block.Kind + " " + block.Key) + " · " +
       (names[block.Type] || block.Type) + " · " + block.Placement.toLowerCase() + " " + block.Sequence +
-      " · " + (block.RolledForward ? "Annual review" : block.Status);
+      " · " + (block.RolledForward ? "Annual review" : block.Status)+entry.label;
     button.addEventListener("click", function () {
       if (confirmDiscard()) open(block);
     });
     item.appendChild(button);
     byId("narrativeList").appendChild(item);
   });
+  }
+  drawList();
   open(data.pending || (data.blocks || []).filter(relevant)[0]);
   if(data.pending)dirty=true;
   [destination, type, placement, sequence, status].forEach(function (field) {
@@ -149,6 +174,80 @@
   });
   if (!data.editable) return;
   editor.addEventListener("input", function () { dirty = true; });
+  var tools=document.createElement("div");
+  tools.className="policyTable";
+  tools.innerHTML='<label>Rows including heading <input type="number" min="1" max="50" value="4"></label> <label>Columns <input type="number" min="1" max="10" value="2"></label> <label><input type="checkbox" checked> Header row</label>';
+  editor.before(tools);
+  var sizes=tools.querySelectorAll("input");
+  function selectCell(cell){
+    var range=document.createRange();range.selectNodeContents(cell);range.collapse(true);
+    editor.focus();var active=window.getSelection();active.removeAllRanges();active.addRange(range);selection=range.cloneRange();
+  }
+  function emptyCell(row,header){
+    var cell=document.createElement(header?"th":"td");cell.innerHTML="<br>";row.appendChild(cell);
+  }
+  ["Insert table","Add row","Remove row","Add column","Remove column","Toggle header","Delete table"].forEach(function(label,index){
+    var button=document.createElement("button");button.type="button";button.textContent=label;tools.appendChild(button);
+    button.onclick=function(){
+      var range=selection&&editor.contains(selection.startContainer)?selection.cloneRange():null;
+      var el=range&&range.startContainer;
+      if(el&&el.nodeType!==1)el=el.parentElement;
+      var cell=el&&el.closest("td,th"),table=cell&&cell.closest("table");
+      if(!index){
+        if(table||!sizes[0].valueAsNumber||!sizes[1].valueAsNumber||!sizes[0].reportValidity()||!sizes[1].reportValidity()){
+          notice.textContent="Choose rows and columns and place the cursor outside any table.";return;
+        }
+        table=document.createElement("table");
+        var body=table.createTBody();
+        for(var y=0;y<sizes[0].valueAsNumber;y++){
+          var row=body.insertRow();
+          for(var x=0;x<sizes[1].valueAsNumber;x++)emptyCell(row,!y&&sizes[2].checked);
+        }
+        var after=document.createElement("p");
+        if(range){
+          range.collapse(true);
+          if(el!==editor){
+            while(el.parentElement!==editor)el=el.parentElement;
+            range.setEndAfter(el);after.appendChild(range.extractContents());
+            if(after.firstChild&&after.firstChild.nodeType===1&&/^(P|DIV|UL|OL|H3|H4)$/.test(after.firstChild.tagName))after=after.firstChild;
+            el.after(table);
+          }else range.insertNode(table);
+        }else editor.appendChild(table);
+        if(!after.textContent)after.innerHTML="<br>";
+        table.after(after);selectCell(table.rows[0].cells[0]);
+      }else{
+        if(!cell){notice.textContent="Click the table cell you want to change first.";return;}
+        var r=cell.parentElement,i=cell.cellIndex,rows=Array.from(table.rows);
+        if(index===6){
+          if(!confirm("Delete this table and its contents?"))return;
+          table.remove();selection=null;
+        }else{
+          if(index===1){
+            var added=table.insertRow(r.rowIndex+1);
+            for(var k=0;k<r.cells.length;k++)emptyCell(added,false);
+            cell=added.cells[i];
+          }
+          if(index===2||index===4){
+            if((index===2?rows.length:r.cells.length)===1){notice.textContent="Use Delete table to remove the last row or column.";return;}
+            if(!confirm(label+" and its contents?"))return;
+            if(index===2)r.remove();else rows.forEach(function(tr){tr.deleteCell(i);});
+            cell=table.rows[0].cells[0];
+          }
+          if(index===3)rows.forEach(function(tr){
+            var next=document.createElement(tr.cells[i].localName);next.innerHTML="<br>";tr.cells[i].after(next);
+          });
+          if(index===5){
+            Array.from(rows[0].cells).forEach(function(old){
+              var next=document.createElement(old.localName==="th"?"td":"th");next.innerHTML=old.innerHTML;old.replaceWith(next);
+            });
+            cell=rows[0].cells[i];
+          }
+          selectCell(cell);
+        }
+      }
+      dirty=true;notice.textContent="Table changed. Save the content block.";
+    };
+  });
   editor.addEventListener("paste", function (event) {
     event.preventDefault();
     var text=event.clipboardData.getData("text/plain").replace(/\r\n?/g,"\n");

@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Access administration</title>
-    <link rel="stylesheet" href="../css/norm.css?v=AR08.4.1b" />
+    <link rel="stylesheet" href="../css/norm.css?v=AR08.4.2" />
 </head>
 <body class="norm-page">
 <form id="form1" runat="server">

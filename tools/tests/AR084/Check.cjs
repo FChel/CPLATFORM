@@ -97,3 +97,20 @@ const pub=require("node:vm").runInNewContext(build,{data,statements,viewMode:"pr
 assert(pub.includes("Retained wording"));assert(!pub.includes("4.2 Fair value"));assert(pub.includes("Level 3"));
 assert(pub.includes("Accounting policy"));assert(pub.includes('class="norm-note">2.2A</td>'));
 console.log("Reporting dates, underlying amounts and replacement checks passed");
+
+{
+ const group={kind:"group"},subtotal={kind:"subtotal"},total={kind:"total"},linked={kind:"linked",links:["key"]};
+ const manual={kind:"manual",current:-2,prior:0};
+ const rows=[group,linked,subtotal,group,manual,total,linked,subtotal,total];
+ const calc=(v)=>book.supplement({rows},[{key:"key",values:v}]).map(x=>x.pair);
+ assert.deepEqual(calc([9,4]).slice(5),[[7,4],[9,4],[9,4],[9,4]]);
+ assert.deepEqual(calc([3,null])[8],[3,null]);
+ rows.splice(6,0,...rows.splice(4,1));
+ assert.deepEqual(calc([3,2]).at(-1),[1,2]);
+ const a={Kind:"Note",Key:"NI_BS_ASS_NFA_LND",Placement:"Before",Sequence:3};
+ const blocks=[{...a,Placement:"After"},a,{...a,Sequence:1},{...a,Key:"unpublished"}];
+ const sorted=book.blockOrder(data,blocks);
+ assert.deepEqual(sorted.map(x=>x.block),[blocks[2],a,blocks[0],blocks[3]]);
+ assert(sorted[0].label.includes("2.2A")&&sorted[3].label.includes("Unpublished"));
+ console.log("Independent totals, mixed amounts, missing periods, reorder and replacement ordering passed");
+}

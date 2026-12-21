@@ -1597,12 +1597,12 @@
         return (classified?'<td class="norm-note">'+esc(total?"":(i?row.priorClass:row.classification)||(d.fairValue?"Missing":""))+'</td>':"")+'<td>'+NORMBook.amount(v,Number.isInteger(v)?0:3)+'</td>';
       }).join("")+'</tr>';
     }).join("");
-    return financialTable(headers,html);
+    return financialTable(headers,html).replace('class="accounts"','class="accounts supplement"');
   }
   function tableEditor(host,d,items,touch){
     var choices=NORMBook.sources(data,items);
     function draw(){
-      host.innerHTML='<p>Choose one or more reported amounts per row. All values are A$’000. Enter a manual amount only when no suitable source exists. Subtotal sums details since the preceding group or subtotal. Total sums all details once.</p>'+
+      host.innerHTML='<p>Choose one or more reported amounts per row. All values are A$’000. Enter a manual amount only when no suitable source exists. Subtotal sums details since the last group, subtotal or total. Total sums details since the last total or the start of the table.</p>'+
         '<label><input type="checkbox" class="fair" '+(d.fairValue?"checked":"")+'> Fair value measurement · require separate classifications for both years</label>'+
         d.rows.map(function(row,index){
           function input(k,label,type){
@@ -1645,16 +1645,59 @@
     draw();
   }
   function structureEditor(tools){
-    var items=NORMBook.hierarchy(data);
+    var items=JSON.parse(JSON.stringify(NORMBook.hierarchy(data)));
     var box=document.createElement("details");
     box.id="structure";
-    box.innerHTML='<summary>Reporting structure and contents</summary><p>Set the order within each heading. Core notes remain included. Use Disclosure applicability for additional topics. Suppress only optional details confirmed as nil across both periods. Review the applicable reporting requirements before selecting this option.</p><div class="layoutRows"></div><button type="button" data-add="section">Add section</button> <button type="button" data-add="sub">Add subheading</button> <button type="button" data-add="extra">Add supplementary table</button> <button type="button" id="saveLayout">Save publication settings</button><p role="status"></p>';
+    box.innerHTML='<summary>Reporting structure and contents</summary><p>Set the order within each heading. Excluded tables retain their calculations. Review required disclosures before approval. Use Disclosure applicability for additional topics. Suppress only optional details confirmed as nil across both periods. Review the applicable reporting requirements before selecting this option.</p><div class="layoutRows"></div><button type="button" data-add="section">Add section</button> <button type="button" data-add="sub">Add subheading</button> <button type="button" data-add="extra">Add supplementary table</button> <button type="button" id="saveLayout">Save publication settings</button><p role="status" id="layoutStatus"></p>';
     tools.appendChild(box);
     var list=box.querySelector(".layoutRows"),dirty=false;
-    if(rejected&&rejected.layout&&rejected.version===data.publication.version&&!byId("accountingMessage").textContent.includes("Publication settings saved.")){
-      items=NORMBook.hierarchy(Object.assign({},data,{publication:{layout:JSON.parse(rejected.layout)}}));
-      box.open=dirty=true;
-      box.querySelector("[role=status]").textContent="Unsaved settings restored. Correct the highlighted issue and save again.";
+    var save=byId("saveLayout"),status=byId("layoutStatus");
+    var cache="normLayout:"+data.meta.release+":"+data.meta.runId;
+    var attempt=JSON.parse(sessionStorage.getItem(cache)||sessionStorage.getItem("normRestore")||"null");
+    function message(text,state){
+      status.textContent=text;status.className=state;
+    }
+    function remember(){
+      sessionStorage.setItem(cache,JSON.stringify({run:data.meta.runId,release:data.meta.release,action:"layout",
+        fields:{version:data.publication.version,layout:JSON.stringify({items:NORMBook.settings(items)})}}));
+    }
+    function touch(){
+      dirty=true;message("Changes awaiting save.","pending");
+      box.querySelectorAll(".layoutError").forEach(function(el){el.remove();});
+      box.querySelectorAll("[aria-invalid]").forEach(function(el){el.removeAttribute("aria-invalid");});
+    }
+    function problem(text,d,selector){
+      message("Not saved. "+text,"error");
+      status.scrollIntoView({block:"center"});
+      if(!d)return;
+      var part=list.children[items.indexOf(d)];
+      part.open=true;
+      if(d.kind==="extra"&&!part.querySelector(".working"))tableEditor(part.querySelector(".extraEditor"),d,items,touch);
+      var el=part.querySelector(selector)||part.querySelector("input");
+      el.setAttribute("aria-invalid","true");
+      el.focus({preventScroll:true});
+      var detail=document.createElement("p");detail.className="layoutError";detail.textContent=status.textContent;
+      el.before(detail);el.scrollIntoView({block:"center"});
+    }
+    function warn(part,d){
+      var note=part.querySelector(".omission");
+      if(!note){note=document.createElement("p");note.className="omission";part.querySelector("summary").after(note);}
+      var blocks=data.narrativeBlocks.filter(function(x){return x.Key===d.key;});
+      note.textContent=d.include||d.replacement?"":(d.required?"Check this required disclosure before approval. ":"")+
+        (blocks.length||d.source&&d.source.narrative?"Associated text omitted. Change Destination in Content blocks to publish it elsewhere.":"");
+    }
+    if(attempt&&attempt.action==="layout"&&attempt.run===data.meta.runId&&attempt.release===data.meta.release){
+      if(attempt.saved){
+        sessionStorage.removeItem(cache);box.open=true;
+        message("Publication settings saved. Check Publication preview.","success");
+        window.addEventListener("load",function(){save.scrollIntoView({block:"center"});});
+      }else if(attempt.fields.version===data.publication.version){
+        items=NORMBook.hierarchy(Object.assign({},data,{publication:{layout:JSON.parse(attempt.fields.layout)}}));
+        box.open=dirty=true;remember();
+        message("Unsaved settings restored. Review and save again.","pending");
+      }else{
+        box.open=true;message("A different revision is saved. Earlier edits were not applied. Review the saved settings before continuing.","error");
+      }
     }
     function display(){
       list.innerHTML=items.map(function(d,i){
@@ -1668,8 +1711,8 @@
           (["face","section"].includes(d.kind)?"":'<label>Under <select data-prop="parent"><option value="">Top level</option>'+parents.map(function(x){return '<option value="'+esc(x.key)+'" '+(x.key===d.parent?"selected":"")+'>'+esc(NORMBook.heading(x))+'</option>';}).join("")+'</select></label>')+
           field("contents","In contents","checkbox")+field("page","New page","checkbox")+
           (["extra","overview","note","asset"].includes(d.kind)?field("include","Include in publication","checkbox"):"")+
-          (d.kind==="extra"?field("hideHeading","Hide published table heading","checkbox"):"")+
-          (d.kind==="note"||d.kind==="asset"?'<label>When excluded, publish text and references with <select data-prop="replacement"><option value="">No replacement</option>'+items.filter(function(x){return x!==d&&["asset","note","extra"].includes(x.kind);}).map(function(x){return '<option value="'+esc(x.key)+'" '+(x.key===(d.replacement||(d.source&&d.source.note==="2.2A"?"assets":""))?"selected":"")+'>'+esc(NORMBook.heading(x))+'</option>';}).join("")+'</select></label>':"")+
+          (d.kind==="extra"?field("hideHeading","Hide published table heading","checkbox")+'<button type="button" data-remove-table>Remove table</button>':"")+
+          (d.kind==="note"||d.kind==="asset"?'<label>When excluded, publish text and references with <select data-prop="replacement"><option value="">No replacement</option>'+items.filter(function(x){return x!==d&&["asset","note","extra"].includes(x.kind);}).map(function(x){return '<option value="'+esc(x.key)+'" '+(x.key===(d.replacement==null&&d.source&&d.source.note==="2.2A"?"assets":d.replacement)?"selected":"")+'>'+esc(NORMBook.heading(x))+'</option>';}).join("")+'</select></label>':"")+
           (["note","asset","extra"].includes(d.kind)?field("suppress","Omit eligible zero details","checkbox"):"")+
           (d.kind==="note"?(d.source.lines||[]).filter(function(l){return l.type==="detail"&&l.key&&!l.required&&(data.zeroDetails||[]).includes(l.key);}).map(function(l){
             return '<label><input type="checkbox" data-optional="'+esc(l.key)+'" '+((d.optionalDetails||[]).includes(l.key)?"checked":"")+'> Confirm optional nil detail · '+esc(l.label)+'</label>';
@@ -1680,45 +1723,97 @@
     list.addEventListener("toggle",function(e){
       var part=e.target;
       if(!part.open||!part.hasAttribute("data-index"))return;
-      var d=items[part.dataset.index],host=part.querySelector(".extraEditor");
-      if(d.kind==="extra"&&!host.hasChildNodes())tableEditor(host,d,items,function(){dirty=true;});
+      var d=items[part.dataset.index],host=part.querySelector(".extraEditor");warn(part,d);
+      if(d.kind==="extra"&&!host.hasChildNodes())tableEditor(host,d,items,touch);
     },true);
+    list.addEventListener("click",function(e){
+      if(!e.target.matches("[data-remove-table]"))return;
+      var i=Number(e.target.closest("details").dataset.index),d=items[i],used=[];
+      items.forEach(function(x){
+        if(x.replacement===d.key||(x.rows||[]).some(function(row){return (row.links||[]).some(function(k){return k.includes(d.key);});}))used.push(x.title);
+      });
+      data.narrativeBlocks.forEach(function(x){
+        if(x.Key===d.key||x.Html.includes(encodeURIComponent(d.key))||x.Html.includes(d.key))
+          used.push(x.Type+" at "+x.Key+" "+x.Placement+" "+x.Sequence);
+      });
+      if(used.length)return problem("Move text or clear links first in "+used.join(", "),d,"[data-remove-table]");
+      if(!d.rows.length||confirm("Remove "+d.title+" on the next save?")){
+        items.splice(i,1);touch();display();save.scrollIntoView({block:"center"});
+      }
+    });
     display();
     box.addEventListener("input",function(e){
       var el=e.target,k=el.dataset.prop;
       if(el.dataset.optional){
         var panel=el.closest("[data-index]");
         items[panel.dataset.index].optionalDetails=Array.from(panel.querySelectorAll("[data-optional]:checked")).map(function(x){return x.dataset.optional;});
-        dirty=true;return;
+        touch();return;
       }
       if(!k)return;
       var part=el.closest("[data-index]"),d=items[part.dataset.index];
       d[k]=el.type==="checkbox"?el.checked:el.type==="number"?el.valueAsNumber:el.value;
       part.querySelector("summary").textContent=NORMBook.heading(d)+(d.include?"":" · Excluded");
       if(k==="title"||k==="number")list.querySelectorAll("option").forEach(function(o){if(o.value===d.key)o.textContent=NORMBook.heading(d);});
-      dirty=true;
+      touch();warn(part,d);
     });
     box.querySelectorAll("[data-add]").forEach(function(b){b.onclick=function(){
       var kind=b.dataset.add;
       items.push({kind:kind,key:kind+":"+crypto.randomUUID(),title:"New "+(kind==="extra"?"disclosure table":kind==="sub"?"subheading":"section"),number:"",parent:kind==="section"?"":"section:5",order:800,include:true,contents:kind!=="extra",rows:kind==="extra"?[]:undefined});
-      dirty=true;display();list.lastElementChild.open=true;list.lastElementChild.querySelector("input").focus();
+      touch();display();list.lastElementChild.open=true;list.lastElementChild.querySelector("input").focus();
     };});
-    byId("saveLayout").onclick=function(){
-      var invalid=Array.from(list.querySelectorAll("input,select")).find(function(e){return !e.validity.valid;});
-      if(invalid){invalid.closest("details").open=true;invalid.reportValidity();return;}
-      for(var entry of items.filter(function(x){return !x.include&&["note","asset"].includes(x.kind);})){
-        var part=list.querySelector('[data-index="'+items.indexOf(entry)+'"]');
-        entry.replacement=part.querySelector("[data-prop=replacement]").value;
-        if((entry.required||entry.replacement||blockPair({code:entry.key},"Before")||blockPair({code:entry.key},"After"))&&!items.some(function(x){return x.include&&x.key===entry.replacement;})){
-          part.open=true;return alert("Choose an included replacement for "+entry.title+" to retain its text and references, or include this table.");
+    save.onclick=async function(){
+      box.querySelectorAll(".layoutError").forEach(function(el){el.remove();});
+      if(busy||pendingChanges.length)return problem("Recalculate saved financial changes first.");
+      for(var d of items){
+        if(!d.title.trim())return problem("Enter a title.",d,"[data-prop=title]");
+        if(!Number.isInteger(d.order)||d.order<0||d.order>99999)return problem("Enter a sequence from 0 to 99999 for "+d.title,d,"[data-prop=order]");
+        if(!d.include&&["note","asset"].includes(d.kind)){
+          d.replacement=list.children[items.indexOf(d)].querySelector("[data-prop=replacement]").value;
+          if(d.replacement&&!items.some(function(x){return x.include&&x.key===d.replacement;}))
+            return problem("Choose an included replacement or No replacement for "+d.title,d,"[data-prop=replacement]");
+        }
+        if(d.kind!=="extra")continue;
+        if(d.include&&!d.rows.some(function(r){return ["linked","manual"].includes(r.kind);}))
+          return problem("Add a linked or manual detail to "+d.title+", exclude it or remove the table.",d,"[data-new=linked]");
+        var results=NORMBook.supplement(d,NORMBook.sources(data,items));
+        for(var i=0;i<d.rows.length;i++){
+          var row=d.rows[i],prefix="[data-row-index='"+i+"'] ",name=d.title+" · row "+(i+1);
+          if(!row.label.trim())return problem(name+" needs a description.",d,prefix+"[data-field=label]");
+          if(row.kind==="linked"&&(!row.links.length||row.links.includes("")||new Set(row.links).size!==row.links.length))
+            return problem(name+" needs distinct linked sources.",d,prefix+(row.links.length?"select":"[data-act=link]"));
+          var fields=row.kind==="manual"?["current","prior","source"]:[];
+          if(d.fairValue&&["manual","linked"].includes(row.kind))fields.push("classification","priorClass");
+          for(var field of fields)if(row[field]==null||!String(row[field]).trim())
+            return problem(name+" needs "+field+".",d,prefix+"[data-field="+field+"]");
+          if(d.include&&results[i].pair&&results[i].pair.some(function(x){return x==null;}))
+            return problem(name+" needs complete detail for both years.",d,prefix+(row.kind==="linked"?"select":"input"));
         }
       }
-      for(var table of items.filter(function(x){return x.kind==="extra"&&x.include;})){
-        if(NORMBook.supplement(table,NORMBook.sources(data,items)).some(function(r){return r.pair&&r.pair.some(function(x){return x==null;});}))return alert("Check missing sources and empty totals in "+table.title);
+      save.disabled=true;list.inert=true;box.querySelectorAll("[data-add]").forEach(function(b){b.disabled=true;});
+      message("Saving publication settings…","pending");
+      try{
+        remember();
+        var json=JSON.parse(sessionStorage.getItem(cache)).fields.layout;
+        var encoded=btoa(Array.from(new TextEncoder().encode(json),function(x){return String.fromCharCode(x);}).join(""));
+        var url="NORM_Statements.aspx?reconcile=soci&run="+encodeURIComponent(data.meta.runId);
+        var response=await fetch(url,{method:"POST",body:new URLSearchParams({inline:"1",accountingAction:"layout",
+          accountingToken:accounting.token,version:data.publication.version,layout64:encoded})});
+        var result=await response.json();
+        if(result.expired){
+          return problem("Your editing session expired. Sign in again if needed and reload this calculation to recover the settings, then save again.");
+        }
+        if(!response.ok||!result.saved){
+          var affected=items.find(function(x){return result.message&&result.message.includes(x.title);});
+          return problem(result.message||"Reopen the current authorised calculation.",affected,"input");
+        }
+        sessionStorage.setItem(cache,JSON.stringify({action:"layout",saved:true,release:data.meta.release,run:data.meta.runId}));
+        dirty=false;message(result.message,"success");
+        location.replace(url+"&saved=layout"+Date.now()+location.hash);
+      }catch(error){
+        problem("Save could not be confirmed. Check your sign-in and current calculation. Your entries remain here.");
+      }finally{
+        save.disabled=false;list.inert=false;box.querySelectorAll("[data-add]").forEach(function(b){b.disabled=false;});
       }
-      if(pendingChanges.length)return alert("Recalculate financial changes before saving the layout.");
-      dirty=false;
-      postAccounting("layout",{version:data.publication.version,layout:JSON.stringify({items:NORMBook.settings(items)})});
     };
     window.addEventListener("beforeunload",function(e){if(dirty){e.preventDefault();e.returnValue="";}});
   }
@@ -1857,10 +1952,10 @@
         line.insertAdjacentHTML("beforeend",'<span style="mso-tab-count:1">\t</span><!--[if supportFields]><span style="mso-element:field-begin"></span> PAGEREF '+target+' <span style="mso-element:field-separator"></span><span style="mso-element:field-end"></span><![endif]-->');
       });
       contents.replaceWith(entries);
-      downloadBook("doc","application/msword",'<html><head><meta charset="utf-8"><style>body{font:10pt Arial}table{border-collapse:collapse;width:100%}td,th{padding:4pt;border-bottom:1px solid #ddd}th{text-align:left}td{text-align:right}h1{font: bold 14pt Arial}h2{font: bold 12pt Arial}h3{font: bold 11pt Arial}td,th{padding:2pt 4pt}p{margin:4pt 0}th{font-weight:normal}th:not(:first-child){text-align:right}.subtotal th,.total th,.total td,.subtotal td,thead th{border-top:1pt solid black;font-weight:bold}h2,h3,thead{page-break-after:avoid}tr{page-break-inside:avoid}.norm-print-draft{font-weight:bold;color:#822}</style></head><body>'+copy.innerHTML.replace(/<(\/?)(section|header|article)\b/g,"<$1div")+'</body></html>');
+      downloadBook("doc","application/msword",'<html><head><meta charset="utf-8"><style>body{font:10pt Arial}table{border-collapse:collapse;width:100%}td,th{padding:4pt;border-bottom:1px solid #ddd}th{text-align:left}td{text-align:right}h1{font: bold 14pt Arial}h2{font: bold 12pt Arial}h3{font: bold 11pt Arial}td,th{padding:2pt 4pt}p{margin:4pt 0}th{font-weight:normal}th:not(:first-child){text-align:right}.subtotal th,.total th,.total td,.subtotal td,thead th{border-top:1pt solid black;font-weight:bold}h2,h3,thead{page-break-after:avoid}tr{page-break-inside:avoid}.group th{font-weight:bold;padding-top:8pt}.detail th{font-weight:normal;padding-left:12pt}.total td{border-bottom:double 2pt black}.supplement td{width:16%}.norm-narrative-block td{text-align:left}.norm-narrative-block th{font-weight:bold;text-align:left;background:#eef3f6}.norm-print-draft{font-weight:bold;color:#822}</style></head><body>'+copy.innerHTML.replace(/<(\/?)(section|header|article)\b/g,"<$1div")+'</body></html>');
     };
     byId("xlsBook").onclick=function(){
-      var xml='<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="Default"><Alignment ss:Vertical="Top" ss:WrapText="1"/><Font ss:FontName="Arial" ss:Size="10"/></Style><Style ss:ID="Money"><Alignment ss:Horizontal="Right"/><NumberFormat ss:Format="#,##0.###;(#,##0.###);–"/></Style><Style ss:ID="Sum" ss:Parent="Money"><Font ss:Bold="1"/><Borders><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/></Borders></Style><Style ss:ID="Head"><Font ss:Bold="1"/></Style></Styles>';
+      var xml='<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="Default"><Alignment ss:Vertical="Top" ss:WrapText="1"/><Font ss:FontName="Arial" ss:Size="10"/></Style><Style ss:ID="Money"><Alignment ss:Horizontal="Right"/><NumberFormat ss:Format="#,##0.###;(#,##0.###);–"/></Style><Style ss:ID="Sum" ss:Parent="Money"><Font ss:Bold="1"/><Borders><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/></Borders></Style><Style ss:ID="Final" ss:Parent="Sum"><Borders><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Bottom" ss:LineStyle="Double" ss:Weight="3"/></Borders></Style><Style ss:ID="Detail"><Alignment ss:Horizontal="Left" ss:Indent="1"/></Style><Style ss:ID="Year"><Alignment ss:Horizontal="Right"/><Font ss:Bold="1"/></Style><Style ss:ID="Head"><Font ss:Bold="1"/></Style></Styles>';
       book.querySelectorAll(".norm-print-page").forEach(function(page,i){
         xml+='<Worksheet ss:Name="'+("Draft "+(i+1))+'"><Table><Column ss:Width="340"/><Column ss:Span="3" ss:Width="100"/>';
         function visit(node){
@@ -1871,6 +1966,12 @@
               var v=cell.innerText.trim().replace(/\n/g," "),numeric=cell.tagName==="TD"&&!cell.classList.contains("norm-note")&&/^\(?[\d,]+(\.\d+)?\)?$/.test(v);
               if(v==="–"&&cell.tagName==="TD"&&!cell.classList.contains("norm-note")){numeric=true;v="0";}
               var style=cell.tagName==="TD"&&!cell.classList.contains("norm-note")?(node.matches(".total,.subtotal")?"Sum":"Money"):node.closest("thead")||node.matches(".total,.subtotal,.group,.ppeSection")?"Head":"Default";
+              if(node.closest(".supplement")){
+                if(node.matches(".detail")&&cell.cellIndex===0)style="Detail";
+                if(node.closest("thead")&&cell.cellIndex)style="Year";
+                if(node.matches(".total")&&style==="Sum")style="Final";
+              }
+              if(node.closest(".norm-narrative-block")){numeric=false;style=cell.tagName==="TH"?"Head":"Default";v=cell.innerText.trim();}
               xml+='<Cell ss:StyleID="'+style+'"><Data ss:Type="'+(numeric?"Number":"String")+'">'+(numeric?v.replace(/,/g,"").replace("(","-").replace(")",""):esc(v))+'</Data></Cell>';
             });
             xml+="</Row>";
@@ -2338,6 +2439,7 @@
     var restore=JSON.parse(sessionStorage.getItem("normRestore")||"null");
     sessionStorage.removeItem("normRestore");
     if(restore && restore.release===data.meta.release && !data.preview) window.addEventListener("load",function(){
+      if(restore.action==="layout")return;
       if(restore.action==="acknowledge"){
         var check=data.validations.find(function(v){return v.decision && v.decision.Key===restore.fields.decisionKey;});
         if(check){

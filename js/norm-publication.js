@@ -77,7 +77,7 @@ var NORMBook=(function(){
       var item=add(d.key,"note",d.title,d.note,parent,d.order,false,d);
       item.number=item.number||"";
       item.note=item.number;
-      if(!item.include&&item.source.note==="2.2A"&&!item.replacement)item.replacement="assets";
+      if(!item.include&&item.source.note==="2.2A"&&item.replacement==null)item.replacement="assets";
       if(!d.required&&!d.source.required&&!d.source.manualSchedule)item.include=false;
     });
     add("assets","asset","Property, plant and equipment movements","2.2A","sub:2.2",265,false,{required:true});
@@ -99,6 +99,35 @@ var NORMBook=(function(){
       });
     }
     visit("",0);return out;
+  }
+  function destinationKey(value){
+    var parts=value.split("|"),k=parts[1];
+    if(parts[0]==="Statement")return "face:"+(k==="CASH"?"SCF":k);
+    if(parts[0]==="Overview")return "overview";
+    if(parts[0]==="Section"&&!k.startsWith("sub:"))return "section:"+k;
+    return k;
+  }
+  function blockOrder(data,blocks){
+    var items=hierarchy(data),result=[],used=new Set();
+    items.forEach(function(x){x.hasText=true;});
+    function append(item,side){
+      var targets=[item].concat(items.filter(function(x){return !x.include&&x.replacement===item.key;}));
+      targets.forEach(function(d){
+        var matches=blocks.filter(function(x){return x.Placement===side&&destinationKey(x.Kind+"|"+x.Key)===d.key;});
+        function rank(x){return (x.Kind==="Schedule")===(side==="After")?0:1;}
+        matches.sort(function(a,b){return rank(a)-rank(b)||a.Sequence-b.Sequence;}).forEach(function(x){
+          result.push({block:x,label:item===d?"":" → "+heading(item)});used.add(x);
+        });
+      });
+    }
+    var stack=[];
+    ordered(items).forEach(function(entry){
+      while(stack.length>entry.depth)append(stack.pop(),"After");
+      append(entry.item,"Before");stack.push(entry.item);
+    });
+    while(stack.length)append(stack.pop(),"After");
+    blocks.forEach(function(x){if(!used.has(x))result.push({block:x,label:" · Unpublished"});});
+    return result;
   }
   function settings(items){
     return items.map(function(x){
@@ -143,7 +172,8 @@ var NORMBook=(function(){
         return rows.length?sum(rows.map(function(v){return v[i];})):null;
       });
       if(r.kind==="manual"||r.kind==="linked"){group.push(pair);all.push(pair);}
-      if(r.kind==="subtotal")group=[];
+      if(r.kind==="subtotal"||r.kind==="total")group=[];
+      if(r.kind==="total")all=[];
       return {row:r,pair:pair};
     });
   }
@@ -188,6 +218,6 @@ var NORMBook=(function(){
       return emit(value||null,raw);
     });
   }
-  return {references:references,resolve:resolve,token:token,sources:sources,supplement:supplement,hierarchy:hierarchy,ordered:ordered,settings:settings,heading:heading,sum:sum,movement:movement,amount:amount,zero:zero,notes:notes,publishedNote:publishedNote};
+  return {blockOrder:blockOrder,destinationKey:destinationKey,references:references,resolve:resolve,token:token,sources:sources,supplement:supplement,hierarchy:hierarchy,ordered:ordered,settings:settings,heading:heading,sum:sum,movement:movement,amount:amount,zero:zero,notes:notes,publishedNote:publishedNote};
 }());
 if(typeof module!=="undefined")module.exports=NORMBook;

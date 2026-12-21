@@ -17,7 +17,7 @@ public static class NORMNarrativeBlocks
     }
 
     private static readonly HashSet<string> Formats = new HashSet<string>(StringComparer.Ordinal)
-        { "p", "br", "strong", "em", "u", "h3", "h4", "ul", "ol", "li", "sup", "sub" };
+        { "p", "br", "strong", "em", "u", "h3", "h4", "ul", "ol", "li", "sup", "sub", "table", "thead", "tbody", "tr", "th", "td" };
     private static readonly HashSet<string> Discard = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         { "script", "style", "iframe", "svg", "math", "object", "template", "embed" };
     private static readonly string[] Types = { "Disclosure", "AccountingPolicy", "EntityOverview", "SectionIntroduction" };

@@ -226,6 +226,9 @@ public static class NORMPublication
             CheckRows(d);
             Check(new[]{"section","sub","face","note","asset","extra","overview","topic"}.Contains(d.kind),"Unknown publication entry.");
         }
+        foreach(var d in layout.items.Where(x=>!x.include && !String.IsNullOrEmpty(x.replacement)))
+            Check(layout.items.Any(x=>x.include && x.key==d.replacement && new[]{"note","asset","extra"}.Contains(x.kind)),
+                "Choose an included replacement or clear the replacement for "+d.title+".");
         foreach(var d in layout.items.Where(x=>!String.IsNullOrEmpty(x.parent))){
             var parent=layout.items.FirstOrDefault(x=>x.key==d.parent);
             Check(parent!=null && d.kind!="section" && d.kind!="face" && (parent.kind=="section" || (parent.kind=="sub" && d.kind!="sub")),"Place subheadings under sections and tables under a section or subheading.");
@@ -241,10 +244,24 @@ public static class NORMPublication
         string old=Convert.ToString(NORMHelper.Scalar(c,t,Read,NORMHelper.P("@r",release)));
         Check(NORMCrypto.Sha256(old)==version,"The publication template changed. Reopen the current draft before editing.");
         if(text==old)return;
+        if(old.Length>0)foreach(var previous in js.Deserialize<Layout>(old).items.Where(x=>x.kind=="extra")){
+            if(layout.items.Any(x=>x.key==previous.key && x.kind=="extra"))continue;
+            Check(!layout.items.Any(x=>x.replacement==previous.key || (x.rows??new Row[0]).Any(row=>
+                (row.links??new string[0]).Any(link=>link.Contains(previous.key)))),
+                "Remove the replacement or source link to "+previous.title+" first.");
+            int used=Convert.ToInt32(NORMHelper.Scalar(c,t,
+                "SELECT COUNT(*) FROM dbo.tblNORM_NarrativeBlock WHERE ConfigurationReleaseId=@r AND "+
+                "(DestinationKey=@key OR CHARINDEX(@encoded,ContentHtml)>0 OR CHARINDEX(@raw,ContentHtml)>0)",
+                NORMHelper.P("@r",release),NORMHelper.P("@key",previous.key),
+                NORMHelper.P("@encoded",Uri.EscapeDataString(previous.key)),NORMHelper.P("@raw",previous.key)));
+            Check(used==0,"Move text and replace references to "+previous.title+" before removing it.");
+        }
         NORMHelper.Exec(c,t,String.IsNullOrEmpty(old)?
             "INSERT dbo.tblNORM_NarrativeTemplate(TemplateText,ConfigurationReleaseId,DisclosureCode,NarrativeType) VALUES(@text,@r,'NORM_PUBLICATION','Layout')":
-            "UPDATE dbo.tblNORM_NarrativeTemplate SET TemplateText=@text WHERE "+Filter,
+            "UPDATE dbo.tblNORM_NarrativeTemplate SET TemplateText=@text WHERE "+Filter+" AND IsDeactivated=0",
             new OleDbParameter("@text",OleDbType.LongVarWChar,text.Length){Value=text},NORMHelper.P("@r",release));
+        Check(Convert.ToString(NORMHelper.Scalar(c,t,Read,NORMHelper.P("@r",release)))==text,
+            "Publication settings could not be verified. Check the table size and save again.");
         NORMHelper.Exec(c,t,"INSERT dbo.tblNORM_AuditEvent(EventCode,EntityType,EntityId,DetailText,PerformedBy) VALUES('LAYOUT','Publication',@r,@detail,@actor)",
             NORMHelper.P("@r",release.ToString()),NORMHelper.P("@detail",NORMCrypto.Sha256(text)),NORMHelper.P("@actor",NORMHelper.CurrentUserId()));
     }

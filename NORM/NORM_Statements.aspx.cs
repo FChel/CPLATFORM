@@ -52,7 +52,20 @@ namespace CPlatform.NORM
             }
             if (Request.HttpMethod == "POST" && Request.Form["accountingAction"] != null)
             {
+                bool layout=Request.Form["accountingAction"]=="layout" && Request.Form["inline"]=="1";
+                if(layout && ReconciliationRequested && CanPrepare && selectedRunId>0 &&
+                   (String.IsNullOrEmpty(Request.Form["accountingToken"]) ||
+                    Request.Form["accountingToken"]!=Session["NORM.AccountingToken."+NORMHelper.CurrentUserId()] as string)){
+                    Response.StatusCode=403;
+                    Response.TrySkipIisCustomErrors=true;
+                    stageReply=new JavaScriptSerializer().Serialize(new {expired=true});
+                    return;
+                }
                 EditAccounting();
+                if(layout){
+                    stageReply=new JavaScriptSerializer().Serialize(new {saved=layoutSaved,message=AccountingMessage});
+                    return;
+                }
                 if(Staging){
                     stageReply=new JavaScriptSerializer().Serialize(new {message=AccountingMessage,run=batchRun,pending=NORMMappingManagement.PendingCount(batchRelease)});
                     return;
@@ -69,6 +82,7 @@ namespace CPlatform.NORM
             }
         }
 
+        private bool layoutSaved;
         private int batchRun,batchRelease;
         private void EditAccounting()
         {
@@ -93,7 +107,11 @@ namespace CPlatform.NORM
                     return;
                 }
                 if(action=="layout"){
-                    NORMMappingManagement.SaveLayout(selectedRunId,release,Request.Form["version"],Request.Unvalidated.Form["layout"]);
+                    string json=Request.Unvalidated.Form["layout"];
+                    if(Request.Form["inline"]=="1")
+                        json=System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(Request.Form["layout64"]));
+                    NORMMappingManagement.SaveLayout(selectedRunId,release,Request.Form["version"],json);
+                    layoutSaved=true;
                     AccountingMessage="Publication settings saved. Check Publication preview.";
                     return;
                 }
