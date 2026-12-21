@@ -374,7 +374,7 @@ body.norm-page :is(button,input[type=submit],input[type=button],.norm-button):di
 #structure [aria-invalid]{outline:3px solid #ad3227;scroll-margin:8rem}
 table.accounts.supplement{width:100%;border-collapse:collapse}
 table.accounts.supplement tr.detail th{font-weight:400;padding-left:1.4em;text-align:left}
-table.accounts.supplement tr.group th{padding-top:1em;text-align:left;font-weight:700}
+ :is(.working,#printBook.annual,#draftNotes.annual) table.accounts.supplement tr.group th{padding-top:1em;text-align:left;font-weight:700}
 table.accounts.supplement td,table.accounts.supplement thead th:not(:first-child){width:16%;text-align:right;font-variant-numeric:tabular-nums}
 table.accounts.supplement tr:is(.subtotal,.total)>*{border-top:1px solid;font-weight:700}
 table.accounts.supplement tr.total td{border-bottom:3px double}
@@ -382,5 +382,5 @@ table.accounts.supplement tr.total td{border-bottom:3px double}
 .policyTable{display:flex;gap:.4em;align-items:center;flex-wrap:wrap;margin:.6em 0}
 .policyTable input[type=number]{width:5em}
 #blockEditor table,.norm-narrative-block table{width:100%;border-collapse:collapse;margin:1em 0}
-:is(#blockEditor,.norm-narrative-block) table :is(th,td){text-align:left;border:1px solid #bac9d1;padding:.45em;font-weight:400;vertical-align:top}
-:is(#blockEditor,.norm-narrative-block) table th{background:#edf3f6;font-weight:700}
+:is(#blockEditor,.norm-narrative-block,#printBook .norm-narrative-block,#draftNotes .norm-narrative-block) table :is(th,td){text-align:left;border:1px solid #bac9d1;padding:.45em;font-weight:400;vertical-align:top}
+:is(#blockEditor,.norm-narrative-block,#printBook .norm-narrative-block,#draftNotes .norm-narrative-block) table th{background:#edf3f6;font-weight:700}

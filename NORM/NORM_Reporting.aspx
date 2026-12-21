@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Reporting framework</title>
-    <link rel="stylesheet" href="../css/norm.css?v=AR08.4.2" />
+    <link rel="stylesheet" href="../css/norm.css?v=AR08.4.2b" />
 </head>
 <body class="norm-page norm-reporting-page">
 <form id="form1" runat="server">
@@ -95,8 +95,8 @@
             </section>
             <% } %>
             <script id="narrativeEditorData" type="application/json"><%= NarrativeEditorData %></script>
-            <script src="../js/norm-publication.js?v=AR08.4.2" defer></script>
-            <script src="../js/norm-narrative.js?v=AR08.4.2" defer></script>
+            <script src="../js/norm-publication.js?v=AR08.4.2b" defer></script>
+            <script src="../js/norm-narrative.js?v=AR08.4.2b" defer></script>
             <% } %>
         </section>
         <% } else if (EvidenceMode) { %>

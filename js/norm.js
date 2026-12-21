@@ -1653,20 +1653,25 @@
     var list=box.querySelector(".layoutRows"),dirty=false;
     var save=byId("saveLayout"),status=byId("layoutStatus");
     var cache="normLayout:"+data.meta.release+":"+data.meta.runId;
+    function snapshot(){return JSON.stringify({items:NORMBook.settings(items)});}
+    var initial=snapshot();
     var attempt=JSON.parse(sessionStorage.getItem(cache)||sessionStorage.getItem("normRestore")||"null");
     function message(text,state){
       status.textContent=text;status.className=state;
     }
     function remember(){
       sessionStorage.setItem(cache,JSON.stringify({run:data.meta.runId,release:data.meta.release,action:"layout",
-        fields:{version:data.publication.version,layout:JSON.stringify({items:NORMBook.settings(items)})}}));
+        fields:{version:data.publication.version,layout:snapshot()}}));
     }
     function touch(){
-      dirty=true;message("Changes awaiting save.","pending");
+      dirty=snapshot()!==initial;
+      if(!dirty)sessionStorage.removeItem(cache);
+      message(dirty?"Changes awaiting save.":"No changes awaiting save.",dirty?"pending":"");
       box.querySelectorAll(".layoutError").forEach(function(el){el.remove();});
       box.querySelectorAll("[aria-invalid]").forEach(function(el){el.removeAttribute("aria-invalid");});
     }
     function problem(text,d,selector){
+      if(dirty){try{remember();}catch(storageError){text+=" Keep this page open. Browser recovery is unavailable.";}}
       message("Not saved. "+text,"error");
       status.scrollIntoView({block:"center"});
       if(!d)return;
@@ -1812,7 +1817,7 @@
       }catch(error){
         problem("Save could not be confirmed. Check your sign-in and current calculation. Your entries remain here.");
       }finally{
-        save.disabled=false;list.inert=false;box.querySelectorAll("[data-add]").forEach(function(b){b.disabled=false;});
+        if(status.className!=="success"){save.disabled=false;list.inert=false;box.querySelectorAll("[data-add]").forEach(function(b){b.disabled=false;});}
       }
     };
     window.addEventListener("beforeunload",function(e){if(dirty){e.preventDefault();e.returnValue="";}});
@@ -1914,7 +1919,7 @@
     if(accounting&&reconciliation){
       batchControls(tools);
       structureEditor(tools);
-      tools.insertAdjacentHTML("beforeend",'<details id="scope"><summary>Disclosure applicability and additional text</summary><p>Core notes and required schedules stay in the document. Review additional topics against the reporting basis and both years. A zero alone does not justify exclusion. Record the circumstances and basis for your decision. Saved text is retained on exclusion.</p>'+
+      tools.insertAdjacentHTML("beforeend",'<details id="scope"><summary>Disclosure applicability and additional text</summary><p>Review any omitted required schedules in Reporting structure and contents. Review additional topics against the reporting basis and both years. A zero alone does not justify exclusion. Record the circumstances and basis for your decision. Saved text is retained on exclusion.</p>'+
         editText("Overview|OVERVIEW","Overview")+
         statements.find(function(s){return s.layout==="notes";}).disclosures.filter(function(d){return d.manualSchedule;}).map(function(d){return '<p><a href="'+esc(d.manualSchedule.editUrl)+'">'+esc(d.title)+'</a></p>'+editText("Schedule|"+d.code,d.title);}).join("")+
         data.scope.map(function(d){return '<details id="scope-'+d.code+'"><summary>'+esc(d.label)+' · '+(!d.reason?"Review":d.selected?"Included":"Excluded")+'</summary><p>'+esc(d.detail)+'</p><select aria-label="Applicability"><option value="1">Include</option><option value="0" '+(d.selected===false?"selected":"")+'>Exclude</option></select> <textarea aria-label="Basis for decision" maxlength="1000" placeholder="Reason and source">'+esc(d.reason||"")+'</textarea> <button type="button" data-topic="'+d.code+'">Save decision</button>'+(d.selected?'<div class="savedText">'+blockPair({code:"PROFILE_"+d.code},"Before")+blockPair({code:"PROFILE_"+d.code},"After")+"</div>"+editText("Note|PROFILE_"+d.code,d.label):"")+'</details>';}).join("")+'</details>');

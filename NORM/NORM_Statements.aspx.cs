@@ -52,16 +52,21 @@ namespace CPlatform.NORM
             }
             if (Request.HttpMethod == "POST" && Request.Form["accountingAction"] != null)
             {
-                bool layout=Request.Form["accountingAction"]=="layout" && Request.Form["inline"]=="1";
-                if(layout && ReconciliationRequested && CanPrepare && selectedRunId>0 &&
+                bool publication=Request.Form["accountingAction"]=="layout";
+                bool layout=publication && Request.Form["inline"]=="1";
+                if(publication && ReconciliationRequested && CanPrepare && selectedRunId>0 &&
                    (String.IsNullOrEmpty(Request.Form["accountingToken"]) ||
                     Request.Form["accountingToken"]!=Session["NORM.AccountingToken."+NORMHelper.CurrentUserId()] as string)){
                     Response.StatusCode=403;
                     Response.TrySkipIisCustomErrors=true;
-                    stageReply=new JavaScriptSerializer().Serialize(new {expired=true});
-                    return;
+                    if(layout){
+                        stageReply=new JavaScriptSerializer().Serialize(new {expired=true});
+                        return;
+                    }
+                    // A pre-upgrade form still has its attempted settings in the same tab.
+                    AccountingMessage="Editing session expired. Review the restored publication settings and save again.";
                 }
-                EditAccounting();
+                else EditAccounting();
                 if(layout){
                     stageReply=new JavaScriptSerializer().Serialize(new {saved=layoutSaved,message=AccountingMessage});
                     return;
