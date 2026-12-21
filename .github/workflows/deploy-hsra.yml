@@ -9,9 +9,8 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: 'Enter uat for current green UAT, 40-character tested UAT merge SHA for rollback, or initial for Nirmit 9fd9ee6'
+        description: 'Release to HSRA only. Enter nirmit or steve for latest successful DEV head, uat, a tested UAT SHA, or initial for 9fd9ee6'
         type: string
-        default: uat
         required: true
 
 permissions:
@@ -33,7 +32,7 @@ jobs:
       - id: pin
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE: ${{ inputs.release || 'initial' }}
+          RELEASE: ${{ github.event_name == 'pull_request' && 'nirmit' || inputs.release }}
         run: |
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
@@ -41,7 +40,25 @@ jobs:
             [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_RUN_ATTEMPT" == 1 ]]
             case "$GITHUB_ACTOR_ID" in 166097141|226618065|336918593) ;; *) exit 1 ;; esac
           fi
-          if [[ "$RELEASE" == initial ]]; then
+          if [[ "$RELEASE" == nirmit || "$RELEASE" == steve ]]; then
+            # Resolve the exact branch tip. Never silently fall back to an older build.
+            owner=336918593
+            if [[ "$RELEASE" == steve ]]; then owner=226618065; fi
+            sha=$(gh api "$repo/git/ref/heads/dev/$RELEASE" --jq .object.sha)
+            [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+            id=$(gh api "$repo/actions/workflows/deploy-norm-dev.yml/runs?branch=dev%2F$RELEASE&head_sha=$sha&event=push&status=success" |
+              jq -er --arg sha "$sha" --arg dev "$RELEASE" --arg repo "$GITHUB_REPOSITORY" --argjson owner "$owner" '
+                [.workflow_runs[] | select(.path==".github/workflows/deploy-norm-dev.yml" and .head_repository.full_name==$repo
+                  and .head_sha==$sha and .head_branch==("dev/"+$dev) and .event=="push" and .conclusion=="success"
+                  and (.actor.id==$owner or .actor.id==166097141))][0].id') || {
+                echo "::error::No matching successful private DEV deployment for dev/$RELEASE at $sha. Check Deploy private NORM."
+                exit 1
+              }
+            gh api "$repo/actions/runs/$id/jobs" | jq -e --arg dev "$RELEASE" '
+              any(.jobs[]; .name=="build" and .conclusion=="success") and
+              any(.jobs[]; .name==("Publish "+$dev+" only") and .conclusion=="success")'
+            echo "Verified [dev/$RELEASE deployment]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id)" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$RELEASE" == initial ]]; then
             sha=9fd9ee661f6b8480cdf8b52bfe5e46da27561f31
             gh api "$repo/actions/runs/50238795391" | jq -e --arg sha "$sha" '.conclusion=="success" and .head_branch=="dev/nirmit" and .head_sha==$sha'
           else
@@ -90,7 +107,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
   publish:
-    name: Publish private HSRA demo
+    name: Publish HSRA on BANKSIA
     needs: [select, package]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     environment: banksia-hsra
@@ -104,6 +121,7 @@ jobs:
       SOURCE: ${{ needs.select.outputs.source }}
       DIGEST: ${{ needs.package.outputs.archive }}
       TARGET: i-04df1b6413518ba33
+      RELEASE: ${{ inputs.release }}
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -117,6 +135,12 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           [[ "$SOURCE" =~ ^[a-f0-9]{40}$ && "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
           test "$(sha256sum package/norm.zip | cut -d' ' -f1)" = "$DIGEST"
+          if [[ "$RELEASE" == nirmit || "$RELEASE" == steve ]]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/$RELEASE" --jq .object.sha)" = "$SOURCE" || {
+              echo "::error::DEV changed during packaging. Check the new DEV run before publishing."
+              exit 1
+            }
+          fi
       - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
         with:
           role-to-assume: arn:aws:iam::663358704059:role/GitHub-CPLATFORM-BANKSIA-HSRA
@@ -146,6 +170,7 @@ jobs:
                 jq -r .StandardOutputContent result.json | tee -a "$GITHUB_STEP_SUMMARY"
                 jq -er .StandardOutputContent result.json | grep -F "Verified BANKSIA-HSRA commit $SOURCE run $run,"
                 jq -er .StandardOutputContent result.json | grep -F "Verified SQL backup $run"
+                echo "Allow a minute for the read-only visitor site to sync, then check [the HSRA demo](https://hsra-demo.beeqira.com.au/) with the visitor key." >> "$GITHUB_STEP_SUMMARY"
                 exit 0 ;;
               *) jq -r '.Status, .StandardOutputContent, .StandardErrorContent' result.json; exit 1 ;;
             esac
