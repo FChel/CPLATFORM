@@ -211,6 +211,21 @@ public static class NORMReportingReview
             view.Administrator=Convert.ToInt32(NORMHelper.Scalar(connection,transaction,"SELECT COUNT(*) FROM dbo.tblNORM_AdminUser WHERE UserId=@u AND RoleCode='Administrator' AND IsDeactivated=0",NORMHelper.P("@u",actor)))==1;
             if(view.Administrator && !view.Rolled && String.Equals(actor,NORMHelper.Str(row,"BaselineOwner"),StringComparison.OrdinalIgnoreCase))
                 view.Exception=NORMHelper.Str(row,"ExceptionAuthority");
+            // Private DEV baseline testing only. An ordinary entity grant covers every year.
+            // Use the explicit entity@year:release key only for Review on an existing baseline.
+            if(view.Administrator && view.Prepare && !view.Approve && !view.Rolled &&
+                view.Entity=="DOOR" && view.Year==2025 && view.Stream=="Departmental" &&
+                (view.Release==20 || view.Release==24) && !row.IsNull("BaselineOwner") &&
+                !String.IsNullOrWhiteSpace(NORMHelper.Str(row,"ExceptionAuthority")) &&
+                Convert.ToInt32(NORMHelper.Scalar(connection,transaction,
+                    "SELECT COUNT(*) FROM dbo.tblNORM_ReportingGrant g JOIN dbo.tblNORM_AdminUser u ON u.AdminUserId=g.AdminUserId"+
+                    " WHERE DB_NAME()='NORM_DEV_STEVE' AND ORIGINAL_LOGIN()='NORMDev_Steve' AND u.UserId=@actor"+
+                    " AND g.EntityCode=@scope AND g.ReportingStream='Departmental' AND g.ActionCode='Review'",
+                    NORMHelper.P("@actor",actor),NORMHelper.P("@scope","DOOR@2025:"+view.Release)))==1)
+            {
+                view.Review=true;
+                view.Exception="Owner-authorised private DEV baseline review testing only";
+            }
             if(!row.IsNull("Actor"))
             {
                 if(run!=NORMHelper.Int(row,"CalculationRunId")) throw new UnauthorizedAccessException();
