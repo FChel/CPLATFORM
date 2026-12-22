@@ -1,5 +1,20 @@
 # NORM accounting UX register
 
+## AR09 · Steve’s private DEV
+
+Deployed b77ead8 and 9fc4289 on dev/steve. Owner acceptance remains open. Use the two-page NORM AR09 Quick Reference in Deploy for daily work. The earlier run sheet is retained in Deploy/History for background. The review and Word instructions here supersede the earlier process.
+
+| ID | Change | Verification and outstanding work |
+|---|---|---|
+| AR08-UX-28 | Publication order and indentation follow the configured hierarchy. Exclusions retain their position. | Local hierarchy checks and private DEV structure save and reload. |
+| AR08-UX-29 | Independent headings can carry text, policies and multiple tables. Contents inclusion and subordinate title visibility are separate. | Isolated 3.2 heading and hidden KMP title saved and reopened. |
+| AR08-UX-30 | New subtotal descriptions use the corresponding group in sentence case. Saved descriptions remain editable. | Isolated Test assets produced Total test assets. |
+| AR08-UX-31 | Submission separates financial controls, blockers, judgement and review actions. | Checked DOOR readiness without submission. Recorded two test judgements only on run 227. |
+| AR08-UX-32 | One declaration, retained versions, targeted findings, responses, resubmission and whole-pack review acceptance. Final approval remains separate. | Isolated run 227 submitted and displayed. Local state and access checks passed. Reviewer browser stages pending authorised role access. The login lacks DOOR Departmental Review and Approve and differs from the designated baseline Owner. |
+| AR08-UX-33 | Comparative movements are opt-in. The former adopted-only exclusion left calculated FY2024 movements visible. | DOOR preview and Word contain FY2025 movements only. Local option checks and isolated save and reload. |
+| AR08-UX-34 | Two-page Quick Reference covers preparation, submission, feedback, acceptance and Word publication. | Reviewer instructions remain subject to live role verification. |
+| AR08-UX-35 | Native editable Word export uses master FS styles and accepts compatible replacements. | Run 205 checked in Word across all 20 pages. Confirmed 24 narrative blocks and 29 tables. Alternative cover style changed from 24 to 28 points with content retained. Update contents in Word. |
+
 ## AR08.4.2 · Steve’s private DEV · 21 December 2026
 
 Application revisions cc10f12 and a5e9bfc on dev/steve. Owner business acceptance remains open. The 13-page DOOR FY2025 preparer run sheet in Deploy remains the operating guide. All earlier observations and deferrals below are retained.

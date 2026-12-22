@@ -1,7 +1,36 @@
 using System;
 using System.IO;
 class Check {
+    static string Decide(NORMReportingReview.View view,string action){
+        var method=typeof(NORMReportingReview).GetMethod("PackDecision",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
+        try{return (string)method.Invoke(null,new object[]{view,action});}
+        catch(System.Reflection.TargetInvocationException e){throw e.InnerException;}
+    }
+    static void Review(){
+        var v=new NORMReportingReview.View{Annual=true,Prepare=true,PackHash="one",PackState="Draft",History=new System.Collections.Generic.List<NORMReportingReview.Event>()};
+        v.Blockers.Add("Missing cash");
+        try{Decide(v,"Submit");throw new Exception("Missing source should block");}catch(NORMReportingReview.InputException){}
+        v.Blockers.Clear();
+        if(Decide(v,"Submit")!="Submitted")throw new Exception("Declaration");
+        v.PackState="Prepared";
+        v.History.Add(new NORMReportingReview.Event{Id=1,Check="PACK",Decision="Submitted",Hash="one",Detail=new NORMReportingReview.Detail{Book="first"}});
+        try{Decide(v,"Accept");throw new Exception("Grant required");}catch(UnauthorizedAccessException){}
+        v.Review=true;
+        try{Decide(v,"Accept");throw new Exception("Independence required");}catch(UnauthorizedAccessException){}
+        v.PackIndependent=true;
+        v.History.Insert(0,new NORMReportingReview.Event{Id=2,Check="PACK",Decision="Raised"});
+        try{Decide(v,"Accept");throw new Exception("Finding must block acceptance");}catch(NORMReportingReview.InputException){}
+        v.History.Insert(0,new NORMReportingReview.Event{Id=3,Check="PACK",FindingId=2,Decision="Responded"});
+        v.PackState="Draft";v.PackHash="two";
+        if(Decide(v,"Submit")!="Submitted")throw new Exception("Resubmission");
+        v.History.Insert(0,new NORMReportingReview.Event{Id=4,Check="PACK",Decision="Submitted",Hash="two",Detail=new NORMReportingReview.Detail{Book="second"}});
+        v.PackState="Prepared";
+        v.History.Insert(0,new NORMReportingReview.Event{Id=5,Check="PACK",FindingId=2,Decision="Closed"});
+        if(Decide(v,"Accept")!="Accepted"||v.Approval!=null)throw new Exception("Separate approval");
+        Console.WriteLine("Pack gates, review authority, response, resubmission and acceptance passed");
+    }
     public static void Main(){
+        Review();
         if(NORMDownloads.Name("DOOR",2025,"GL Mapping","","v 2",".xlsx")!="DOOR_FY2025_GL_Mapping_v_2.xlsx")throw new Exception("Filename");
         try {
             NORMHelper.RequireEntityAccess("AR08-ISOLATED");

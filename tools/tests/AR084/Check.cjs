@@ -135,3 +135,24 @@ console.log("Reporting dates, underlying amounts and replacement checks passed")
  assert.equal(book.publishedNote(source.note,book.hierarchy(copy),source.face),"1.1E");
  console.log("Optional replacement, retained text, contents, face note and reinstatement passed");
 }
+
+// AR09. The independent heading remains even when all its tables are hidden.
+{
+ const copy=JSON.parse(JSON.stringify(data));
+ const items=copy.publication.layout.items;
+ const heading={kind:"sub",key:"sub:test",parent:"section:3",title:"Related parties",number:"3.3",order:400,include:true,contents:true};
+ items.push(heading);
+ copy.narrativeBlocks.push({Kind:"Section",Key:"sub:test",Placement:"After",Html:"<p>Standalone disclosure.</p>"});
+ copy.assets[1]=Object.assign({},copy.assets[0],{year:2024});
+ const ppe={kind:"asset",key:"assets",title:"Asset movement",include:true,comparativeMovements:false};
+ items.push(ppe);
+ function render(){return require("node:vm").runInNewContext(build,{data:copy,statements:copy.statements,viewMode:"preparation",NORMBook:book});}
+ assert(render().includes("Standalone disclosure."));
+ assert.equal((render().match(/3.3 Related parties/g)||[]).length,2);
+ assert.equal((render().match(/class="ppe"/g)||[]).length,1);
+ ppe.comparativeMovements=true;
+ assert.equal((render().match(/class="ppe"/g)||[]).length,2);
+ assert(book.ordered(book.hierarchy(copy),true).some(x=>!x.item.include&&x.depth>0));
+ assert.equal(copy.assets[1].year,2024);
+ console.log("Independent note, configured contents and comparative presentation passed");
+}
