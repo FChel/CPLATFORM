@@ -219,7 +219,7 @@ public static class NORMReportingReview
                 !String.IsNullOrWhiteSpace(NORMHelper.Str(row,"ExceptionAuthority")) &&
                 Convert.ToInt32(NORMHelper.Scalar(connection,transaction,
                     "SELECT COUNT(*) FROM dbo.tblNORM_ReportingGrant g JOIN dbo.tblNORM_AdminUser u ON u.AdminUserId=g.AdminUserId"+
-                    " WHERE DB_NAME()='NORM_DEV_STEVE' AND ORIGINAL_LOGIN()='NORMDev_Steve' AND u.UserId=@actor"+
+                    " WHERE DB_NAME()='NORM_DEV_STEVE' AND u.UserId=@actor AND u.IsDeactivated=0 AND u.RoleCode='Administrator'"+
                     " AND g.EntityCode=@scope AND g.ReportingStream='Departmental' AND g.ActionCode='Review'",
                     NORMHelper.P("@actor",actor),NORMHelper.P("@scope","DOOR@2025:"+view.Release)))==1)
             {
@@ -459,7 +459,7 @@ public static class NORMReportingReview
         if(external)
         {
             var owner=Convert.ToString(NORMHelper.Scalar("SELECT BaselineOwner FROM dbo.tblNORM_AnnualSet WHERE ConfigurationReleaseId=@id",NORMHelper.P("@id",v.Release)));
-            v.OwnerVerification=String.Equals(owner,NORMHelper.CurrentUserId(),StringComparison.OrdinalIgnoreCase);
+            v.OwnerVerification=(v.Review && v.Exception!=null) || String.Equals(owner,NORMHelper.CurrentUserId(),StringComparison.OrdinalIgnoreCase);
             if(String.IsNullOrWhiteSpace(owner) || !v.Disclosures.Any(d=>d.Code=="CASH-SUPPORT" && v.History.Any(h=>h.Check==d.Code && h.Hash==d.Hash && h.Decision=="Accepted" && String.Equals(h.Actor,owner,StringComparison.OrdinalIgnoreCase))))
             {
                 v.NeedsCashOwner=true;

@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Preparer workspace</title>
-    <link rel="stylesheet" href="../css/norm.css?v=AR09c" />
+    <link rel="stylesheet" href="../css/norm.css?v=AR09d" />
 </head>
 <body class="norm-page">
 <div id="form1">
