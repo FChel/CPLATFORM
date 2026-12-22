@@ -473,7 +473,7 @@ namespace CPlatform.NORM
                 meta["narrativeUrl"] = "NORM_Reporting.aspx?narratives=1&run=" + runId.ToString(CultureInfo.InvariantCulture);
             List<object> validations = LoadValidations(runId, comparativeRun > 0 ? fy : 0);
             if (comparativeRun > 0) validations.AddRange(LoadValidations(comparativeRun, fy - 1));
-            AppendDisclosureValidations(validations, disclosures, disclosureChecks);
+            if(snapshot==null || !snapshot.Annual)AppendDisclosureValidations(validations, disclosures, disclosureChecks);
             AppendDemoNoteReconciliations(validations, runId, disclosures);
             if(equityPeriods!=null) validations.RemoveAll(x=>{
                 var entry=x as Dictionary<string,object>;
@@ -518,10 +518,15 @@ namespace CPlatform.NORM
                         if(review==null)throw new UnauthorizedAccessException();
                         payload["approvalBlockers"]=review.Blockers;
                         payload["reviewCount"]=review.Disclosures.Count(d=>d.Gap!=null);
+                        if(review.Approval==null){
+                            var accepted=review.PackState=="Reviewed";
+                            AddEnhancementValidation(validations,"PACK_REVIEW","Complete reporting pack","Review",accepted?"Pass":"Warning",
+                                accepted?"Review accepted. Final approval is separate.":review.PackState=="Prepared"?"Awaiting review. Check the findings list for questions.":"Review the draft and confirm the disclosure judgements when submitting the complete pack.");
+                        }
                         if(review.NeedsCashEvidence)
                             AddEnhancementValidation(validations,"CASH_EVIDENCE","FY"+(fy-1)+" · Comparative cash incomplete","Blocking","Fail","Check the adopted source, closing cash and net movement in Cash flows.");
                         foreach(var gap in review.Disclosures.Where(d=>d.Gap!=null))
-                            AddEnhancementValidation(validations,gap.Code,gap.Title,"Blocking","Fail",gap.Gap);
+                            AddEnhancementValidation(validations,"DISCLOSURE_"+gap.Code,gap.Title,"Blocking","Fail",gap.Gap);
                         if(NORMReportingReview.OpenFindings(review).Any())
                             AddEnhancementValidation(validations,"REVIEW_FINDINGS","FY"+fy+" · Resolve review findings","Blocking","Fail","Open the findings in Submit and review.");
                     }
@@ -548,7 +553,7 @@ namespace CPlatform.NORM
                 if(!ReconciliationRequested){
                     // Only the server-created publication model can be attached to a submission.
                     var copy=new Dictionary<string,object>();
-                    foreach(string key in new[]{"statements","narrativeBlocks","publication","assets","scope","amounts","underlying","zeroDetails"})
+                    foreach(string key in new[]{"statements","narrativeBlocks","publication","assets","scope","amounts","underlying","zeroDetails","baseline","adopted"})
                         if(payload.ContainsKey(key))copy[key]=payload[key];
                     copy["meta"]=new {entity=meta["entity"],yearCurrent=fy,yearPrior=fy-1,runId=runId};
                     Session["NORM.Pack."+NORMHelper.CurrentUserId()+"."+runId]=new[]{snapshot.PackHash,Serialise(copy)};

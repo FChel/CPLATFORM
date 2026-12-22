@@ -332,7 +332,7 @@ namespace CPlatform.NORM
             html.Append("<h3>Professional judgement</h3>");
             foreach(var issue in view.Judgement)html.Append("<p>"+Enc(issue)+"</p>");
             if(view.ExternalCash)foreach(var line in view.Figures.Where(x=>x.StartsWith("Published comparative")))Text(html,"Source",line);
-            if(!accepted && view.Prepare && (!prepared || open.Count>0)){
+            if(!accepted && view.Prepare && (!prepared || (current!=null&&open.Any(x=>NORMReportingReview.Latest(view,x.Id).Id>current.Id)))){
                 if(!ready)html.Append("<p>Open <a href='"+draft+"'>Full draft statements</a> and choose Submit for review to load the current version.</p>");
                 else if(view.Blockers.Count==0&&open.All(x=>NORMReportingReview.Latest(view,x.Id).Decision=="Responded")){
                     StartForm(html,"PACK","Submit",0);
@@ -389,7 +389,8 @@ namespace CPlatform.NORM
             html.Append("<h2>Financial reporting approval</h2><p>").Append(Enc(view.PackState)).Append("</p>");
             if(view.Prepare && view.Annual && view.Approval==null)
                 html.Append("<p><a href=\"NORM_Statements.aspx?reconcile=soci&amp;run=").Append(run).Append("&amp;assurance=1\">Investigate statement checks</a></p>");
-            html.Append("<p>Assurance groups related issues. Approval counts each outstanding disclosure separately (").Append(view.Disclosures.Count(d=>!d.Documented || d.State!="Reviewed")).Append("), plus cash, schedule and other requirements listed below.</p>");
+            if(view.Annual)Link(html,Url("PACK"),"Open pack submission, findings and acceptance");
+            else html.Append("<p>Review outstanding disclosure, cash and schedule requirements below.</p>");
             html.Append("<details><summary>Approval blockers (").Append(view.Blockers.Count).Append(")</summary><ul>");
             foreach (string blocker in view.Blockers) html.Append("<li>").Append(Enc(blocker)).Append("</li>");
             html.Append("</ul></details><details><summary>Reporting validations and acknowledgement evidence</summary><ul>");

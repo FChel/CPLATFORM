@@ -39,5 +39,5 @@
  });
  versions.onchange=draw;
  window.NORM_DATA=JSON.parse(document.getElementById("submission"+versions.value).textContent);
- const script=document.createElement("script");script.src="../js/norm.js?v=AR09";script.onload=draw;document.body.appendChild(script);
+ const script=document.createElement("script");script.src="../js/norm.js?v=AR09b";script.onload=draw;document.body.appendChild(script);
 })();

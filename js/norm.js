@@ -1728,6 +1728,7 @@
     }
     function entryPanel(d){return list.querySelector('[data-index="'+items.indexOf(d)+'"]');}
     function display(){
+      var expanded=Array.from(list.querySelectorAll("details[open]"),function(e){return e.dataset.identity;});
       list.innerHTML=NORMBook.ordered(items,true).map(function(entry){
         var d=entry.item,i=items.indexOf(d);
         var group=["section","sub"].includes(d.kind);
@@ -1735,7 +1736,7 @@
         function field(k,label,type,max){
           return '<label>'+label+' <input data-prop="'+k+'" type="'+type+'" '+(type==="checkbox"?(d[k]?"checked":""):'value="'+esc(d[k])+'" '+(type==="number"?'min="0" max="99999" required':'maxlength="'+max+'" '+(k==="title"?"required":"")))+'></label>';
         }
-        return '<details style="margin-left:'+entry.depth*1.6+'rem" data-index="'+i+'"><summary>'+esc(NORMBook.heading(d))+(d.include?"":" · Excluded")+'</summary><div class="layoutFields">'+
+        return '<details data-identity="'+esc(d.key)+'" style="margin-left:'+entry.depth*1.6+'rem" data-index="'+i+'"><summary>'+esc(NORMBook.heading(d))+(d.include?"":" · Excluded")+'</summary><div class="layoutFields">'+
           field("title","Title","text",180)+field("number","Published number","text",24)+field("order","Sequence","number")+
           (["face","section"].includes(d.kind)?"":'<label>Under <select data-prop="parent"><option value="">Top level</option>'+parents.map(function(x){return '<option value="'+esc(x.key)+'" '+(x.key===d.parent?"selected":"")+'>'+esc(NORMBook.heading(x))+'</option>';}).join("")+'</select></label>')+
           field("contents","In contents","checkbox")+field("page","New page","checkbox")+
@@ -1750,6 +1751,7 @@
           }).join(""):"")+
           '</div>'+(data.publication.layout.items.some(function(x){return x.key===d.key;})&&(group||d.kind==="extra")?editText(group?"Section|"+d.key.replace(/^section:/,""):"Note|"+d.key,d.title):"")+'<div class="extraEditor"></div></details>';
       }).join("");
+      list.querySelectorAll("details").forEach(function(el){if(expanded.includes(el.dataset.identity))el.open=true;});
     }
     list.addEventListener("toggle",function(e){
       var part=e.target;
@@ -2143,6 +2145,8 @@
   function decisionId(v){return "decision-"+v.code+"-"+v.year;}
   function actionFor(v){
     var code=v.code,run=data.meta.runId;
+    if(code==="PACK_REVIEW"||code==="REVIEW_FINDINGS")return '<p>'+esc(v.detail)+'</p><a href="NORM_ReportingReview.aspx?run='+run+'&amp;check=PACK#findings">Open pack and findings</a>';
+    if(v.decision&&!v.decision.Accepted)return '<p>Review the underlying amount below. Explain your judgement or correct the source and recalculate.</p>';
     if(v.tasks)return '<details><summary>Complete evidence or review</summary>'+v.tasks.map(function(t){
       return '<p>'+esc(t.label)+" · "+esc(t.status)+' · <a href="'+(t.evidence?'NORM_Reporting.aspx?evidence=1&amp;':'NORM_ReportingReview.aspx?')+
         'run='+run+'&amp;check='+encodeURIComponent(t.code)+(t.evidence?'':'#disclosure')+'">'+(t.evidence?'Record evidence':'Review disclosure')+'</a></p>';
@@ -2220,6 +2224,10 @@
       '<article class="variance"><strong>' + comparison.variance + '</strong><small>Review</small></article></div>';
 
     var disclosures = data.disclosures || [];
+    if(data.packState){
+      byId("disclosureProgress").innerHTML='<strong>Reporting pack · '+esc(data.packState==="Reviewed"?"Review accepted":data.packState==="Prepared"?"Awaiting review":"Draft")+'</strong><p>Check disclosure applicability and policies with the complete pack.</p>';
+      return;
+    }
     var requiredDisclosures = disclosures.filter(function (item) { return item.required; });
     var completedDisclosures = requiredDisclosures.filter(function (item) { return item.status === "Complete (checks)"; });
     byId("disclosureProgress").innerHTML = requiredDisclosures.length ? '<span class="norm-kicker">Disclosure completeness</span><div><strong>' + completedDisclosures.length + ' / ' + requiredDisclosures.length + '</strong><span>passed all checks</span></div>' +
@@ -2455,7 +2463,7 @@
   }
 
   if(byId("reviewBook")){
-    window.drawReview=function(){data=window.NORM_DATA;statements=data.statements;byId("reviewBook").innerHTML=annualBook(false);};
+    window.drawReview=function(){data=window.NORM_DATA;statements=data.statements;if(data.baseline)prepareComparisons();byId("reviewBook").innerHTML=annualBook(false);};
     return;
   }
   initialise();
