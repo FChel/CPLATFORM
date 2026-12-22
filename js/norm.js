@@ -1632,7 +1632,15 @@
     host.onclick=function(e){
       var b=e.target.closest("button");if(!b)return;
       var kind=b.dataset.new;
-      if(kind)d.rows.push({kind:kind,label:"",links:kind==="linked"?[""]:[]});
+      if(kind){
+        var label="";
+        if(kind==="subtotal"){
+          var group=d.rows.slice().reverse().find(function(x){return ["group","subtotal","total"].includes(x.kind);});
+          var title=group&&group.kind==="group"?group.label.trim():"";
+          label=title?"Total "+(title===title.toUpperCase()?title.toLowerCase():title[0].toLowerCase()+title.slice(1)):"Subtotal";
+        }
+        d.rows.push({kind:kind,label:label,links:kind==="linked"?[""]:[]});
+      }
       else{
         var i=Number(b.closest("fieldset").dataset.rowIndex),action=b.dataset.act;
         if(action==="link")d.rows[i].links.push("");
@@ -1653,7 +1661,20 @@
     var list=box.querySelector(".layoutRows"),dirty=false;
     var save=byId("saveLayout"),status=byId("layoutStatus");
     var cache="normLayout:"+data.meta.release+":"+data.meta.runId;
-    function snapshot(){return JSON.stringify({items:NORMBook.settings(items)});}
+    var template=data.publication.layout.wordTemplate,wordName=data.publication.layout.wordName;
+    box.querySelector("summary").insertAdjacentHTML("afterend",'<fieldset id="wordTemplate"><legend>Word publication template</legend><output></output> <label>Replace template <input type="file" accept=".docx,.docm"></label> <button type="button">Use master template</button></fieldset>');
+    var panel=byId("wordTemplate"),file=panel.querySelector("input");
+    function describe(){panel.querySelector("output").textContent=wordName||"Annual Statements - Master Template";}
+    describe();
+    panel.querySelector("button").onclick=function(){template=wordName=null;file.value="";describe();touch();};
+    file.onchange=async function(){
+      if(!file.files.length)return;
+      save.disabled=true;panel.disabled=true;
+      try{var f=file.files[0];template=await NormWord.importTemplate(f);wordName=f.name;describe();touch();}
+      catch(e){file.value="";panel.querySelector("output").textContent="Template unchanged. "+e.message;}
+      finally{save.disabled=false;panel.disabled=false;}
+    };
+    function snapshot(){return JSON.stringify({items:NORMBook.settings(items),wordTemplate:template,wordName:wordName});}
     var initial=snapshot();
     var attempt=JSON.parse(sessionStorage.getItem(cache)||sessionStorage.getItem("normRestore")||"null");
     function message(text,state){
@@ -1675,7 +1696,7 @@
       message("Not saved. "+text,"error");
       status.scrollIntoView({block:"center"});
       if(!d)return;
-      var part=list.children[items.indexOf(d)];
+      var part=entryPanel(d);
       part.open=true;
       if(d.kind==="extra"&&!part.querySelector(".working"))tableEditor(part.querySelector(".extraEditor"),d,items,touch);
       var el=part.querySelector(selector)||part.querySelector("input");
@@ -1697,6 +1718,7 @@
         message("Publication settings saved. Check Publication preview.","success");
         window.addEventListener("load",function(){save.scrollIntoView({block:"center"});});
       }else if(attempt.fields.version===data.publication.version){
+        var restored=JSON.parse(attempt.fields.layout);template=restored.wordTemplate;wordName=restored.wordName;describe();
         items=NORMBook.hierarchy(Object.assign({},data,{publication:{layout:JSON.parse(attempt.fields.layout)}}));
         box.open=dirty=true;remember();
         message("Unsaved settings restored. Review and save again.","pending");
@@ -1704,19 +1726,23 @@
         box.open=true;message("A different revision is saved. Earlier edits were not applied. Review the saved settings before continuing.","error");
       }
     }
+    function entryPanel(d){return list.querySelector('[data-index="'+items.indexOf(d)+'"]');}
     function display(){
-      list.innerHTML=items.map(function(d,i){
+      list.innerHTML=NORMBook.ordered(items,true).map(function(entry){
+        var d=entry.item,i=items.indexOf(d);
         var group=["section","sub"].includes(d.kind);
         var parents=items.filter(function(x){return x.kind==="section"||(x.kind==="sub"&&!group);});
         function field(k,label,type,max){
           return '<label>'+label+' <input data-prop="'+k+'" type="'+type+'" '+(type==="checkbox"?(d[k]?"checked":""):'value="'+esc(d[k])+'" '+(type==="number"?'min="0" max="99999" required':'maxlength="'+max+'" '+(k==="title"?"required":"")))+'></label>';
         }
-        return '<details data-index="'+i+'"><summary>'+esc(NORMBook.heading(d))+(d.include?"":" · Excluded")+'</summary><div class="layoutFields">'+
+        return '<details style="margin-left:'+entry.depth*1.6+'rem" data-index="'+i+'"><summary>'+esc(NORMBook.heading(d))+(d.include?"":" · Excluded")+'</summary><div class="layoutFields">'+
           field("title","Title","text",180)+field("number","Published number","text",24)+field("order","Sequence","number")+
           (["face","section"].includes(d.kind)?"":'<label>Under <select data-prop="parent"><option value="">Top level</option>'+parents.map(function(x){return '<option value="'+esc(x.key)+'" '+(x.key===d.parent?"selected":"")+'>'+esc(NORMBook.heading(x))+'</option>';}).join("")+'</select></label>')+
           field("contents","In contents","checkbox")+field("page","New page","checkbox")+
           (["extra","overview","note","asset"].includes(d.kind)?field("include","Include in publication","checkbox"):"")+
-          (d.kind==="extra"?field("hideHeading","Hide published table heading","checkbox")+'<button type="button" data-remove-table>Remove table</button>':"")+
+          (["extra","note","asset"].includes(d.kind)?field("hideHeading","Hide published table heading","checkbox"):"")+
+          (d.kind==="asset"?field("comparativeMovements","Include comparative asset movements","checkbox"):"")+
+          (d.kind==="extra"?'<button type="button" data-remove-table>Remove table</button>':"")+
           (d.kind==="note"||d.kind==="asset"?'<label>When excluded, publish text and references with <select data-prop="replacement"><option value="">No replacement</option>'+items.filter(function(x){return x!==d&&["asset","note","extra"].includes(x.kind);}).map(function(x){return '<option value="'+esc(x.key)+'" '+(x.key===(d.replacement==null&&d.source&&d.source.note==="2.2A"?"assets":d.replacement)?"selected":"")+'>'+esc(NORMBook.heading(x))+'</option>';}).join("")+'</select></label>':"")+
           (["note","asset","extra"].includes(d.kind)?field("suppress","Omit eligible zero details","checkbox"):"")+
           (d.kind==="note"?(d.source.lines||[]).filter(function(l){return l.type==="detail"&&l.key&&!l.required&&(data.zeroDetails||[]).includes(l.key);}).map(function(l){
@@ -1764,7 +1790,7 @@
     box.querySelectorAll("[data-add]").forEach(function(b){b.onclick=function(){
       var kind=b.dataset.add;
       items.push({kind:kind,key:kind+":"+crypto.randomUUID(),title:"New "+(kind==="extra"?"disclosure table":kind==="sub"?"subheading":"section"),number:"",parent:kind==="section"?"":"section:5",order:800,include:true,contents:kind!=="extra",rows:kind==="extra"?[]:undefined});
-      touch();display();list.lastElementChild.open=true;list.lastElementChild.querySelector("input").focus();
+      touch();display();var added=entryPanel(items[items.length-1]);added.open=true;added.querySelector("input").focus();
     };});
     save.onclick=async function(){
       box.querySelectorAll(".layoutError").forEach(function(el){el.remove();});
@@ -1773,7 +1799,7 @@
         if(!d.title.trim())return problem("Enter a title.",d,"[data-prop=title]");
         if(!Number.isInteger(d.order)||d.order<0||d.order>99999)return problem("Enter a sequence from 0 to 99999 for "+d.title,d,"[data-prop=order]");
         if(!d.include&&["note","asset"].includes(d.kind)){
-          d.replacement=list.children[items.indexOf(d)].querySelector("[data-prop=replacement]").value;
+          d.replacement=entryPanel(d).querySelector("[data-prop=replacement]").value;
           if(d.replacement&&!items.some(function(x){return x.include&&x.key===d.replacement;}))
             return problem("Choose an included replacement or No replacement for "+d.title,d,"[data-prop=replacement]");
         }
@@ -1912,6 +1938,10 @@
     tools.innerHTML='<button type="button" id="showBook">Publication preview</button> <span hidden id="bookActions"><button type="button" id="pdfBook">Print / Save as PDF</button> <button type="button" id="docBook">Editable Word</button> <button type="button" id="xlsBook">Excel workbook (XML)</button></span>';
     byId("normApp").before(tools);
     document.querySelector(".norm-top-actions").appendChild(byId("showBook"));
+    if(data.packState&&!reconciliation){
+      var path="NORM_ReportingReview.aspx?run="+data.meta.runId+"&check=PACK";
+      tools.insertAdjacentHTML("afterbegin",'<a class="norm-button norm-button-dark" href="'+path+'">'+(data.packState==="Draft"?"Submit for review":"Review pack and findings")+'</a>');
+    }
     var nav=document.querySelector(".norm-topbar");
     new ResizeObserver(function(){document.documentElement.style.setProperty("--norm-nav-height",nav.offsetHeight+"px");}).observe(nav);
     tools.insertAdjacentHTML("beforeend",'<p id="referenceWarning" role="alert"></p>');
@@ -1939,25 +1969,11 @@
       tools.scrollIntoView();
     };
     byId("pdfBook").onclick=requestPrint;
-    byId("docBook").onclick=function(){
-      // Word paginates locally. Use field instructions without cached page numbers.
-      var copy=book.cloneNode(true);
-      copy.querySelectorAll(".face,.breakBefore").forEach(function(page){
-        // Keep the Word-compatible spelling. CSSOM rewrites it to break-before.
-        page.firstElementChild.setAttribute("style","page-break-before:always");
-      });
-      var contents=copy.querySelector(".contents ol");
-      var entries=document.createElement("div");
-      contents.querySelectorAll("li").forEach(function(li){
-        var target=li.querySelector("a").getAttribute("href").slice(1);
-        var line=document.createElement("p");
-        line.setAttribute("style","margin:0 0 5pt "+li.style.paddingLeft+";tab-stops:right dotted 425pt");
-        line.appendChild(li.querySelector("a"));
-        entries.appendChild(line);
-        line.insertAdjacentHTML("beforeend",'<span style="mso-tab-count:1">\t</span><!--[if supportFields]><span style="mso-element:field-begin"></span> PAGEREF '+target+' <span style="mso-element:field-separator"></span><span style="mso-element:field-end"></span><![endif]-->');
-      });
-      contents.replaceWith(entries);
-      downloadBook("doc","application/msword",'<html><head><meta charset="utf-8"><style>body{font:10pt Arial}table{border-collapse:collapse;width:100%}td,th{padding:4pt;border-bottom:1px solid #ddd}th{text-align:left}td{text-align:right}h1{font: bold 14pt Arial}h2{font: bold 12pt Arial}h3{font: bold 11pt Arial}td,th{padding:2pt 4pt}p{margin:4pt 0}th{font-weight:normal}th:not(:first-child){text-align:right}.subtotal th,.total th,.total td,.subtotal td,thead th{border-top:1pt solid black;font-weight:bold}h2,h3,thead{page-break-after:avoid}tr{page-break-inside:avoid}.group th{font-weight:bold;padding-top:8pt}.detail th{font-weight:normal;padding-left:12pt}.total td{border-bottom:double 2pt black}.supplement td{width:16%}.norm-narrative-block td{text-align:left}.norm-narrative-block th{font-weight:bold;text-align:left;background:#eef3f6}.norm-print-draft{font-weight:bold;color:#822}</style></head><body>'+copy.innerHTML.replace(/<(\/?)(section|header|article)\b/g,"<$1div")+'</body></html>');
+    byId("docBook").onclick=async function(){
+      try{
+        var doc=await NormWord.build(book,data.meta,data.publication.layout.wordTemplate);
+        downloadBook("docx",doc.type,doc);
+      }catch(error){alert("Word export unavailable. "+error.message);}
     };
     byId("xlsBook").onclick=function(){
       var xml='<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="Default"><Alignment ss:Vertical="Top" ss:WrapText="1"/><Font ss:FontName="Arial" ss:Size="10"/></Style><Style ss:ID="Money"><Alignment ss:Horizontal="Right"/><NumberFormat ss:Format="#,##0.###;(#,##0.###);–"/></Style><Style ss:ID="Sum" ss:Parent="Money"><Font ss:Bold="1"/><Borders><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/></Borders></Style><Style ss:ID="Final" ss:Parent="Sum"><Borders><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Bottom" ss:LineStyle="Double" ss:Weight="3"/></Borders></Style><Style ss:ID="Detail"><Alignment ss:Horizontal="Left" ss:Indent="1"/></Style><Style ss:ID="Year"><Alignment ss:Horizontal="Right"/><Font ss:Bold="1"/></Style><Style ss:ID="Head"><Font ss:Bold="1"/></Style></Styles>';
@@ -1995,7 +2011,7 @@
   function downloadBook(ext,type,content){
     var link=document.createElement("a");
     link.download=data.meta.statementFile+"."+ext;
-    link.href=URL.createObjectURL(new Blob(["\ufeff",content],{type:type}));
+    link.href=URL.createObjectURL(content instanceof Blob?content:new Blob(["\ufeff",content],{type:type}));
     link.click();setTimeout(function(){URL.revokeObjectURL(link.href);},30000);
   }
   function financialTable(headings,rows,unit){
@@ -2023,7 +2039,7 @@
     function narrativeBlocks(kind,key,placement){
       return (data.narrativeBlocks||[]).filter(function(b){
         return b.Kind===kind&&b.Key===key&&b.Placement===placement&&b.Html;
-      }).map(function(b){return '<div class="norm-narrative-block">'+(b.Type==="AccountingPolicy"?'<h3>Accounting policy</h3>':"")+resolvedText(b)+'</div>';}).join("");
+      }).map(function(b){return '<div data-block="'+esc(b.Id)+'" class="norm-narrative-block">'+(b.Type==="AccountingPolicy"?'<h3>Accounting policy</h3>':"")+resolvedText(b)+'</div>';}).join("");
     }
     function blockPair(item,side){
       var kinds=side==="Before"?["Note","Schedule"]:["Schedule","Note"];
@@ -2075,11 +2091,11 @@
       }
       if(d.kind==="note")html+=noteTable(d)+(d.source.narrative?'<p>'+esc(d.source.narrative).replace(/\n/g,"<br>")+'</p>':"");
       if(d.kind==="extra")html+=supplementTable(d,items,false);
-      if(d.kind==="asset")html+=data.assets.filter(function(p){return !p.adopted;}).map(function(p){return assetTable(p,false,false,d.suppress);}).join("");
+      if(d.kind==="asset")html+=data.assets.filter(function(p,i){return !p.adopted&&(!i||d.comparativeMovements);}).map(function(p){return assetTable(p,false,false,d.suppress);}).join("");
       if(!group)html+=blocks(d,"After");
       if(d.contents&&!d.hideHeading)toc.push('<li style="padding-left:'+depth*1.3+'em"><a href="#'+anchor+'">'+esc(title)+'</a></li>');
       var tag="h"+(depth+1);
-      pages.push('<section class="norm-print-page '+(face?"face":"disclosure")+(group?" groupHeading":"")+(d.page?" breakBefore":"")+'"'+(draftNotes&&d.number?' data-published="'+esc(d.number)+'" tabindex="-1"':'')+'>'+(d.hideHeading?"":'<'+tag+' id="'+anchor+'"><a name="'+anchor+'"></a>'+esc(title)+'</'+tag+'>')+html+(draftNotes&&["note","extra"].includes(d.kind)?editText((d.source&&d.source.manualSchedule?"Schedule|":"Note|")+d.key,d.title):"")+'</section>');
+      pages.push('<section data-key="'+esc(d.key)+'" data-kind="'+d.kind+'" class="norm-print-page '+(face?"face":"disclosure")+(group?" groupHeading":"")+(d.page?" breakBefore":"")+'"'+(draftNotes&&d.number?' data-published="'+esc(d.number)+'" tabindex="-1"':'')+'>'+(d.hideHeading?"":'<'+tag+' id="'+anchor+'"><a name="'+anchor+'"></a>'+esc(title)+'</'+tag+'>')+html+(draftNotes&&["note","extra"].includes(d.kind)?editText((d.source&&d.source.manualSchedule?"Schedule|":"Note|")+d.key,d.title):"")+'</section>');
     });
     close(0);
     if(draftNotes)return pages.join("");
@@ -2221,7 +2237,7 @@
     box.innerHTML='<div><strong>Assurance</strong> '+go("",red+" action required","assurance0")+
       go("",review+" to review"+(pending?" · "+pending+" awaiting judgement":""),"assurance1")+
       go("",(validations.length-red-review)+" resolved","assurance2")+'</div>';
-    if(data.approvalBlockers)box.insertAdjacentHTML("beforeend",'<details><summary>'+red+' action groups · '+data.approvalBlockers.length+' approval blockers including '+data.reviewCount+' individual disclosures</summary><p>Approval counts each disclosure separately, plus the controls below. Open Action required for links.</p><ol>'+data.approvalBlockers.map(function(t){return "<li>"+esc(t)+"</li>";}).join("")+'</ol><a href="NORM_ReportingReview.aspx?run='+data.meta.runId+'">Submit and review</a></details>');
+    if(data.approvalBlockers)box.insertAdjacentHTML("beforeend",'<details><summary>'+red+' action groups · '+data.approvalBlockers.length+' submission blockers</summary><p>Review findings and approval are separate steps. Open Action required for links.</p><ol>'+data.approvalBlockers.map(function(t){return "<li>"+esc(t)+"</li>";}).join("")+'</ol><a href="NORM_ReportingReview.aspx?run='+data.meta.runId+'">Submit and review</a></details>');
     box.hidden = false;
   }
 
@@ -2438,7 +2454,24 @@
     document.addEventListener("keydown", function (event) { if (event.key === "Escape") { closeTrace(); } });
   }
 
+  if(byId("reviewBook")){
+    window.drawReview=function(){data=window.NORM_DATA;statements=data.statements;byId("reviewBook").innerHTML=annualBook(false);};
+    return;
+  }
   initialise();
+  var requestedItem=new URLSearchParams(location.search).get("focusItem");
+  if(requestedItem&&accounting&&data.publication){
+    var key=requestedItem.split("|")[0],all=NORMBook.hierarchy(data),item=all.find(function(x){return x.key===key;});
+    if(item){
+      if(item.kind==="face")location.hash=item.source.code.toLowerCase();
+      else if(item.kind==="note"&&item.source.note)location.hash=noteId(item.source.note);
+      else{
+        byId("structure").open=true;
+        var detail=byId("structure").querySelector('[data-index="'+all.indexOf(item)+'"]');
+        if(detail){detail.open=true;setTimeout(function(){detail.scrollIntoView({block:"center"});},100);}
+      }
+    }
+  }
   if(accounting){
     if(new URLSearchParams(location.search).has("assurance"))jumpTo(byId("assurance0"));
     var restore=JSON.parse(sessionStorage.getItem("normRestore")||"null");

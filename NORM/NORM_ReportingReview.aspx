@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM &middot; Reporting review</title>
-    <link rel="stylesheet" href="../css/norm.css?v=AR08.4.2" />
+    <link rel="stylesheet" href="../css/norm.css?v=AR09" />
 </head>
 <body class="norm-page norm-reporting-page">
     <header class="norm-topbar">
@@ -19,5 +19,7 @@
             <%= ReviewHtml %>
         </section>
     </main>
+    <script src="../js/norm-publication.js?v=AR09"></script>
+    <script src="../js/norm-review.js?v=AR09"></script>
 </body>
 </html>

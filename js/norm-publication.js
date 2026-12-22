@@ -87,14 +87,14 @@ var NORMBook=(function(){
     saved.filter(function(x){return ["extra","sub","section"].includes(x.kind)&&!items.some(function(y){return x.key===y.key;});}).forEach(function(x){items.push(Object.assign({},x));});
     return items;
   }
-  function ordered(items){
+  function ordered(items,all){
     var out=[];
     function visit(parent,depth){
-      items.filter(function(d){return d.parent===parent&&d.include;}).sort(function(a,b){return a.order-b.order;}).forEach(function(d){
+      items.filter(function(d){return d.parent===parent&&(all||d.include);}).sort(function(a,b){return a.order-b.order;}).forEach(function(d){
         var start=out.length;out.push({item:d,depth:depth});
         if(d.kind==="section"||d.kind==="sub"){
           visit(d.key,depth+1);
-          if(out.length===start+1&&!d.hasText)out.pop();
+          if(!all&&out.length===start+1&&!d.hasText)out.pop();
         }
       });
     }
@@ -131,7 +131,7 @@ var NORMBook=(function(){
   }
   function settings(items){
     return items.map(function(x){
-      var out={};["key","kind","title","number","parent","order","contents","page","include","suppress","fairValue","rows","optionalDetails","hideHeading","replacement"].forEach(function(k){out[k]=x[k];});
+      var out={};["key","kind","title","number","parent","order","contents","page","include","suppress","fairValue","rows","optionalDetails","hideHeading","replacement","comparativeMovements"].forEach(function(k){out[k]=x[k];});
       return out;
     });
   }

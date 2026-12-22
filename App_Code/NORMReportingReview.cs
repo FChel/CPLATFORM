@@ -25,7 +25,7 @@ public static class NORMReportingReview
 
     public sealed class Detail
     {
-        public string Type, Reference, Proposal, Applied, ResultVersion, Basis;
+        public string Type, Reference, Proposal, Applied, ResultVersion, Basis, Book;
         public int PriorRun;
         public long EvidenceId;
         public Target Target;
@@ -46,6 +46,7 @@ public static class NORMReportingReview
         public string Code, Destination, Title, Hash, State, Basis;
         public int PriorRun;
         public bool Documented, Independent;
+        public string Gap;
         public List<Target> Targets = new List<Target>();
         public List<NORMDisclosureEvidence.Record> Evidence;
         internal HashSet<string> Preparers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -80,6 +81,10 @@ public static class NORMReportingReview
         public string Token, PackHash, PackState;
         public List<Disclosure> Disclosures = new List<Disclosure>();
         public List<Event> History;
+        public int Passed;
+        public bool ExternalCash,OwnerVerification;
+        public List<string> Judgement=new List<string>();
+        public List<string> Warnings=new List<string>();
         public List<string> Blockers = new List<string>();
         public List<string> Validation;
     }
@@ -88,6 +93,8 @@ public static class NORMReportingReview
     {
         public string Action, Token, Check, Type, TargetKey, Reason, Proposal, Reference, Response, Modified, Source;
         public long FindingId, EvidenceId;
+        public bool Declared;
+        public string Book,BookHash;
     }
 
     public static bool Installed()
@@ -320,6 +327,16 @@ public static class NORMReportingReview
             scheduleReady=false;
         if(view.Annual && pilot.Disclosure!=null && pilot.Disclosure.RequiresNarrative)
             wordingReady=!String.IsNullOrWhiteSpace(pilot.Disclosure.Narrative) || pilot.Blocks.Any(b=>!String.IsNullOrWhiteSpace(b.Html));
+        if(view.Annual){
+            bool complete=schedule==null?scheduleReady:
+                NORMManualEntry.Result(schedule.Current)==NORMManualEntry.Outcome.Reconciled &&
+                NORMManualEntry.Result(schedule.Prior)==NORMManualEntry.Outcome.Reconciled;
+            if(!complete)result.Gap="Complete and reconcile both periods in "+(schedule==null?"Supporting notes":"Manual Entry")+".";
+            else if(!wordingReady)result.Gap="Add the required wording using Edit text and policies.";
+            else if(finding.Result=="Fail" || (latest!=null&&latest.Current&&latest.Evidence.Result=="Fail"))
+                result.Gap="Resolve the failed check and update its supporting evidence.";
+            else if(schedule!=null&&!scheduleReady)view.Judgement.Add(result.Title+" · Check the sources for both reconciled periods.");
+        }
         result.Documented = latest != null && latest.Current && latest.Evidence.Result == "Pass" && scheduleReady && wordingReady &&
             finding.Result != "Fail" && related.Where(item => item != finding && item.Check.ValidationCode != null).All(item => item.Passed);
         return result;
@@ -379,6 +396,7 @@ public static class NORMReportingReview
         {
             AnnualReadiness(view,prior,checks,failed,notes,periods);
             view.PackState=State(view,Pack,view.PackHash);
+            if(view.NeedsCashOwner && view.History.Any(h=>h.Check==Pack && h.Decision=="Accepted" && h.Hash==view.PackHash && h.Detail.Reference=="Owner cash verified"))view.NeedsCashOwner=false;
             return;
         }
         view.PackState = State(view, Pack, view.PackHash);
@@ -415,6 +433,9 @@ public static class NORMReportingReview
         var refs=NORMReconciliationReference.History(v.Release);
         var cash=NORMReconciliationReference.Load(v.Release);
         bool external=!v.Rolled && failed.Any(r=>NORMHelper.Int(r,"CalculationRunId")==prior && NORMHelper.Str(r,"CheckCode")=="CASH_FLOW_SOURCE" && NORMHelper.Str(r,"DetailText").StartsWith("No accepted "));
+        v.ExternalCash=external;
+        v.Passed=checks.AsEnumerable().Count(row=>NORMHelper.Str(row,"ResultCode")=="Pass");
+        v.Warnings.AddRange(checks.AsEnumerable().Where(row=>NORMHelper.Str(row,"SeverityCode")!="Blocking"&&NORMHelper.Str(row,"ResultCode")!="Pass").Select(row=>NORMHelper.Str(row,"CheckCode")+" · "+NORMHelper.Str(row,"DetailText")));
         var adoption=NORMReconciliationReference.Adoption(v.Release,prior);
         var cashEntries=NORMReconciliationReference.CashJournals(v.Release);
         if(Convert.ToInt32(NORMHelper.Scalar("SELECT COUNT(*) FROM dbo.tblNORM_PresentationAdjustment WHERE ConfigurationReleaseId=@r AND ABS(AmountThousands)>1",NORMHelper.P("@r",v.Release)))>0)
@@ -423,17 +444,17 @@ public static class NORMReportingReview
         if(external)
         {
             var owner=Convert.ToString(NORMHelper.Scalar("SELECT BaselineOwner FROM dbo.tblNORM_AnnualSet WHERE ConfigurationReleaseId=@id",NORMHelper.P("@id",v.Release)));
+            v.OwnerVerification=String.Equals(owner,NORMHelper.CurrentUserId(),StringComparison.OrdinalIgnoreCase);
             if(String.IsNullOrWhiteSpace(owner) || !v.Disclosures.Any(d=>d.Code=="CASH-SUPPORT" && v.History.Any(h=>h.Check==d.Code && h.Hash==d.Hash && h.Decision=="Accepted" && String.Equals(h.Actor,owner,StringComparison.OrdinalIgnoreCase))))
             {
                 v.NeedsCashOwner=true;
-                v.Blockers.Add("Baseline Owner must verify the comparative cash source and accept the cash disclosure.");
+                v.Judgement.Add("Verify the adopted comparative cash source, opening balance and closing balance. Baseline Owner verification is required before approval.");
             }
             var codes=NORMHelper.Query("SELECT LineCode FROM dbo.tblNORM_StatementLine WHERE ConfigurationReleaseId=@r AND StatementCode='SCFREF' AND IsDeactivated=0 AND LineType IN ('cashflow-detail','cashflow-total')",NORMHelper.P("@r",v.Release))
                 .AsEnumerable().Select(r=>NORMHelper.Str(r,"LineCode")).Concat(new[]{"CF_CSH_NET","CF_CSH_OPEN","CF_CSH_CLOSE"});
             var close=lines.AsEnumerable().FirstOrDefault(r=>NORMHelper.Int(r,"CalculationRunId")==prior && NORMHelper.Str(r,"LineCode")=="CF_CSH_CLOSE");
             if(codes.Any(code=>!cash.ContainsKey(code)||!cash[code][1].HasValue) || close==null || close.IsNull("ReportedAmount") ||
-                cash["CF_CSH_CLOSE"][1]!=NORMHelper.Dec(close,"ReportedAmount") || cash["CF_CSH_NET"][1]!=cash["CF_CSH_CLOSE"][1]-cash["CF_CSH_OPEN"][1] ||
-                !v.Disclosures.Any(d=>d.Code=="CASH-SUPPORT" && d.Documented && d.State=="Reviewed"))
+                cash["CF_CSH_CLOSE"][1]!=NORMHelper.Dec(close,"ReportedAmount") || cash["CF_CSH_NET"][1]!=cash["CF_CSH_CLOSE"][1]-cash["CF_CSH_OPEN"][1])
             {
                 v.NeedsCashEvidence=true;
                 v.Blockers.Add("Complete the sourced comparative cash statement, check closing cash and confirm its evidence in review.");
@@ -451,8 +472,8 @@ public static class NORMReportingReview
                 v.Blockers.Add("Reconcile cash for run #"+id+".");
         }
         if(!v.Draft || v.PackHash==null || prior==0 || !notes.Any(n=>n.Required)) v.Blockers.Add("A verified annual draft, comparative and required disclosure inventory are needed.");
-        foreach(var d in v.Disclosures.Where(d=>!d.Documented || d.State!="Reviewed")) v.Blockers.Add(d.Title+" · "+Progress(d));
-        if(OpenFindings(v).Any()) v.Blockers.Add("Resolve review findings.");
+        foreach(var d in v.Disclosures.Where(d=>d.Gap!=null))v.Blockers.Add(d.Title+" · "+d.Gap);
+        v.Judgement.Add("Check disclosure applicability, policies, material omissions and supporting records. Passing arithmetic checks does not establish compliance.");
         var journals=NORMHelper.Query("SELECT j.JournalId,j.FinancialYear,j.Description,l.Sequence,l.GlCode,l.SignedAud,l.EquityMovement FROM dbo.tblNORM_AccountingJournal j JOIN dbo.tblNORM_AccountingJournalLine l ON l.JournalId=j.JournalId WHERE j.ConfigurationReleaseId=@r AND j.IsDeactivated=0 ORDER BY j.JournalId,l.Sequence",NORMHelper.P("@r",v.Release));
         if(external && adoption.Rows.Count==1)
         {
@@ -538,7 +559,7 @@ public static class NORMReportingReview
 
     public static bool IsClosed(View view, Disclosure item, Event latest)
     {
-        return latest.Decision == "Closed" && IsCurrent(view, item, latest);
+        return latest.Decision == "Closed" && (latest.Check==Pack || IsCurrent(view, item, latest));
     }
 
     public static bool CanClose(View view, Disclosure item, Event latest)
@@ -559,7 +580,10 @@ public static class NORMReportingReview
         {
             View view = Read(run, actor, connection, transaction, true);
             if (request.Token != view.Token) throw new InputException("The reporting content or findings changed. Refresh before taking a decision.");
-            string reason = Required(request.Reason, 1000, "Enter a reason or finding.");
+            bool submit=view.Annual&&request.Check==Pack&&request.Action=="Submit";
+            if(submit&&!request.Declared)throw new InputException("Confirm that the statements, disclosures and policies are ready for review.");
+            string reason = submit?"Reviewed the statements, disclosures, accounting policies and matters requiring judgement. Ready for review. "+Limited(request.Reason,850):
+                Required(request.Reason, 1000, "Enter a reason or finding.");
             if(view.Approval!=null)
             {
                 if(request.Action!="Rollover" || request.Check!=Pack || !view.Administrator || !view.Approve) throw new UnauthorizedAccessException();
@@ -577,7 +601,7 @@ public static class NORMReportingReview
             {
                 if (!view.Approve || !view.PackIndependent)
                     throw new UnauthorizedAccessException();
-                if(view.Annual && view.PackState=="Reviewed" && view.Blockers.Count==0 && view.PackHash!=null)
+                if(view.Annual && view.PackState=="Reviewed" && view.Blockers.Count==0 && !view.NeedsCashOwner && !OpenFindings(view).Any() && view.PackHash!=null)
                 {
                     var manifest=NORMHelper.P("@manifest",view.Manifest);
                     manifest.OleDbType=OleDbType.LongVarWChar;
@@ -591,10 +615,36 @@ public static class NORMReportingReview
                 message = String.Join(" ", view.Blockers);
                 detail.Basis = message;
             }
+            else if(view.Annual && request.Check==Pack && (root!=null || request.Action=="Raise")){
+                if(view.PackHash==null || view.PackState=="Reviewed")throw new InputException("Open a current reporting pack.");
+                if(root==null){
+                    if(!view.Review||!view.PackIndependent||view.PackState!="Prepared"||!view.History.Any(h=>h.Check==Pack&&h.Decision=="Submitted"&&h.Hash==view.PackHash&&h.Detail.Book!=null))throw new UnauthorizedAccessException();
+                    detail.Type=Required(request.Type,60,"Choose the finding type.");
+                    detail.Target=new Target{Kind="Publication",Key=Required(request.TargetKey,400,"Select a statement item."),Label=Required(request.Reference,500,"Identify the affected content."),Version=view.PackHash};
+                    decision="Raised";
+                }else{
+                    var last=Latest(view,root.Id);
+                    if(last.Decision=="Closed")throw new InputException("This finding has already been resolved.");
+                    if(request.Action=="Respond"&&view.Prepare)decision="Responded";
+                    else if(view.Review&&view.PackIndependent&&view.PackState=="Prepared"&&last.Decision=="Responded"&&
+                        view.History.Any(h=>h.Check==Pack&&h.Decision=="Submitted"&&h.Hash==view.PackHash&&h.Id>last.Id)&&
+                        (request.Action=="Close"||request.Action=="ReturnFinding"))
+                        decision=request.Action=="Close"?"Closed":"Returned";
+                    else throw new UnauthorizedAccessException();
+                    detail.Target=root.Detail.Target;
+                }
+            }
             else if (request.Check == Pack && root == null)
             {
                 decision = PackDecision(view, request.Action);
                 detail.Basis = String.Join(" ", view.Blockers);
+                if(submit){
+                    if(request.BookHash!=view.PackHash || String.IsNullOrEmpty(request.Book))
+                        throw new InputException("Reopen Full draft statements to review the latest figures before submitting.");
+                    detail.Book=request.Book;
+                    detail.Basis=String.Join(" ",view.Judgement.Concat(view.Warnings));
+                }
+                if(decision=="Accepted"&&view.ExternalCash&&view.OwnerVerification)detail.Reference="Owner cash verified";
             }
             else if (item == null || item.Hash == null)
                 throw new InputException("Select current reporting content before taking a decision.");
@@ -636,6 +686,12 @@ public static class NORMReportingReview
         if (action == "Submit")
         {
             if (!view.Prepare) throw new UnauthorizedAccessException();
+            if(view.Annual){
+                if(view.Blockers.Count>0)throw new InputException(String.Join(" ",view.Blockers));
+                var open=OpenFindings(view).ToList();
+                if(open.Any(x=>Latest(view,x.Id).Decision!="Responded"))throw new InputException("Respond to each open finding before resubmitting.");
+                if(view.PackState=="Prepared"&&open.Any()&&open.Any(x=>Latest(view,x.Id).Id>view.History.First(e=>e.Check==Pack&&e.Decision=="Submitted").Id))return "Submitted";
+            }
             if (view.PackHash == null || view.PackState != "Draft") throw new InputException("Select a current draft reporting pack.");
             return "Submitted";
         }
@@ -643,7 +699,8 @@ public static class NORMReportingReview
         if (action == "ReturnReview" && view.PackState == "Prepared") return "ReviewReturned";
         if (action == "Accept" && view.PackState == "Prepared")
         {
-            if(view.Annual && view.Blockers.Count==0) return "Accepted";
+            if(OpenFindings(view).Any())throw new InputException("Resolve the outstanding findings first.");
+            if(view.Annual && view.Blockers.Count==0 && view.History.First(h=>h.Check==Pack&&h.Decision=="Submitted").Detail.Book!=null) return "Accepted";
             throw new InputException(String.Join(" ",view.Blockers));
         }
         throw new InputException("The reporting pack has no current submission for this decision.");
@@ -820,7 +877,7 @@ public static class NORMReportingReview
         return value.Length == 0 ? null : value;
     }
 
-    private static JavaScriptSerializer Serializer() { return new JavaScriptSerializer(); }
+    private static JavaScriptSerializer Serializer() { return new JavaScriptSerializer{MaxJsonLength=16000000}; }
 
     private static string Hash(object input) { return NORMCrypto.Sha256(Serializer().Serialize(input)); }
 }

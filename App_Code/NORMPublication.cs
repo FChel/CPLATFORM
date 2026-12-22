@@ -10,7 +10,7 @@ public static class NORMPublication
 {
     public sealed class Item {
         public string key,title,number,parent,kind,replacement;
-        public bool hideHeading;
+        public bool hideHeading,comparativeMovements;
         public int order;
         public bool contents,include,page,suppress,fairValue;
         public Row[] rows;
@@ -188,7 +188,7 @@ public static class NORMPublication
             Item target;
             if(!item.include&&!String.IsNullOrEmpty(item.replacement)&&titles.TryGetValue(item.replacement,out target)&&target.include)titles[pair.Key]=target;
             else if(!item.include&&(item.kind=="asset"||notes.Any(n=>n.Required&&n.Code==pair.Key&&n.Code!="NI_IS_REV_INT"&&n.Code!="NI_IS_EXP_FIN")||pair.Key.StartsWith("MANUAL_")))
-                v.Blockers.Add("Check required disclosure or replacement for "+item.title);
+                v.Judgement.Add("Excluded table · "+item.title+". Confirm the disclosure is covered elsewhere or is inapplicable.");
         }
         var resolved=new List<object>();
         foreach(var b in blocks){
@@ -200,6 +200,7 @@ public static class NORMPublication
     }
     public sealed class Layout {
         public int year;
+        public string wordTemplate,wordName;
         public Item[] items=new Item[0];
     }
     const string Filter="ConfigurationReleaseId=@r AND DisclosureCode='NORM_PUBLICATION' AND NarrativeType='Layout'";
@@ -220,6 +221,7 @@ public static class NORMPublication
     }
     public static void Validate(Layout layout){
         Check(layout!=null && layout.items!=null && layout.items.Length<=300,"Check the publication list.");
+        Check((layout.wordTemplate??"").Length<95000 && (layout.wordName??"").Length<=200,"Check Word template size and name.");
         var keys=new HashSet<string>();
         foreach(var d in layout.items){
             Check(d!=null && !String.IsNullOrWhiteSpace(d.key) && d.key.Length<=150 && keys.Add(d.key) && !String.IsNullOrWhiteSpace(d.title) && d.title.Length<=180 && (d.number??"").Length<=24 && d.order>=0 && d.order<=99999,"Check titles, numbering and sequence. Each entry needs its own position identifier.");

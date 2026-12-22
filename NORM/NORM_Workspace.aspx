@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM - Preparer workspace</title>
-    <link rel="stylesheet" href="../css/norm.css?v=AR08.4.2b" />
+    <link rel="stylesheet" href="../css/norm.css?v=AR09" />
 </head>
 <body class="norm-page">
 <div id="form1">
@@ -26,7 +26,7 @@
                 <button class="norm-button" type="submit">Open configuration</button>
                 <a href="NORM_Mapping.aspx">Choose a draft to calculate</a>
             </form>
-            <div class="norm-workspace-actions"><small>Accounting · AR08.4.2</small><% if(NORMHelper.HasAdminAccess()){ %><a class="norm-button" href="NORM_AdminUsers.aspx">Administration</a><% } %><% if (Draft) { %><a data-open-statements class="norm-button norm-button-dark" href="NORM_Statements.aspx?reconcile=soci<%= Draft ? "&amp;run=" + ActiveRun : "" %>">Reconcile statements</a><% } %><a class="norm-button" href="NORM_Import.aspx">Import trial balance</a><a class="norm-button" href="NORM_SourceHistory.aspx">Source history and originals</a><a class="norm-button" href="<%= ActiveRun == 0 ? "#configuration" : ReportingUrl %>"><%= Draft ? "Disclosure checks" : "Configure reporting set" %></a></div>
+            <div class="norm-workspace-actions"><small>Accounting · AR09</small><% if(NORMHelper.HasAdminAccess()){ %><a class="norm-button" href="NORM_AdminUsers.aspx">Administration</a><% } %><% if (Draft) { %><a data-open-statements class="norm-button norm-button-dark" href="NORM_Statements.aspx?reconcile=soci<%= Draft ? "&amp;run=" + ActiveRun : "" %>">Reconcile statements</a><% } %><a class="norm-button" href="NORM_Import.aspx">Import trial balance</a><a class="norm-button" href="NORM_SourceHistory.aspx">Source history and originals</a><a class="norm-button" href="<%= ActiveRun == 0 ? "#configuration" : ReportingUrl %>"><%= Draft ? "Disclosure checks" : "Configure reporting set" %></a></div>
         </section>
         <% if (ActiveRun > 0) { %>
         <section class="norm-summary-grid"><%= SummaryHtml %></section>

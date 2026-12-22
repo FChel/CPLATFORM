@@ -60,7 +60,7 @@ namespace CPlatform.NORM
                 else if (Request.HttpMethod != "GET") throw new UnauthorizedAccessException();
                 if (Request.QueryString["saved"] == "1" && Notice.Length == 0) Notice = "Decision recorded.";
                 view = NORMReportingReview.Load(run);
-                check = view.Disclosures.Any(item => item.Code == check) ? check :
+                check = view.Annual && (check==null||check=="PACK")?"PACK":view.Disclosures.Any(item => item.Code == check) ? check :
                     view.Disclosures.Select(item => item.Code).FirstOrDefault();
                 var chosen=view.Disclosures.FirstOrDefault(d=>d.Code==check);
                 if(Notice=="Decision recorded." && chosen!=null && Request.QueryString["check"]!="PACK")
@@ -97,7 +97,9 @@ namespace CPlatform.NORM
             long finding, evidence;
             Int64.TryParse(Request.Form["finding"], out finding);
             Int64.TryParse(Request.Form["evidence"], out evidence);
+            var saved=Session["NORM.Pack."+NORMHelper.CurrentUserId()+"."+run] as string[];
             var request = new NORMReportingReview.Request {
+                Declared=Request.Form["declaration"]=="yes",Book=saved==null?null:saved[1],BookHash=saved==null?null:saved[0],
                 Action = Request.Form["action"], Token = Request.Form["version"], Check = Request.Form["check"],
                 FindingId = finding, EvidenceId = evidence, Reason = Request.Form["reason"], Type = Request.Form["type"],
                 TargetKey = Request.Form["target"], Proposal = Request.Unvalidated.Form["proposal"],
@@ -136,11 +138,17 @@ namespace CPlatform.NORM
             html.Append("<li>").Append(Enc(view.Entity+" · "+view.Stream+" · FY"+view.Year)).Append("</li>");
             if(view.Prepare) html.Insert(0,"<p><a class='norm-button norm-button-dark' href='NORM_Statements.aspx?reconcile=soci&amp;run="+run+"&amp;fromReview=1'>Statements and adjustments</a></p>");
             if(view.Exception!=null) html.Append("<li>").Append(Enc("Owner baseline exception · "+view.Exception)).Append("</li>");
+            if(view.Annual&&check=="PACK"&&view.Approval==null){
+                html.Append("</ul>");
+                AnnualPack(html);
+                return html.ToString();
+            }
+            if(view.Annual)Link(html,Url("PACK"),"Complete reporting pack and findings");
             foreach (var item in view.Disclosures)
                 Link(html, Url(item.Code) + "#disclosure", item.Destination + " · " + item.Title + " · " + NORMReportingReview.Progress(item));
             html.Append("</ul><h2>Review findings register</h2><div class=\"norm-workflow-table\"><table><thead><tr>")
                 .Append("<th>Finding</th><th>Destination</th><th>Type</th><th>Description</th><th>Reviewer</th><th>Status and next action</th></tr></thead><tbody>");
-            foreach (var root in view.History.Where(item => item.Decision == "Raised"))
+            foreach (var root in view.History.Where(item => item.Decision == "Raised" && item.Check!="PACK"))
             {
                 var latest = NORMReportingReview.Latest(view, root.Id);
                 var destination = view.Disclosures.SingleOrDefault(item => item.Code == root.Check);
@@ -304,6 +312,78 @@ namespace CPlatform.NORM
                 item.Targets.Any(current => current.Key == target.Key && current.Version == target.Version);
         }
 
+        private void AnnualPack(StringBuilder html)
+        {
+            var versions=view.History.Where(x=>x.Check=="PACK"&&x.Decision=="Submitted"&&x.Detail.Book!=null).ToList();
+            var current=versions.FirstOrDefault();
+            var open=NORMReportingReview.OpenFindings(view).ToList();
+            string draft="NORM_Statements.aspx?run="+run;
+            string edit="NORM_Statements.aspx?reconcile=soci&amp;run="+run;
+            bool prepared=view.PackState=="Prepared", accepted=view.PackState=="Reviewed";
+            bool reviewer=view.Review && view.PackIndependent;
+            var cache=Session["NORM.Pack."+NORMHelper.CurrentUserId()+"."+run] as string[];
+            bool ready=view.Prepare && cache!=null && view.PackHash!=null && cache[0]==view.PackHash;
+            html.Append("<div id='annualReview'><h2>").Append(accepted?"Review accepted":prepared?"Submitted · awaiting review":"Draft · review the current calculation").Append("</h2>");
+            if(view.Prepare)html.Append("<a href='"+draft+"'>Full draft statements</a> · <a href='"+edit+"&amp;assurance=1'>Financial checks and adjustments</a> · <a href='"+edit+"#scf'>Cash flows</a> · <a href='NORM_ManualEntry.aspx?run="+run+"'>Manual Entry</a>");
+            html.Append("<p>"+view.Passed+" financial controls passed · "+view.Blockers.Count+" submission blockers · "+view.Warnings.Count+" warnings · "+open.Count+" open findings</p>");
+            foreach(var issue in view.Blockers)html.Append("<p class='layoutError'>"+Enc(issue)+"</p>");
+            foreach(var d in view.Disclosures.Where(x=>x.Gap!=null))Link(html,Url(d.Code)+"#disclosure","Check "+d.Title+" and supporting records");
+            foreach(var issue in view.Warnings)html.Append("<p>Warning · "+Enc(issue)+"</p>");
+            html.Append("<h3>Professional judgement</h3>");
+            foreach(var issue in view.Judgement)html.Append("<p>"+Enc(issue)+"</p>");
+            if(view.ExternalCash)foreach(var line in view.Figures.Where(x=>x.StartsWith("Published comparative")))Text(html,"Source",line);
+            if(!accepted && view.Prepare && (!prepared || open.Count>0)){
+                if(!ready)html.Append("<p>Open <a href='"+draft+"'>Full draft statements</a> and choose Submit for review to load the current version.</p>");
+                else if(view.Blockers.Count==0&&open.All(x=>NORMReportingReview.Latest(view,x.Id).Decision=="Responded")){
+                    StartForm(html,"PACK","Submit",0);
+                    html.Append("<label><input type='checkbox' required name='declaration' value='yes'> I have reviewed the financial statements, disclosures, accounting policies and matters above and consider this pack ready for review.</label><label>Optional comments<textarea name='reason' maxlength='850'></textarea></label><button class='norm-button norm-button-dark'>"+(current==null?"Submit for review":"Resubmit for review")+"</button></form>");
+                }
+            }
+            if(accepted){
+                if(view.NeedsCashOwner)Link(html,Url("CASH-SUPPORT"),"Baseline Owner verification of comparative cash required before approval");
+                if(view.Approve&&view.PackIndependent&&!view.NeedsCashOwner&&view.Blockers.Count==0&&open.Count==0)DecisionForm(html,"PACK","Approve","Request approval");
+            }
+            html.Append("<h2 id='findings'>Review findings</h2>");
+            foreach(var root in view.History.Where(x=>x.Decision=="Raised")){
+                var latest=NORMReportingReview.Latest(view,root.Id);
+                if(root.Check!="PACK"){Link(html,Url(root.Check)+"#finding-"+root.Id,root.Check+" · "+root.Reason);continue;}
+                bool closed=latest.Decision=="Closed";
+                html.Append("<details id='finding-"+root.Id+"' "+(closed?"":"open")+"><summary>#"+root.Id+" · "+Enc(root.Detail.Type+" · "+root.Detail.Target.Label)+" · "+(closed?"Resolved":latest.Decision=="Responded"?"Awaiting reviewer":"Response needed")+"</summary>");
+                html.Append("<button type='button' data-jump='"+Enc(root.Detail.Target.Key)+"'>Show affected content</button>");
+                if(view.Prepare)html.Append(" <a href='"+edit+"&amp;focusItem="+HttpUtility.UrlEncode(root.Detail.Target.Key)+"'>Amend in preparation</a>");
+                foreach(var entry in view.History.Where(x=>x.Id==root.Id||x.FindingId==root.Id).Reverse())RenderEvent(html,entry);
+                if(!closed&&!accepted&&view.Prepare)DecisionForm(html,"PACK","Respond","Save response",root.Id);
+                if(!closed&&prepared&&reviewer&&latest.Decision=="Responded"&&current!=null&&latest.Id<current.Id){
+                    DecisionForm(html,"PACK","Close","Resolve finding",root.Id);
+                    DecisionForm(html,"PACK","ReturnFinding","Request further amendment",root.Id);
+                }
+                html.Append("</details>");
+            }
+            if(current!=null){
+                html.Append("<h2>Submitted statements</h2><label>Version <select id='packVersion'>");
+                foreach(var version in versions)html.Append("<option value='"+version.Id+"'>#"+version.Id+" · "+Enc(NORMHelper.Canberra(version.Utc))+" · Run "+version.Run+"</option>");
+                html.Append("</select></label>");
+                foreach(var version in versions){
+                    html.Append("<script type='application/json' id='submission"+version.Id+"'>"+version.Detail.Book.Replace("<","\\u003c")+"</script>");
+                }
+                if(reviewer&&prepared){
+                    html.Append("<div id='packActions'>");
+                    if(open.Count==0&&view.Blockers.Count==0){
+                        html.Append("<p>Accept the complete submitted version, including disclosure judgements"+(view.OwnerVerification&&view.ExternalCash?" and verification of the adopted comparative cash source":"")+". Final approval is separate.</p>");
+                        DecisionForm(html,"PACK","Accept","Accept complete pack");
+                    }
+                    StartForm(html,"PACK","Raise",0);
+                    html.Append("<p>Select a heading, line, table or paragraph below to raise a finding.</p><input type='hidden' name='target'><label>Selected item<input name='reference' readonly required></label><label>Finding type<select name='type'><option>Question</option><option>Numerical amendment</option><option>Narrative amendment</option><option>Evidence request</option></select></label>");
+                    EndForm(html,"Raise finding");
+                    html.Append("</div>");
+                }
+                html.Append("<div id='reviewBook' class='annual'></div>");
+            }
+            RenderDecisions(html,"PACK",view.PackHash);
+            html.Append("</div>");
+        }
+
+
         private void RenderPack(StringBuilder html)
         {
             html.Append("<h2>Financial reporting approval</h2><p>").Append(Enc(view.PackState)).Append("</p>");
@@ -328,11 +408,11 @@ namespace CPlatform.NORM
                 html.Append("</details>");
                 if(view.Review && view.PackIndependent && view.PackState=="Prepared" && view.Blockers.Count==0) DecisionForm(html,"PACK","Accept","Accept pack review");
             }
-            if (view.Prepare && view.PackHash != null && view.PackState == "Draft")
+            if (!view.Annual && view.Prepare && view.PackHash != null && view.PackState == "Draft")
                 DecisionForm(html, "PACK", "Submit", "Submit pack for review");
             if (view.Review && view.PackIndependent && view.PackState == "Prepared")
                 DecisionForm(html, "PACK", "ReturnReview", "Return pack for correction");
-            if (view.Approve && view.PackIndependent && (!view.Annual || (view.PackState=="Reviewed" && view.Blockers.Count==0))) DecisionForm(html, "PACK", "Approve", "Request approval");
+            if (view.Approve && view.PackIndependent && !view.NeedsCashOwner && !NORMReportingReview.OpenFindings(view).Any() && (!view.Annual || (view.PackState=="Reviewed" && view.Blockers.Count==0))) DecisionForm(html, "PACK", "Approve", "Request approval");
             RenderDecisions(html, "PACK", view.PackHash);
         }
 
