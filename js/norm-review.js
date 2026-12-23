@@ -2,7 +2,7 @@
  "use strict";
  const get=id=>document.getElementById(id);
  if(!get("annualReview"))return;
- const cache=new Map();
+ const cache=new Map(),requests=new Map();
  let mode,origin,active,waiting=false,loading=0;
  function message(text){
    const line=get("feedback");line.textContent=text;
@@ -24,7 +24,12 @@
  }
  function canRaise(){return get("packActions")&&get("packVersion").selectedIndex===0&&active===get("packVersion").value}
  function choose(el){
-   if(!canRaise()||waiting)return;
+   if(waiting)return;
+   if(!canRaise()){
+     highlight(el);
+     message(get("packVersion").selectedIndex?"Read-only copy. Choose the latest version.":get("annualReview").dataset.stage==="draft"?"Working draft has changed. Choose Prepare statements and resubmit before raising findings.":"Read-only. Check the pack status and your reviewer access.");
+     return;
+   }
    highlight(el);
    const dialog=get("packActions");
    dialog.querySelector("[name=target]").value=el.dataset.item;
@@ -64,8 +69,8 @@
    try{
      if(!cache.has(id)){
        const url=new URL(location.href);url.searchParams.set("book",id);
-       const r=await fetch(url);if(!r.ok)throw Error();
-       const json=await r.json();cache.set(id,json);
+       if(!requests.has(id))requests.set(id,fetch(url).then(r=>{if(!r.ok)throw Error();return r.json()}).finally(()=>requests.delete(id)));
+       cache.set(id,await requests.get(id));
      }
      if(num!==loading)return;
      window.NORM_DATA=structuredClone(cache.get(id));
@@ -97,7 +102,10 @@
      if(!["Approve","Rollover"].includes(form.elements.namedItem("action").value))form.onsubmit=save;
    });
    setMode(next||root.dataset.mode);
-   if(versions&&active===versions.value)bindItems();
+   if(versions&&active===versions.value){
+      bindItems();
+      get("bookStatus").textContent=canRaise()?"Select a heading, row or paragraph to raise a finding.":"Read-only submission.";
+   }
  }
  async function save(e){
    e.preventDefault();if(waiting)return;
@@ -112,7 +120,7 @@
    waiting=true;message(action==="Submit"?"Checking and submitting the current draft…":"Saving your review decision…");
    form.querySelector("button").disabled=true;
    try{
-     const r=await fetch(form.action,{method:"POST",body,headers:{"X-Norm-Panel":"1"}});
+     const r=await fetch(form.getAttribute("action"),{method:"POST",body,headers:{"X-Norm-Panel":"1"}});
      const doc=new DOMParser().parseFromString(await r.text(),"text/html");
      const root=doc.getElementById("annualReview"),notice=doc.querySelector('[role=status]')?.textContent;
      if(!r.ok||!root||notice!=="Decision recorded.")throw Error(notice||"Refresh and check the latest version before retrying.");

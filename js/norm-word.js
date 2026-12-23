@@ -82,23 +82,29 @@ function rich(el,fmt=""){
  return Array.from(el.childNodes,n=>rich(n,fmt+(extra[el.tagName]||""))).join("");
 }
 const keep="<w:keepNext/>",page="<w:pageBreakBefore/>",plain='<w:numPr><w:numId w:val="0"/></w:numPr>';
-function table(el,narrative){
+function table(el,narrative,breakBefore=false){
  const rows=Array.from(el.rows),n=Math.max(...rows.map(r=>Array.from(r.cells).reduce((a,c)=>a+c.colSpan,0)));
- const widths=narrative?Array(n).fill(Math.floor(9026/n)):n===4&&el.querySelector("td.norm-note")?[5200,750,1538,1538]:[n>4?3360:5400,...Array(n-1).fill(Math.floor((9026-(n>4?3360:5400))/(n-1)))];
- let out='<w:tbl><w:tblPr><w:tblStyle w:val="FSTable"/><w:tblW w:w="9026" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>'+widths.map(w=>'<w:gridCol w:w="'+w+'"/>').join("")+'</w:tblGrid>';
+ const short=rows.length<=7&&el.textContent.length<850;
+ const widths=narrative?Array(n).fill(Math.floor(9026/n)):n===3?[5950,1538,1538]:n===4&&el.querySelector("td.norm-note")?[5200,750,1538,1538]:[n>4?3360:5400,...Array(n-1).fill(Math.floor((9026-(n>4?3360:5400))/(n-1)))];
+ let out='<w:tbl><w:tblPr><w:tblStyle w:val="FSTable"/><w:tblW w:w="9026" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="12" w:type="dxa"/><w:left w:w="54" w:type="dxa"/><w:bottom w:w="12" w:type="dxa"/><w:right w:w="54" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>'+widths.map(w=>'<w:gridCol w:w="'+w+'"/>').join("")+'</w:tblGrid>';
  rows.forEach((r,i)=>{
   const group=r.matches(".group,.ppeSection"),total=r.matches(".total,.subtotal"),head=r.closest("thead")||narrative&&!i&&r.querySelector("th");
   out+="<w:tr><w:trPr><w:cantSplit/>"+(head?"<w:tblHeader/>":"")+"</w:trPr>";
+  const together=i<rows.length-1&&(short||head||group||rows[i+1].matches(".total,.subtotal")||rows[i+1].matches(".ppeSection")&&i===0);
+  const separate=i>1&&(group||rows[i-1].matches(".subtotal,.total")&&!total);
   let col=0;
   for(const cell of r.cells){
    const span=cell.colSpan,w=widths.slice(col,col+span).reduce((a,b)=>a+b,0);
    const number=col&&!narrative&&!cell.matches(".norm-note")&&!group;
    const prior=rows[0].cells[col]?.textContent.trim()===String(window.NORM_DATA.meta.yearPrior);
-   const kind=number?"TableFigure"+(total||head?"Total":"")+(prior?"PYR":"CYR"):group||head?"TableGroupHeading":total&&!col?"TableTotal":r.matches(".detail")&&!col?"TableGroupItem":"TableItem";
-   const line=side=>'<w:'+side+' w:val="single" w:sz="2" w:color="496073" w:themeColor="text2"/>';
-   const borders=(total?line("top"):"")+(head||r.matches(".total")||narrative?line("bottom"):"");
+   const kind=cell.matches(".norm-note")?"TableNote":number?"TableFigure"+(total||head?"Total":"")+(prior?"PYR":"CYR"):group||head?"TableGroupHeading":total&&!col?"TableTotal":r.matches(".detail")&&!col?"TableGroupItem":"TableItem";
+   const line=side=>'<w:'+side+' w:val="single" w:sz="4" w:themeColor="text2"/>';
+   const borders=(total?line("top"):"")+(head||r.matches(".total")?line("bottom"):"");
    out+='<w:tc><w:tcPr><w:tcW w:w="'+w+'" w:type="dxa"/>'+(span>1?'<w:gridSpan w:val="'+span+'"/>':'')+(borders?'<w:tcBorders>'+borders+'</w:tcBorders>':'')+'<w:vAlign w:val="bottom"/></w:tcPr>';
-   out+=para(kind,rich(cell,head?"<w:b/>":""),(head||group||(el.matches(".ppe")&&i<rows.length-1)||rows[i+1]?.matches(".total,.subtotal")?keep:"")+(number?'<w:jc w:val="right"/>':""))+"</w:tc>";col+=span;
+   const content=rich(cell,head?"<w:b/>":"").replace(/(<w:r><w:br\/><\/w:r>)+$/,"");
+   out+=para(kind,content,(together?keep:"")+(breakBefore&&!i?page:"")+
+    (separate?'<w:spacing w:before="100"/>':"")+
+    (number?'<w:jc w:val="right"/>':narrative&&col||cell.matches(".norm-note")?'<w:jc w:val="center"/>':""))+"</w:tc>";col+=span;
   }
   out+="</w:tr>";
  });
@@ -117,23 +123,38 @@ async function build(book,meta,source){
  const toc=new Set(Array.from(book.querySelectorAll(".contents a"),a=>a.hash.slice(1)));
  for(const section of book.querySelectorAll("section:not(.contents)")){
   const face=section.matches(".face"),first=section.querySelector(":scope > h1,:scope > h2,:scope > h3"),overview=section.dataset.kind==="overview";
-  let policy=false;
+  let policy=false,newPage=face||section.matches(".breakBefore"),afterTable=false;
+  function start(){const rule=newPage?page:"";newPage=false;return rule}
+  function content(parent){
+   // Inline fragments belong to one paragraph, including text around emphasis.
+   let inline=document.createElement("p");
+   function flush(){if(inline.textContent.trim())visit(inline);inline=document.createElement("p")}
+   for(const node of parent.childNodes){
+    if(node.nodeType===1&&node.matches("h1,h2,h3,h4,p,ul,ol,li,div,table")){flush();visit(node)}
+    else inline.appendChild(node.cloneNode(true));
+   }
+   flush();
+  }
   function visit(el){
    if(el.nodeType===3){if(el.nodeValue.trim())body+=para(policy?"PolicyBody":"BodyText",rich(el));return;}
-   if(el.matches("table")){body+=table(el,!!el.closest(".norm-narrative-block"));return;}
+   if(el.matches("table")){body+=table(el,!!el.closest(".norm-narrative-block"),!!start());afterTable=true;return;}
    if(el===first&&el.id){
     let style=face?"FaceStatementHeading":overview?"OverviewHeading":section.matches(".groupHeading")?(el.tagName==="H1"?"Section":"Subsection"):"NoteHeading";
     let depth=Number(el.tagName.slice(1))-1;
-    body+=para(style,run(el.textContent),keep+(face||section.matches(".breakBefore")?page:"")+plain+'<w:outlineLvl w:val="'+(toc.has(el.id)?depth:9)+'"/>');return;
+    body+=para(style,run(el.textContent),keep+start()+plain+'<w:outlineLvl w:val="'+(toc.has(el.id)?depth:9)+'"/>');return;
    }
    if(el.matches("div,ul,ol")){
     if(el.matches(".norm-print-draft"))return;
     if(el.matches(".norm-narrative-block"))policy=el.firstElementChild?.textContent==="Accounting policy";
-    Array.from(el.childNodes).forEach(visit);if(el.matches(".norm-narrative-block"))policy=false;return;
+    content(el);if(el.matches(".norm-narrative-block"))policy=false;return;
    }
-   const heading=el.matches("h1,h2,h3,h4"),bullet=el.matches("li");
+   if(!el.textContent.trim())return;
+   const heading=el.matches("h1,h2,h3,h4")||!!(el.children.length===1&&el.firstElementChild.matches("em,strong,b,u")&&el.textContent===el.firstElementChild.textContent&&el.textContent.length<95),bullet=el.matches("li");
    let style=face&&el===first?.nextElementSibling?"FaceStatementSubheading":heading?(policy?(el.textContent==="Accounting policy"?"PolicyHeading":"PolicySubheading"):"OverviewSubheading"):(policy?"Policy":"Body")+(bullet?"Bullet":policy?"Body":"Text");
-   body+=para(style,rich(el),(heading||style==="FaceStatementSubheading"?keep:"")+'<w:outlineLvl w:val="9"/>');
+   const next=el.nextElementSibling||el.parentElement?.nextElementSibling;
+   const intro=next?.matches("table")||el.textContent.trim().endsWith(":");
+   body+=para(style,rich(el),(heading||intro||style==="FaceStatementSubheading"?keep:"")+start()+(afterTable&&!heading?'<w:spacing w:before="120"/>':"")+'<w:outlineLvl w:val="9"/>');
+   afterTable=false;
   }
   Array.from(section.childNodes).forEach(visit);
  }

@@ -516,6 +516,8 @@ public static class NORMReportingReview
         var assets=NORMAssets.Load(v.Release,v.Year,v.Run,prior);
         v.Assets=assets;
         var template=NORMPublication.Load(v.Release);
+        var descriptions=NORMPublication.Descriptions(v.Release);
+        if(!String.IsNullOrEmpty(descriptions))manifest.Add(new[]{"Descriptions",descriptions});
         v.Amounts=NORMPublication.Sources(v,lines,notes,periods,assets,adoption.Rows.Count>0);
         var layout=String.IsNullOrEmpty(template)?new NORMPublication.Layout():Serializer().Deserialize<NORMPublication.Layout>(template);
         if(template.Length>0){

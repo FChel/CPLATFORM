@@ -205,6 +205,29 @@ public static class NORMPublication
     }
     const string Filter="ConfigurationReleaseId=@r AND DisclosureCode='NORM_PUBLICATION' AND NarrativeType='Layout'";
     const string Read="SELECT TemplateText FROM dbo.tblNORM_NarrativeTemplate WHERE "+Filter+" AND IsDeactivated=0";
+    // Presentation-only wording travels with a configuration. Original trial balances,
+    // journal records, internal keys and submitted snapshots retain their source text.
+    public static string Descriptions(int release){
+        return Convert.ToString(NORMHelper.Scalar("SELECT TemplateText FROM dbo.tblNORM_NarrativeTemplate WHERE "+
+            "ConfigurationReleaseId=@r AND DisclosureCode='NORM_PUBLICATION' AND NarrativeType='Descriptions' AND IsDeactivated=0",NORMHelper.P("@r",release)));
+    }
+
+    public static string Describe(string json,string descriptions){
+        if(String.IsNullOrEmpty(descriptions))return json;
+        var js=new JavaScriptSerializer{MaxJsonLength=Int32.MaxValue};
+        var names=js.Deserialize<Dictionary<string,string>>(descriptions);
+        // Match complete property values in serialised payloads only. Never replace substrings
+        // in references, HTML, formulae, identifiers, ledger codes or numeric data.
+        return System.Text.RegularExpressions.Regex.Replace(json,
+            @"""(label|title|text|description|journalDescription|company)"":(""(?:[^""\\]|\\.)*"")",
+            match=>{
+                var value=match.Groups[2].Value;
+                string label;
+                if(!names.TryGetValue(js.Deserialize<string>(value).Trim(),out label))return match.Value;
+                return match.Value.Substring(0,match.Value.Length-value.Length)+js.Serialize(label);
+            });
+    }
+
     public static string Load(int release){
         return Convert.ToString(NORMHelper.Scalar(Read,NORMHelper.P("@r",release)));
     }

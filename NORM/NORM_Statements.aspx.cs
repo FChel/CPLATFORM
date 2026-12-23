@@ -83,7 +83,7 @@ namespace CPlatform.NORM
                 if (IsDraftReview && !NORMHelper.CanAccessStatementRun(selectedRunId))
                     throw new System.Web.HttpException(403, "The draft changed. Calculate a fresh review from Mapping.");
                 if (CanPrepare && payload.ContainsKey("meta")) Session["NORM.ActiveRun." + NORMHelper.CurrentUserId()] = selectedRunId;
-                NormDataJson = Serialise(payload);
+                NormDataJson = NORMPublication.Describe(Serialise(payload),displayNames);
             }
         }
 
@@ -318,6 +318,7 @@ namespace CPlatform.NORM
             return requested;
         }
 
+        private string displayNames;
         private Dictionary<string, object> BuildPayload(int runId)
         {
             DataTable contextTable = NORMHelper.Query(
@@ -495,6 +496,7 @@ namespace CPlatform.NORM
                 var assets=snapshot!=null && snapshot.Assets!=null?snapshot.Assets:NORMAssets.Load(releaseId,fy,runId,comparativeRun);
                 payload["assets"]=assets;
                 payload["publication"]=NORMPublication.Payload(releaseId);
+                displayNames=NORMPublication.Descriptions(releaseId);
                 if(snapshot!=null){
                     payload["amounts"]=snapshot.Amounts;
                     payload["underlying"]=snapshot.Underlying;
@@ -557,7 +559,7 @@ namespace CPlatform.NORM
                     foreach(string key in new[]{"statements","narrativeBlocks","publication","assets","scope","amounts","underlying","zeroDetails","baseline","adopted"})
                         if(payload.ContainsKey(key))copy[key]=payload[key];
                     copy["meta"]=new {entity=meta["entity"],yearCurrent=fy,yearPrior=fy-1,runId=runId};
-                    Session["NORM.Pack."+NORMHelper.CurrentUserId()+"."+runId]=new[]{snapshot.PackHash,NORMReportingReview.CompactBook(Serialise(copy))};
+                    Session["NORM.Pack."+NORMHelper.CurrentUserId()+"."+runId]=new[]{snapshot.PackHash,NORMPublication.Describe(NORMReportingReview.CompactBook(Serialise(copy)),displayNames)};
                 }
             }
             payload["validations"] = validations;
