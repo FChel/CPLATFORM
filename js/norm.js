@@ -1944,6 +1944,9 @@
       var path="NORM_ReportingReview.aspx?run="+data.meta.runId+"&check=PACK";
       tools.insertAdjacentHTML("afterbegin",'<strong>Preparing · working draft · '+esc(data.meta.entity)+' FY'+data.meta.yearCurrent+(data.submissionId?' · '+(data.packState==="Draft"?'changes since ':'latest submission ')+'#'+data.submissionId:'')+'</strong> <a class="norm-button norm-button-dark" href="'+path+'">'+(data.packState==="Draft"?"Submit for review":"Review pack and findings")+'</a>');
     }
+    if(data.submissionId&&!reconciliation){
+      tools.insertAdjacentHTML("beforeend",' <a href="NORM_ReportingReview.aspx?run='+data.meta.runId+'&amp;check=PACK&amp;activity=review">Review submitted statements</a>');
+    }
     var nav=document.querySelector(".norm-topbar");
     new ResizeObserver(function(){document.documentElement.style.setProperty("--norm-nav-height",nav.offsetHeight+"px");}).observe(nav);
     tools.insertAdjacentHTML("beforeend",'<p id="referenceWarning" role="alert"></p>');

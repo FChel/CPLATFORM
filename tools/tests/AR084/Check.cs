@@ -7,6 +7,13 @@ class Check {
         catch(System.Reflection.TargetInvocationException e){throw e.InnerException;}
     }
     static void Review(){
+        string model="{\"statements\":[{\"rows\":[{\"label\":\"Imported wording\",\"code\":\"Imported wording\",\"reported\":42,\"sources\":[1],\"priorSources\":[2]}]}]}";
+        string compact=NORMReportingReview.CompactBook(model);
+        if(compact.Contains("ources")||!compact.Contains("\"reported\":42"))throw new Exception("Submitted display projection");
+        string display=NORMPublication.Describe(compact,"{\"Imported wording\":\"Departmental wording\"}");
+        if(!display.Contains("\"label\":\"Departmental wording\"")||!display.Contains("\"code\":\"Imported wording\"")||
+           NORMPublication.Describe(compact,"")!=compact)throw new Exception("Configuration-scoped description");
+
         var v=new NORMReportingReview.View{Annual=true,Prepare=true,PackHash="one",PackState="Draft",History=new System.Collections.Generic.List<NORMReportingReview.Event>()};
         v.Blockers.Add("Missing cash");
         try{Decide(v,"Submit");throw new Exception("Missing source should block");}catch(NORMReportingReview.InputException){}

@@ -156,3 +156,11 @@ console.log("Reporting dates, underlying amounts and replacement checks passed")
  assert.equal(copy.assets[1].year,2024);
  console.log("Independent note, configured contents and comparative presentation passed");
 }
+
+{
+ const topic={key:"PROFILE_INSTRUMENTS",kind:"topic",number:"4.1",title:"Financial instruments",include:true,parent:"",order:1};
+ const children=["extra","note"].map((kind,i)=>({key:"item"+i,kind,parent:topic.key,order:i,include:true}));
+ const ordered=book.ordered([children[1],topic,children[0]]);
+ assert.deepStrictEqual(Array.from(ordered,x=>x.item.key),[topic.key,"item0","item1"]);
+ assert.equal(ordered[2].depth,1);
+}

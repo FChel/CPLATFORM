@@ -84,7 +84,7 @@ function rich(el,fmt=""){
 const keep="<w:keepNext/>",page="<w:pageBreakBefore/>",plain='<w:numPr><w:numId w:val="0"/></w:numPr>';
 function table(el,narrative,breakBefore=false){
  const rows=Array.from(el.rows),n=Math.max(...rows.map(r=>Array.from(r.cells).reduce((a,c)=>a+c.colSpan,0)));
- const short=rows.length<=7&&el.textContent.length<850;
+ const short=(rows.length<=7&&el.textContent.length<850)||el.matches(".ppe");
  const widths=narrative?Array(n).fill(Math.floor(9026/n)):n===3?[5950,1538,1538]:n===4&&el.querySelector("td.norm-note")?[5200,750,1538,1538]:[n>4?3360:5400,...Array(n-1).fill(Math.floor((9026-(n>4?3360:5400))/(n-1)))];
  let out='<w:tbl><w:tblPr><w:tblStyle w:val="FSTable"/><w:tblW w:w="9026" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="12" w:type="dxa"/><w:left w:w="54" w:type="dxa"/><w:bottom w:w="12" w:type="dxa"/><w:right w:w="54" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>'+widths.map(w=>'<w:gridCol w:w="'+w+'"/>').join("")+'</w:tblGrid>';
  rows.forEach((r,i)=>{
@@ -156,7 +156,22 @@ async function build(book,meta,source){
    body+=para(style,rich(el),(heading||intro||style==="FaceStatementSubheading"?keep:"")+start()+(afterTable&&!heading?'<w:spacing w:before="120"/>':"")+'<w:outlineLvl w:val="9"/>');
    afterTable=false;
   }
+  // Keep compact closing subsections together if the next major section starts a new page.
+  let pair=false,end=section,rows=0,chars=0,subsections=0;
+  while(end&&!end.matches(".breakBefore,.face")){
+    if(end.matches(".groupHeading"))subsections++;
+    rows+=end.querySelectorAll("tr").length;chars+=end.textContent.length;
+    end=end.nextElementSibling;
+  }
+  pair=!!end && subsections>0 && rows<=18 && chars<2000;
+  const startOfNote=body.length;
   Array.from(section.childNodes).forEach(visit);
+  // Let Word position the final small related notes together before a mandatory break.
+  const next=section.nextElementSibling;
+  if(pair||(!face&&next&&!next.matches(".breakBefore,.groupHeading")&&next.nextElementSibling?.matches(".breakBefore")&&
+     section.textContent.length+next.textContent.length<1800&&section.querySelectorAll("tr").length+next.querySelectorAll("tr").length<=14)){
+    body=body.slice(0,startOfNote)+body.slice(startOfNote).replace(/<w:pStyle [^>]+\/>(?!<w:keepNext)/g,"$&"+keep);
+  }
  }
  body+='<w:sectPr><w:headerReference w:type="default" r:id="header"/><w:footerReference w:type="default" r:id="footer"/>'+size+'</w:sectPr>';
  files["word/document.xml"]=xml+"<w:document"+ns+"><w:body>"+body+"</w:body></w:document>";

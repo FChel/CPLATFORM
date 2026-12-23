@@ -16,6 +16,9 @@
    root.classList.toggle("historical",!!old);
    get("context").textContent=mode==="prepare"?"Preparing · working draft"+(versions?" · latest submission #"+versions.options[0].value:""):
      "Reviewing · submission #"+versions.value+(old?" · read-only · choose latest to review":" · latest");
+   const url=new URL(location.href);
+   if(next==="review")url.searchParams.set("activity","review");else url.searchParams.delete("activity");
+   history.replaceState(null,"",url);
    if(versions&&mode==="review"&&active!==versions.value)draw();
  }
  function highlight(el){
@@ -140,6 +143,6 @@
    }catch(err){message("Check the decision before retrying. "+err.message);form.querySelector("button").disabled=false}
    finally{waiting=false}
  }
- init();
+ init(get("packVersion")&&new URLSearchParams(location.search).get("activity")==="review"?"review":null);
  if(mode==="prepare"&&get("packVersion"))draw();
 })();

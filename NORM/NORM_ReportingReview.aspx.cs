@@ -343,7 +343,7 @@ namespace CPlatform.NORM
             bool changed=current!=null&&!prepared&&!accepted;
             bool pending=current!=null&&open.Any(x=>NORMReportingReview.Latest(view,x.Id).Id>current.Id && NORMReportingReview.Latest(view,x.Id).Decision=="Responded");
             string state=accepted?"Review accepted":changed?"Draft changed · resubmit for review":pending?"Response saved · resubmit for review":prepared?"Submitted · awaiting review":"Working draft";
-            html.Append("<div id='annualReview' data-stage='"+(accepted?"accepted":prepared?"submitted":"draft")+"' data-mode='"+(view.Prepare&&(!prepared||pending)?"prepare":"review")+"'>");
+            html.Append("<div id='annualReview' data-stage='"+(accepted?"accepted":prepared?"submitted":"draft")+"' data-mode='"+(view.Prepare&&(!prepared&&!accepted||pending)?"prepare":"review")+"'>");
             html.Append("<nav class='packBar'><strong>"+Enc(view.Entity+" · FY"+view.Year+" · "+state)+"</strong><span id='context'></span><div>");
             if(view.Prepare)html.Append("<button type='button' data-mode='prepare'>Prepare statements</button>");
             if(current!=null)html.Append("<button type='button' data-mode='review'>Review submitted statements</button>");
@@ -351,7 +351,7 @@ namespace CPlatform.NORM
             if(current!=null)html.Append("<a href='#reviewBook' data-read>Contents</a>");
             html.Append("<a href='#nextStep'>Actions</a><button type='button' hidden id='backFinding'>Return to finding</button></div><p role='status' id='feedback'></p></nav>");
             html.Append("<div id='nextStep'>");
-            if(view.Prepare)html.Append("<p class='prep'><a href='"+draft+"'>Full draft statements</a> · <a href='"+edit+"'>Statements and adjustments</a> · <a href='"+edit+"&amp;assurance=1'>Financial checks</a> · <a href='"+edit+"#scf'>Cash flows</a> · <a href='NORM_ManualEntry.aspx?run="+run+"'>Manual Entry</a></p>");
+            if(view.Prepare)html.Append("<p class='prep'><a href='"+draft+"'>Full draft statements</a> · <a href='"+edit+"&amp;fromReview=1'>Statements and adjustments</a> · <a href='"+edit+"&amp;assurance=1'>Financial checks</a> · <a href='"+edit+"#scf'>Cash flows</a> · <a href='NORM_ManualEntry.aspx?run="+run+"'>Manual Entry</a></p>");
             if(changed)html.Append("<p>The working draft differs from submission #"+current.Id+". The submitted copy is read-only. "+(view.Prepare?"Choose Prepare statements, check the full draft and resubmit.":"Await the preparer's resubmission.")+"</p>");
             if(current!=null && !reviewer && !accepted)html.Append("<p class='reviewOnly'>Only an eligible reviewer can raise or resolve findings. Contact the reporting administrator for reviewer access.</p>");
             if(prepared && reviewer)html.Append("<p class='reviewOnly'>Select a heading, row or paragraph in the latest submission to <b>Raise finding</b>. "+(open.Any()?"Resolve open findings before accepting the pack.":"")+"</p>");
