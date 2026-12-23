@@ -85,6 +85,8 @@ var NORMBook=(function(){
       if(x.selected)add("PROFILE_"+x.code,"topic",x.label,"","section:5",500+i,false,{required:true});
     });
     saved.filter(function(x){return ["extra","sub","section"].includes(x.kind)&&!items.some(function(y){return x.key===y.key;});}).forEach(function(x){items.push(Object.assign({},x));});
+    // Keep orphaned tables available for reassignment when a topic has been deselected.
+    items.forEach(function(d){if(d.parent&&!items.some(x=>x.key===d.parent))d.parent="";});
     return items;
   }
   function ordered(items,all){
@@ -92,7 +94,7 @@ var NORMBook=(function(){
     function visit(parent,depth){
       items.filter(function(d){return d.parent===parent&&(all||d.include);}).sort(function(a,b){return a.order-b.order;}).forEach(function(d){
         var start=out.length;out.push({item:d,depth:depth});
-        if(d.kind==="section"||d.kind==="sub"){
+        if(d.kind==="section"||d.kind==="sub"||d.kind==="topic"){
           visit(d.key,depth+1);
           if(!all&&out.length===start+1&&!d.hasText)out.pop();
         }

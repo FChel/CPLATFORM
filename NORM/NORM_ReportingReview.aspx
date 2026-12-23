@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NORM &middot; Reporting review</title>
-    <link rel="stylesheet" href="../css/norm.css?v=AR09b" />
+    <link rel="stylesheet" href="../css/norm.css?v=AR091" />
 </head>
 <body class="norm-page norm-reporting-page">
     <header class="norm-topbar">
@@ -19,7 +19,8 @@
             <%= ReviewHtml %>
         </section>
     </main>
-    <script src="../js/norm-publication.js?v=AR09b"></script>
-    <script src="../js/norm-review.js?v=AR09b"></script>
+    <script src="../js/norm-publication.js?v=AR091"></script>
+    <% if (ReviewHtml.Contains("id='annualReview'")) { %><script src="../js/norm.js?v=AR091"></script><% } %>
+    <script src="../js/norm-review.js?v=AR091"></script>
 </body>
 </html>

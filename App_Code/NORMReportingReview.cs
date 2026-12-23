@@ -37,7 +37,7 @@ public static class NORMReportingReview
     {
         public long Id, FindingId;
         public int Run;
-        public string Check, Decision, Hash, Reason, Actor, Utc;
+        public string Check, Decision, Hash, Reason, Actor, Utc, DisplayName;
         public Detail Detail;
     }
 
@@ -121,13 +121,13 @@ public static class NORMReportingReview
             NORMHelper.P("@stream", view.Stream), NORMHelper.P("@action", action))) != 0;
     }
 
-    public static View Load(int run)
+    public static View Load(int run, long bookId = 0)
     {
         string actor = Actor();
         using (var connection = NORMHelper.OpenConnection())
         using (var transaction = connection.BeginTransaction(IsolationLevel.Serializable))
         {
-            View view = Read(run, actor, connection, transaction, false);
+            View view = Read(run, actor, connection, transaction, false, bookId);
             transaction.Commit();
             return view;
         }
@@ -178,7 +178,7 @@ public static class NORMReportingReview
         }
     }
 
-    private static View Read(int run, string actor, OleDbConnection connection, OleDbTransaction transaction, bool writing)
+    private static View Read(int run, string actor, OleDbConnection connection, OleDbTransaction transaction, bool writing, long bookId = 0)
     {
         var rows=NORMHelper.Query(connection,transaction,"SELECT "+ContextColumns+NORMDisclosureEvidence.EligibleScope+" AND r.CalculationRunId=@id",NORMHelper.P("@id",run));
         if(rows.Rows.Count!=1) throw new UnauthorizedAccessException();
@@ -239,6 +239,14 @@ public static class NORMReportingReview
             }
         }
 
+        if(bookId!=0){
+            var selected=view.History.SingleOrDefault(h=>h.Id==bookId && h.Check==Pack && h.Decision=="Submitted" && h.Detail.Book!=null);
+            if(!view.Annual || selected==null)throw new UnauthorizedAccessException();
+            var raw=Convert.ToString(NORMHelper.Scalar(connection,transaction,
+                "SELECT Payload FROM dbo.tblNORM_ReportingReviewEvent WHERE ReviewEventId=@id",NORMHelper.P("@id",bookId)));
+            selected.Detail.Book=CompactBook(Serializer().Deserialize<Detail>(raw).Book);
+            return view;
+        }
         NORMHelper.ReadForReportingDecision(connection, transaction, () =>
         {
             List<NORMDisclosureCompleteness.Finding> findings;
@@ -256,8 +264,7 @@ public static class NORMReportingReview
             return true;
         });
         view.PackIndependent = view.Exception!=null || (!view.Decisions.Any(d=>String.Equals(d.Actor,actor,StringComparison.OrdinalIgnoreCase)) && IndependentOfPack(view, actor) && !String.Equals(actor,NORMHelper.Str(scope.Rows[0],"StartedBy"),StringComparison.OrdinalIgnoreCase));
-        view.Token = Hash(new object[] { view.Run, view.PackHash, view.Disclosures.Select(item => item.Hash).ToArray(),
-            view.History.Select(item => item.Id).FirstOrDefault() });
+        view.Token = VersionToken(view);
         return view;
     }
 
@@ -587,7 +594,20 @@ public static class NORMReportingReview
         return !CanClose(view, item, latest) && !IsClosed(view, item, latest);
     }
 
-    public static string Decide(int run, Request request)
+    // Only the presentation needs to travel to the browser. Ledger drill-down stays in preparation.
+    public static string CompactBook(string json)
+    {
+        var serializer=Serializer();
+        var data=serializer.Deserialize<Dictionary<string,object>>(json);
+        foreach(Dictionary<string,object> statement in (System.Collections.IEnumerable)data["statements"])
+            foreach(Dictionary<string,object> row in (System.Collections.IEnumerable)statement["rows"]){
+                row.Remove("sources");
+                row.Remove("priorSources");
+            }
+        return serializer.Serialize(data);
+    }
+
+    public static string Decide(int run, Request request, Action<View> updated=null)
     {
         string actor = Actor();
         using (var connection = NORMHelper.OpenConnection())
@@ -684,6 +704,13 @@ public static class NORMReportingReview
             }
             if(view.Exception!=null && decision=="Accepted") detail.Basis+=" Owner baseline exception: "+view.Exception;
             Append(view, item, root, decision, reason, actor, detail, connection, transaction);
+            if(updated!=null && view.Annual && request.Check==Pack){
+                view.History=History(view,connection,transaction);
+                view.PackState=State(view,Pack,view.PackHash);
+                if(decision=="Accepted" && detail.Reference=="Owner cash verified")view.NeedsCashOwner=false;
+                view.Token=VersionToken(view);
+                updated(view);
+            }
             transaction.Commit();
             return message;
         }
@@ -844,10 +871,18 @@ public static class NORMReportingReview
         return value.HasValue ? value.Value.ToString("0.############################", CultureInfo.InvariantCulture) : "";
     }
 
+    private static string VersionToken(View view)
+    {
+        return Hash(new object[] {view.Run,view.PackHash,view.Disclosures.Select(item=>item.Hash).ToArray(),
+            view.History.Select(item=>item.Id).FirstOrDefault()});
+    }
+
     private static List<Event> History(View view, OleDbConnection connection, OleDbTransaction transaction)
     {
         return NORMHelper.Query(connection, transaction,
-            "SELECT ReviewEventId,FindingId,CalculationRunId,CheckCode,Decision,ContentHash,Reason,Payload,Actor,DecisionUtc" +
+            "SELECT ReviewEventId,FindingId,CalculationRunId,CheckCode,Decision,ContentHash,Reason," +
+            "CASE WHEN CheckCode='PACK' AND Decision='Submitted' AND CHARINDEX('\"Book\":\"',Payload)>0 THEN N'{\"Book\":\"available\"}' ELSE Payload END Payload," +
+            "(SELECT DisplayName FROM dbo.tblNORM_AdminUser WHERE UserId=Actor) DisplayName,Actor,DecisionUtc" +
             " FROM dbo.tblNORM_ReportingReviewEvent WHERE EntityCode=@entity AND FinancialYear=@year AND ReportingStream=@stream" +
             " AND (@all=0 OR CalculationRunId IN (SELECT CalculationRunId FROM dbo.tblNORM_CalculationRun WHERE ConfigurationReleaseId=@release))" +
             " ORDER BY ReviewEventId DESC", NORMHelper.P("@entity", view.Entity), NORMHelper.P("@year", view.Year), NORMHelper.P("@stream", view.Stream),
@@ -856,7 +891,7 @@ public static class NORMReportingReview
                 Id = NORMHelper.Long(row, "ReviewEventId"), FindingId = NORMHelper.Long(row, "FindingId"),
                 Run = NORMHelper.Int(row, "CalculationRunId"), Check = NORMHelper.Str(row, "CheckCode"),
                 Decision = NORMHelper.Str(row, "Decision"), Hash = NORMHelper.Str(row, "ContentHash"),
-                Reason = NORMHelper.Str(row, "Reason"), Actor = NORMHelper.Str(row, "Actor"),
+                DisplayName=NORMHelper.Str(row,"DisplayName"), Reason = NORMHelper.Str(row, "Reason"), Actor = NORMHelper.Str(row, "Actor"),
                 Utc = Convert.ToDateTime(row["DecisionUtc"], CultureInfo.InvariantCulture).ToString("u", CultureInfo.InvariantCulture),
                 Detail = Serializer().Deserialize<Detail>(NORMHelper.Str(row, "Payload"))
             }).ToList();

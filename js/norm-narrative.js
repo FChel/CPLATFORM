@@ -61,7 +61,7 @@
     tools.innerHTML='<label>Reference source <select></select></label><label>Display <select></select></label><label>Period <select><option value="0">Current</option><option value="1">Comparative</option></select></label><label>Decimals <select><option>0</option><option>1</option><option>2</option><option>3</option></select></label><button type="button">Insert reference</button>';
     editor.before(tools);
     var inputs=tools.querySelectorAll("select");
-    tools.insertAdjacentHTML("afterbegin",'<label><input type="checkbox"> Show all reference sources</label>');
+    tools.insertAdjacentHTML("afterbegin",'<label class="inlineCheck"><input type="checkbox"> Show all reference sources</label>');
     var all=tools.querySelector("input");
     filterReferences=function(reset){
       if(reset)all.checked=false;
@@ -148,7 +148,9 @@
   function drawList(){
     byId("narrativeList").replaceChildren();
     var entries=publication?NORMBook.blockOrder(publication,data.blocks||[]):(data.blocks||[]).map(function(b){return {block:b,label:""};});
-    entries.forEach(function(entry){
+    function plain(b){var node=document.createElement("div");node.innerHTML=b.Html||"";return node.textContent.trim().replace(/\s+/g," ");}
+    var texts=entries.map(e=>plain(e.block));
+    entries.forEach(function(entry,i){
     var block=entry.block;
     if(!relevant(block))return;
     var item = document.createElement("li");
@@ -158,6 +160,8 @@
     button.textContent = (label ? label.label : block.Kind + " " + block.Key) + " · " +
       (names[block.Type] || block.Type) + " · " + block.Placement.toLowerCase() + " " + block.Sequence +
       " · " + (block.RolledForward ? "Annual review" : block.Status)+entry.label;
+    var same=entries.filter((e,index)=>index!==i&&texts[i]&&texts[index]===texts[i]);
+    button.textContent+=" · Block "+block.Id+" · "+texts[i].slice(0,68)+(same.length?" · Same wording as "+same.map(e=>"block "+e.block.Id).join(", "):"");
     button.addEventListener("click", function () {
       if (confirmDiscard()) open(block);
     });

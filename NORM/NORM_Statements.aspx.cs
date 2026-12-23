@@ -550,13 +550,14 @@ namespace CPlatform.NORM
             }
             if(snapshot!=null && snapshot.Annual && snapshot.Approval==null && snapshot.PackHash!=null){
                 payload["packState"]=snapshot.PackState;
+                payload["submissionId"]=snapshot.History.Where(x=>x.Check=="PACK"&&x.Decision=="Submitted"&&x.Detail.Book!=null).Select(x=>x.Id).FirstOrDefault();
                 if(!ReconciliationRequested){
                     // Only the server-created publication model can be attached to a submission.
                     var copy=new Dictionary<string,object>();
                     foreach(string key in new[]{"statements","narrativeBlocks","publication","assets","scope","amounts","underlying","zeroDetails","baseline","adopted"})
                         if(payload.ContainsKey(key))copy[key]=payload[key];
                     copy["meta"]=new {entity=meta["entity"],yearCurrent=fy,yearPrior=fy-1,runId=runId};
-                    Session["NORM.Pack."+NORMHelper.CurrentUserId()+"."+runId]=new[]{snapshot.PackHash,Serialise(copy)};
+                    Session["NORM.Pack."+NORMHelper.CurrentUserId()+"."+runId]=new[]{snapshot.PackHash,NORMReportingReview.CompactBook(Serialise(copy))};
                 }
             }
             payload["validations"] = validations;

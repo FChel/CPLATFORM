@@ -233,7 +233,7 @@ public static class NORMPublication
                 "Choose an included replacement or clear the replacement for "+d.title+".");
         foreach(var d in layout.items.Where(x=>!String.IsNullOrEmpty(x.parent))){
             var parent=layout.items.FirstOrDefault(x=>x.key==d.parent);
-            Check(parent!=null && d.kind!="section" && d.kind!="face" && (parent.kind=="section" || (parent.kind=="sub" && d.kind!="sub")),"Place subheadings under sections and tables under a section or subheading.");
+            Check(parent!=null && d.kind!="section" && d.kind!="face" && (parent.kind=="section" || ((parent.kind=="sub" || parent.kind=="topic") && d.kind!="sub" && d.kind!="topic")),"Place subheadings under sections and tables under a section or subheading.");
         }
     }
     public static void Save(OleDbConnection c,OleDbTransaction t,int release,int year,string version,string json){

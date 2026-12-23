@@ -1732,13 +1732,13 @@
       list.innerHTML=NORMBook.ordered(items,true).map(function(entry){
         var d=entry.item,i=items.indexOf(d);
         var group=["section","sub"].includes(d.kind);
-        var parents=items.filter(function(x){return x.kind==="section"||(x.kind==="sub"&&!group);});
+        var parents=NORMBook.ordered(items,true).map(e=>e.item).filter(x=>x.kind==="section"||(!group&&d.kind!=="topic"&&["sub","topic"].includes(x.kind)));
         function field(k,label,type,max){
           return '<label>'+label+' <input data-prop="'+k+'" type="'+type+'" '+(type==="checkbox"?(d[k]?"checked":""):'value="'+esc(d[k])+'" '+(type==="number"?'min="0" max="99999" required':'maxlength="'+max+'" '+(k==="title"?"required":"")))+'></label>';
         }
         return '<details data-identity="'+esc(d.key)+'" style="margin-left:'+entry.depth*1.6+'rem" data-index="'+i+'"><summary>'+esc(NORMBook.heading(d))+(d.include?"":" · Excluded")+'</summary><div class="layoutFields">'+
           field("title","Title","text",180)+field("number","Published number","text",24)+field("order","Sequence","number")+
-          (["face","section"].includes(d.kind)?"":'<label>Under <select data-prop="parent"><option value="">Top level</option>'+parents.map(function(x){return '<option value="'+esc(x.key)+'" '+(x.key===d.parent?"selected":"")+'>'+esc(NORMBook.heading(x))+'</option>';}).join("")+'</select></label>')+
+          (["face","section"].includes(d.kind)?"":'<label>Under <select data-prop="parent"><option value="">Top level</option>'+parents.map(function(x){return '<option value="'+esc(x.key)+'" '+(x.key===d.parent?"selected":"")+'>'+(x.kind==='section'?'':'&nbsp;&nbsp;↳ ')+esc(NORMBook.heading(x))+'</option>';}).join("")+'</select></label>')+
           field("contents","In contents","checkbox")+field("page","New page","checkbox")+
           (["extra","overview","note","asset"].includes(d.kind)?field("include","Include in publication","checkbox"):"")+
           (["extra","note","asset"].includes(d.kind)?field("hideHeading","Hide published table heading","checkbox"):"")+
@@ -1942,7 +1942,7 @@
     document.querySelector(".norm-top-actions").appendChild(byId("showBook"));
     if(data.packState&&!reconciliation){
       var path="NORM_ReportingReview.aspx?run="+data.meta.runId+"&check=PACK";
-      tools.insertAdjacentHTML("afterbegin",'<a class="norm-button norm-button-dark" href="'+path+'">'+(data.packState==="Draft"?"Submit for review":"Review pack and findings")+'</a>');
+      tools.insertAdjacentHTML("afterbegin",'<strong>Preparing · working draft · '+esc(data.meta.entity)+' FY'+data.meta.yearCurrent+(data.submissionId?' · '+(data.packState==="Draft"?'changes since ':'latest submission ')+'#'+data.submissionId:'')+'</strong> <a class="norm-button norm-button-dark" href="'+path+'">'+(data.packState==="Draft"?"Submit for review":"Review pack and findings")+'</a>');
     }
     var nav=document.querySelector(".norm-topbar");
     new ResizeObserver(function(){document.documentElement.style.setProperty("--norm-nav-height",nav.offsetHeight+"px");}).observe(nav);
@@ -2061,18 +2061,18 @@
       return d.kind==="note"?blockPair(d.source,side):"";
     }
     items.forEach(function(d){d.hasText=!!(blocks(d,"Before")+blocks(d,"After"));});
-    var list=NORMBook.ordered(items).filter(function(x){return (!draftNotes||x.item.kind!=="face")&&(x.item.hasText||!["overview","topic"].includes(x.item.kind));});
+    var list=NORMBook.ordered(items).filter(function(x){return (!draftNotes||x.item.kind!=="face")&&(x.item.hasText||x.item.kind!=="overview");});
     var open=[];
     function close(depth){
       while(open.length&&open[open.length-1].depth>=depth){
-        var text=blocks(open.pop().item,"After");
-        if(text)pages.push('<section class="norm-print-page disclosure">'+text+'</section>');
+        var closing=open.pop().item,text=blocks(closing,"After");
+        if(text)pages.push('<section data-key="'+esc(closing.key)+'" class="norm-print-page disclosure">'+text+'</section>');
       }
     }
     list.forEach(function(entry,index){
       var d=entry.item,depth=entry.depth,anchor="part"+index,title=NORMBook.heading(d),html=blocks(d,"Before");
       close(depth);
-      var group=d.kind==="section"||d.kind==="sub",face=d.kind==="face";
+      var group=["section","sub","topic"].includes(d.kind),face=d.kind==="face";
       if(group)open.push(entry);
       if(face){
         var s=d.source,lines=s.rows.filter(function(r){return !["CF_CSH_RECON","CF_CSH_CHANGE","EQU_RES_PRECISION"].includes(r.code);});
@@ -2462,7 +2462,7 @@
     document.addEventListener("keydown", function (event) { if (event.key === "Escape") { closeTrace(); } });
   }
 
-  if(byId("reviewBook")){
+  if(byId("annualReview")){
     window.drawReview=function(){data=window.NORM_DATA;statements=data.statements;if(data.baseline)prepareComparisons();byId("reviewBook").innerHTML=annualBook(false);};
     return;
   }
